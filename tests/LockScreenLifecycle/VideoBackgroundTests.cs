@@ -493,6 +493,97 @@ internal static class VideoBackgroundTests
             Check(firstPlayer.IsPlaying, "The first view did not resume independently.");
             Check(secondPlayer.IsDisposed && firstPlayer.IsPlaying, "Unloading one view affected another view.");
         });
+
+        run("Video swapchain metrics preserve normal scales and clamp oversized zoomed canvases", () =>
+        {
+            var normal = VideoView.ComputeSwapChainMetrics(1920, 1080, 1.0, 1.0);
+            Check(normal == (1920, 1080, 1.0, 1.0),
+                "Normal 1080p swapchain metrics changed unexpectedly.");
+
+            var highDpi = VideoView.ComputeSwapChainMetrics(1920, 1080, 1.5, 1.5);
+            Check(highDpi == (2880, 1620, 1.5, 1.5),
+                "High-DPI 1080p swapchain metrics did not match.");
+
+            var clamped = VideoView.ComputeSwapChainMetrics(5120, 1440, 7.5, 7.5);
+            Check(clamped.Width == VideoView.MaxSwapChainDimension
+                && clamped.Height == 1152
+                && Math.Abs(clamped.Width / clamped.ScaleX - 5120) < 1e-6
+                && Math.Abs(clamped.Height / clamped.ScaleY - 1440) < 1e-6,
+                "Oversized zoomed swapchain was not clamped to 4096 while preserving full DIP coverage.");
+
+            var clampedPortrait = VideoView.ComputeSwapChainMetrics(1440, 5120, 5.0, 5.0);
+            Check(clampedPortrait.Height == VideoView.MaxSwapChainDimension
+                && clampedPortrait.Width == 1152
+                && Math.Abs(clampedPortrait.Width / clampedPortrait.ScaleX - 1440) < 1e-6
+                && Math.Abs(clampedPortrait.Height / clampedPortrait.ScaleY - 5120) < 1e-6,
+                "Oversized portrait zoomed swapchain was not clamped cleanly.");
+
+            var fractional = VideoView.ComputeSwapChainMetrics(1366, 768, 1.25, 1.25);
+            Check(fractional.Width == 1708
+                && fractional.Height == 960
+                && Math.Abs(fractional.Width / fractional.ScaleX - 1366) < 1e-6
+                && Math.Abs(fractional.Height / fractional.ScaleY - 768) < 1e-6,
+                "Fractional DPI swapchain metrics did not preserve exact DIP coverage.");
+        });
+
+        run("Canvas zoom CompositionScale changes leave video swapchains stable while real DPI and layout resizes update", () =>
+        {
+            using var fixture = new Fixture();
+            var view = fixture.View;
+            view.Initialize("zoom-stable");
+            var panel = (Windows.UI.Xaml.Controls.SwapChainPanel)view.Children.Single();
+            var chain = view.GetSwapChain()!;
+
+            foreach (var scale in new[] { 0.47, 0.85, 1.2, 2.0, 5.0, 0.1 })
+            {
+                panel.CompositionScaleX = scale;
+                panel.CompositionScaleY = scale;
+                panel.ChangeScale();
+            }
+
+            Check(chain.UpdateSizeCalls == 0 && chain.Size == (1920, 1080, 1.0, 1.0),
+                "Canvas zoom CompositionScale notifications triggered swapchain resizes.");
+
+            Windows.Graphics.Display.DisplayInformation.Current.SetScale(1.5);
+            Check(chain.UpdateSizeCalls == 1 && chain.Size == (2880, 1620, 1.5, 1.5),
+                "Display DPI change did not resize the video swapchain.");
+
+            Windows.Graphics.Display.DisplayInformation.Current.SetScale(1.5);
+            Check(chain.UpdateSizeCalls == 1,
+                "Repeated identical DPI notification unnecessarily updated the video swapchain.");
+
+            panel.Resize(2560, 1440);
+            Check(chain.UpdateSizeCalls == 2 && chain.Size == (3840, 2160, 1.5, 1.5),
+                "Layout resize did not update the video swapchain at current display DPI.");
+
+            panel.Resize(2560, 1440);
+            Check(chain.UpdateSizeCalls == 2,
+                "Repeated identical layout size unnecessarily updated the video swapchain.");
+
+            Check(Windows.Graphics.Display.DisplayInformation.Current.SubscriberCount == 1,
+                "Loaded video view did not subscribe to DisplayInformation.DpiChanged.");
+            view.Unload();
+            Check(Windows.Graphics.Display.DisplayInformation.Current.SubscriberCount == 0,
+                "Unloaded video view leaked its DisplayInformation.DpiChanged subscription.");
+            view.Load();
+            Check(Windows.Graphics.Display.DisplayInformation.Current.SubscriberCount == 1,
+                "Reloaded video view did not re-subscribe to DisplayInformation.DpiChanged.");
+
+            fixture.Scene.Background.Mode = BackgroundMode.None;
+            Windows.Graphics.Display.DisplayInformation.FailGetForCurrentView = true;
+            try
+            {
+                fixture.Scene.Background.Mode = BackgroundMode.Video;
+                var fallbackView = fixture.View;
+                fallbackView.Initialize("dpi-fallback");
+                Check(fallbackView.GetSwapChain() is { Size: (1920, 1080, 1.0, 1.0) },
+                    "Video swapchain failed to fall back to 1.0 scale when DisplayInformation was unavailable.");
+            }
+            finally
+            {
+                Windows.Graphics.Display.DisplayInformation.FailGetForCurrentView = false;
+            }
+        });
     }
 
     private static void Check(bool condition, string message)

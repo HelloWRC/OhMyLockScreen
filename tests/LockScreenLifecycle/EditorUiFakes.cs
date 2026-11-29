@@ -12,6 +12,15 @@ namespace OhMyLockScreen
     public sealed partial class SceneEditorPage : Windows.UI.Xaml.Controls.Page;
 }
 
+namespace OhMyLockScreen.Services.Scene
+{
+    public sealed class WindowsPrimaryDisplayService : IPrimaryDisplayService
+    {
+        public (int Width, int Height) GetPrimaryLogicalResolution() =>
+            (EditorCanvasViewport.DefaultPrimaryWidth, EditorCanvasViewport.DefaultPrimaryHeight);
+    }
+}
+
 namespace OhMyLockScreen.Controls.Editor
 {
     public sealed class BackgroundSettingsControl : BackgroundSettingsControlBase;

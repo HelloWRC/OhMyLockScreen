@@ -81,8 +81,8 @@ public sealed partial class SceneEditorPage
             var dropPanel = dropParent == null ? null : FindLayoutPanel(dropParent);
             if (!tree && ReferenceEquals(parentModel, scene))
             {
-                // A newly created first layer fills the viewport and has no realized panel yet.
-                dropPanel = SceneViewport;
+                // A newly created first layer fills the canvas stage and has no realized panel yet.
+                dropPanel = CanvasStage;
             }
             Point? dropPoint = dropPanel == null ? null
                 : SceneViewport.TransformToVisual(dropPanel).TransformPoint(args.GetPosition(SceneViewport));

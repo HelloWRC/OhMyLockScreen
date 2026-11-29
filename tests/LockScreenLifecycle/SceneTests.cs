@@ -292,6 +292,7 @@ internal static class SceneTests
     internal static async Task RunAsync(Action<string, Action> run, Func<string, Func<Task>, Task> runAsync)
     {
         RunBackgroundParallax(run);
+        RunCanvasViewport(run);
         await runAsync("Dropped images retain pixel dimensions, persistent brushes and their original parent", async () =>
         {
             using var fixture = new Fixture();
@@ -2828,7 +2829,8 @@ internal static class SceneTests
             Registry = _provider.GetRequiredService<ComponentRegistryService>();
         }
 
-        internal SceneEditorViewModel Editor() => new(Service, Blobs, Settings, Registry);
+        internal SceneEditorViewModel Editor(IPrimaryDisplayService? primaryDisplay = null) =>
+            new(Service, Blobs, Settings, Registry, primaryDisplay);
         internal SceneManagerViewModel Manager() => new(Service, Blobs);
         public void Dispose()
         {
@@ -2836,5 +2838,328 @@ internal static class SceneTests
             Settings.Dispose();
             _provider.Dispose();
         }
+    }
+
+    private sealed class FakePrimaryDisplayService(int width, int height) : IPrimaryDisplayService
+    {
+        public int Width { get; set; } = width;
+        public int Height { get; set; } = height;
+
+        public (int Width, int Height) GetPrimaryLogicalResolution() => (Width, Height);
+    }
+
+    private static void RunCanvasViewport(Action<string, Action> run)
+    {
+        run("Editor canvas resolution presets, aspect ratio labels, and persisted selection survive reload and invalid fallbacks", () =>
+        {
+            Check(EditorCanvasViewport.ResolutionPresets.Count == 19,
+                $"Expected 19 resolution presets matching Figma, got {EditorCanvasViewport.ResolutionPresets.Count}.");
+            Check(EditorCanvasViewport.FormatScreenResolutionLabel(2560, 1440) == "屏幕大小 (2560×1440 16:9)",
+                "2560x1440 screen label did not match Figma format.");
+            Check(EditorCanvasViewport.FormatScreenResolutionLabel(1366, 768) == "屏幕大小 (1366×768 16:9)",
+                "1366x768 screen label did not recognize 16:9.");
+            Check(EditorCanvasViewport.FormatScreenResolutionLabel(1707, 960) == "屏幕大小 (1707×960 16:9)",
+                "1707x960 (2560x1440 at 150% DPI) did not recognize 16:9.");
+            Check(EditorCanvasViewport.FormatScreenResolutionLabel(2560, 1080) == "屏幕大小 (2560×1080 21:9)",
+                "2560x1080 did not recognize 21:9.");
+            Check(EditorCanvasViewport.FormatScreenResolutionLabel(3440, 1440) == "屏幕大小 (3440×1440 21:9)",
+                "3440x1440 did not recognize 21:9.");
+            Check(EditorCanvasViewport.FormatScreenResolutionLabel(5120, 1440) == "屏幕大小 (5120×1440 32:9)",
+                "5120x1440 did not recognize 32:9.");
+            Check(EditorCanvasViewport.FormatScreenResolutionLabel(1080, 1920) == "屏幕大小 (1080×1920 9:16)",
+                "1080x1920 did not recognize portrait 9:16.");
+            Check(EditorCanvasViewport.FormatScreenResolutionLabel(1000, 777) == "屏幕大小 (1000×777)",
+                "Non-standard ratio should omit overly large reduced fraction.");
+
+            Check(EditorCanvasViewport.ParseResolutionSetting(null) == (EditorCanvasResolutionMode.Screen, null)
+                && EditorCanvasViewport.ParseResolutionSetting("fit") == (EditorCanvasResolutionMode.Fit, null)
+                && EditorCanvasViewport.ParseResolutionSetting("unknown-9999x1") == (EditorCanvasResolutionMode.Screen, null),
+                "Resolution setting parser failed fallback or fit checks.");
+
+            var parsedPreset = EditorCanvasViewport.ParseResolutionSetting("3840×2160");
+            Check(parsedPreset.Mode == EditorCanvasResolutionMode.Preset
+                && parsedPreset.Preset is { Width: 3840, Height: 2160, AspectLabel: "16:9" },
+                "Resolution parser did not accept normalized preset id.");
+
+            using var fixture = new Fixture();
+            var fakeDisplay = new FakePrimaryDisplayService(2560, 1440);
+            using (var editor = fixture.Editor(fakeDisplay))
+            {
+                Check(editor.ResolutionMode == EditorCanvasResolutionMode.Screen
+                    && editor.LogicalCanvasSize == new Size(2560, 1440)
+                    && editor.ResolutionButtonLabel == "屏幕大小 (2560×1440 16:9)"
+                    && editor.IsAutoZoom,
+                    "Editor did not default to primary logical screen resolution and auto zoom.");
+
+                editor.SelectResolutionPresetById("1920x1080");
+                Check(editor.ResolutionMode == EditorCanvasResolutionMode.Preset
+                    && editor.LogicalCanvasSize == new Size(1920, 1080)
+                    && fixture.Settings.Settings.EditorCanvasResolution == "1920x1080",
+                    "Selecting resolution preset did not update ViewModel or Settings.");
+
+                editor.SelectFitResolution();
+                Check(editor.IsFitResolution
+                    && editor.LogicalCanvasSize == null
+                    && fixture.Settings.Settings.EditorCanvasResolution == "fit",
+                    "Selecting Fit resolution did not update ViewModel or Settings.");
+            }
+
+            fixture.Settings.ReloadSettings();
+            using (var reopened = fixture.Editor(fakeDisplay))
+            {
+                Check(reopened.ResolutionMode == EditorCanvasResolutionMode.Fit && reopened.IsFitResolution,
+                    "Fit resolution choice was not persisted across Settings reload.");
+
+                reopened.SelectResolutionPresetById("3440x1440");
+            }
+
+            fixture.Settings.ReloadSettings();
+            using (var reopenedPreset = fixture.Editor(fakeDisplay))
+            {
+                Check(reopenedPreset.ResolutionMode == EditorCanvasResolutionMode.Preset
+                    && reopenedPreset.SelectedResolutionPreset?.Id == "3440x1440"
+                    && reopenedPreset.LogicalCanvasSize == new Size(3440, 1440),
+                    "Preset resolution choice was not persisted across Settings reload.");
+
+                reopenedPreset.SelectScreenResolution();
+                fakeDisplay.Width = 1920;
+                fakeDisplay.Height = 1200;
+                reopenedPreset.RefreshPrimaryScreenSize();
+                Check(reopenedPreset.LogicalCanvasSize == new Size(1920, 1200)
+                    && reopenedPreset.ScreenResolutionOptionLabel == "屏幕大小 (1920×1200 16:10)",
+                    "Refreshing primary screen size did not update Screen resolution label or size.");
+            }
+        });
+
+        run("Auto zoom respects 24px padding, 100% max cap, 10% floor, and anchor zoom preserves pointer pixel without drift", () =>
+        {
+            var autoLargeViewport = EditorCanvasViewport.ComputeAutoZoom(new Size(3000, 2000), new Size(1920, 1080));
+            Check(autoLargeViewport == 1.0,
+                $"Auto zoom exceeded 100% cap: {autoLargeViewport}.");
+
+            var autoFit = EditorCanvasViewport.ComputeAutoZoom(new Size(1248, 948), new Size(2560, 1440));
+            // Available width = 1248 - 48 = 1200; 1200 / 2560 = 0.46875.
+            Check(Math.Abs(autoFit - 0.46875) < 1e-9,
+                $"Auto zoom with 24px padding expected 0.46875, got {autoFit}.");
+
+            var autoFloor = EditorCanvasViewport.ComputeAutoZoom(new Size(200, 100), new Size(5120, 1440));
+            Check(autoFloor == EditorCanvasViewport.MinZoom,
+                $"Auto zoom did not clamp to 10% floor: {autoFloor}.");
+
+            var viewport = new Size(1200, 800);
+            var canvas = new Size(1920, 1080);
+            var z0 = 0.5;
+            var pan0 = new Point(40, -30);
+            var anchor = new Point(820, 260);
+            var (_, _, stageBefore) = EditorCanvasViewport.ComputeStageTransform(viewport, canvas, z0, pan0);
+            var localX = (anchor.X - stageBefore.X) / z0;
+            var localY = (anchor.Y - stageBefore.Y) / z0;
+
+            var (z1, pan1) = EditorCanvasViewport.ZoomAroundPoint(z0, 2.0, pan0, anchor, viewport, canvas);
+            var (_, _, stageAfter) = EditorCanvasViewport.ComputeStageTransform(viewport, canvas, z1, pan1);
+            var mappedAnchorX = stageAfter.X + localX * z1;
+            var mappedAnchorY = stageAfter.Y + localY * z1;
+            Check(Math.Abs(mappedAnchorX - anchor.X) < 1e-6 && Math.Abs(mappedAnchorY - anchor.Y) < 1e-6,
+                $"Anchor pixel drifted during zoom: ({mappedAnchorX}, {mappedAnchorY}) vs ({anchor.X}, {anchor.Y}).");
+
+            var (clampedMaxZoom, clampedMaxPan) = EditorCanvasViewport.ZoomAroundPoint(5.0, 6.5, pan1, anchor, viewport, canvas);
+            Check(clampedMaxZoom == EditorCanvasViewport.MaxZoom && clampedMaxPan == pan1,
+                "Zooming past 500% boundary introduced pan drift.");
+
+            var (clampedMinZoom, clampedMinPan) = EditorCanvasViewport.ZoomAroundPoint(0.1, 0.05, new Point(10, 5), anchor, viewport, canvas);
+            Check(clampedMinZoom == EditorCanvasViewport.MinZoom && clampedMinPan == new Point(10, 5),
+                "Zooming below 10% boundary introduced pan drift.");
+
+            var farPan = EditorCanvasViewport.ClampPan(new Point(99999, -99999), viewport, canvas, 1.0);
+            var (_, _, clampedRect) = EditorCanvasViewport.ComputeStageTransform(viewport, canvas, 1.0, farPan);
+            Check(clampedRect.X <= viewport.Width - EditorCanvasViewport.MinVisibleCanvasPx + 1e-6
+                && clampedRect.Y + clampedRect.Height >= EditorCanvasViewport.MinVisibleCanvasPx - 1e-6,
+                "ClampPan allowed canvas to be dragged out of visible bounds.");
+
+            Check(EditorCanvasViewport.StepZoomIn(0.49) == 0.50
+                && EditorCanvasViewport.StepZoomIn(0.50) == 0.75
+                && EditorCanvasViewport.StepZoomIn(5.00) == 5.00
+                && EditorCanvasViewport.StepZoomOut(0.51) == 0.50
+                && EditorCanvasViewport.StepZoomOut(0.50) == 0.25
+                && EditorCanvasViewport.StepZoomOut(0.10) == 0.10,
+                "Zoom step navigation did not match Figma preset stops.");
+        });
+
+        run("SceneEditorViewModel gates canvas resolution and zoom by tab and fit mode, and resets zoom on scene open", () =>
+        {
+            using var fixture = new Fixture();
+            var secondScene = fixture.Service.Create("第二场景");
+            var fakeDisplay = new FakePrimaryDisplayService(2560, 1440);
+            using var editor = fixture.Editor(fakeDisplay);
+            editor.Open(fixture.Service.ActiveSceneId);
+            editor.SetViewportSize(new Size(1248, 948));
+
+            // Home tab: toolbar and fixed canvas are hidden/inactive.
+            Check(editor.ActiveTab == SceneEditorTab.Home
+                && !editor.ShowCanvasToolbarControls
+                && !editor.IsFixedCanvasActive
+                && !editor.CanAdjustZoom,
+                "Home tab unexpectedly enabled canvas toolbar or zoom.");
+
+            editor.ZoomIn();
+            editor.PanBy(100, 50);
+            Check(editor.IsAutoZoom && editor.PanOffset == default,
+                "Zoom/pan operated while not on Components tab.");
+
+            // Components tab: toolbar & fixed canvas active, auto zoom computes with 24px padding.
+            editor.ActiveTab = SceneEditorTab.Components;
+            Check(editor.ShowCanvasToolbarControls
+                && editor.IsFixedCanvasActive
+                && editor.CanAdjustZoom
+                && editor.IsAutoZoom
+                && Math.Abs(editor.EffectiveZoom - 0.46875) < 1e-9
+                && editor.ZoomButtonLabel == "47%",
+                "Components tab did not activate fixed canvas or compute auto zoom.");
+
+            editor.SelectZoomPreset(2.0);
+            editor.PanBy(80, -40);
+            Check(!editor.IsAutoZoom
+                && editor.EffectiveZoom == 2.0
+                && editor.ZoomButtonLabel == "200%"
+                && editor.PanOffset == new Point(80, -40),
+                "Manual zoom or pan did not update ViewModel.");
+
+            // Switch to Background tab and back to Components: preserves fixed canvas state when returning.
+            editor.ActiveTab = SceneEditorTab.Background;
+            Check(!editor.ShowCanvasToolbarControls && !editor.IsFixedCanvasActive && !editor.CanAdjustZoom,
+                "Background tab did not disable fixed canvas or hide toolbar.");
+
+            editor.ActiveTab = SceneEditorTab.Components;
+            Check(editor.IsFixedCanvasActive && editor.EffectiveZoom == 2.0 && editor.PanOffset == new Point(80, -40),
+                "Returning to Components tab did not restore manual zoom and pan.");
+
+            editor.ResetZoom();
+            Check(editor.IsAutoZoom && editor.PanOffset == default && Math.Abs(editor.EffectiveZoom - 0.46875) < 1e-9,
+                "ResetZoom did not restore auto zoom and centered pan.");
+
+            // Fit mode disables zoom and pan.
+            editor.SelectFitResolution();
+            Check(editor.IsFitResolution && !editor.IsFixedCanvasActive && !editor.CanAdjustZoom && editor.EffectiveZoom == 1.0,
+                "Fit resolution did not disable zoom and pan.");
+            editor.SelectZoomPreset(2.5);
+            editor.PanBy(50, 50);
+            Check(editor.EffectiveZoom == 1.0 && editor.PanOffset == default,
+                "Fit resolution accepted zoom or pan commands.");
+
+            // Opening another scene resets zoom/pan to Auto while preserving remembered resolution.
+            editor.SelectResolutionPresetById("1920x1080");
+            editor.SelectZoomPreset(3.0);
+            editor.PanBy(30, 20);
+            editor.Open(secondScene.SceneId);
+            Check(editor.ResolutionMode == EditorCanvasResolutionMode.Preset
+                && editor.SelectedResolutionPreset?.Id == "1920x1080"
+                && editor.IsAutoZoom
+                && editor.PanOffset == default,
+                "Opening another scene did not reset zoom/pan or lost remembered resolution.");
+
+            // Viewport transition curve, interpolation, anchor invariance, interruptible retargeting, and Animate signals.
+            Check(EditorCanvasViewportTransition.DurationMilliseconds == 167.0
+                && EditorCanvasViewportTransition.EvaluateDecelerateEase(0) == 0
+                && EditorCanvasViewportTransition.EvaluateDecelerateEase(-0.1) == 0
+                && EditorCanvasViewportTransition.EvaluateDecelerateEase(1) == 1
+                && EditorCanvasViewportTransition.EvaluateDecelerateEase(1.2) == 1
+                && Math.Abs(EditorCanvasViewportTransition.EvaluateDecelerateEase(0.125) - 0.5) < 1e-12
+                && EditorCanvasViewportTransition.EvaluateDecelerateEase(0.5) > 0.85,
+                "EditorCanvasViewportTransition curve did not match cubic-bezier(0, 0, 0, 1) over 167 ms.");
+
+            var transition = new EditorCanvasViewportTransition();
+            transition.SnapTo(1.0, new Point(10, 20));
+            transition.AnimateTo(1.0, new Point(110, -80));
+            Check(transition.IsAnimating && transition.CurrentPan == new Point(10, 20),
+                "Pan transition did not initialize from start offset.");
+            Check(transition.Advance(50)
+                && transition.IsAnimating
+                && transition.CurrentZoom == 1.0
+                && transition.CurrentPan.X > 10 && transition.CurrentPan.X < 110
+                && transition.CurrentPan.Y < 20 && transition.CurrentPan.Y > -80,
+                "Pan transition did not interpolate smoothly at mid-flight.");
+            Check(!transition.Advance(117)
+                && !transition.IsAnimating
+                && transition.CurrentPan == new Point(110, -80),
+                "Pan transition did not snap to exact target at 167 ms.");
+
+            var stageViewport = new Size(1248, 948);
+            var stageLogical = new Size(1920, 1080);
+            var stageAnchor = new Point(420, 310);
+            const double startZoom = 0.5;
+            var startPan = new Point(12, -18);
+            var (tx0, ty0, _) = EditorCanvasViewport.ComputeStageTransform(stageViewport, stageLogical, startZoom, startPan);
+            var canvasAnchorX = (stageAnchor.X - tx0) / startZoom;
+            var canvasAnchorY = (stageAnchor.Y - ty0) / startZoom;
+
+            void CheckAnchorStationary(string stepLabel)
+            {
+                var (tx, ty, _) = EditorCanvasViewport.ComputeStageTransform(
+                    stageViewport,
+                    stageLogical,
+                    transition.CurrentZoom,
+                    transition.CurrentPan);
+                var mappedX = tx + (canvasAnchorX * transition.CurrentZoom);
+                var mappedY = ty + (canvasAnchorY * transition.CurrentZoom);
+                Check(Math.Abs(mappedX - stageAnchor.X) < 1e-9 && Math.Abs(mappedY - stageAnchor.Y) < 1e-9,
+                    $"Anchor drifted during {stepLabel}: ({mappedX}, {mappedY}) != ({stageAnchor.X}, {stageAnchor.Y}).");
+            }
+
+            var (zoomTarget1, panTarget1) = EditorCanvasViewport.ZoomAroundPoint(
+                startZoom,
+                1.25,
+                startPan,
+                stageAnchor,
+                stageViewport,
+                stageLogical);
+            transition.SnapTo(startZoom, startPan);
+            transition.AnimateTo(zoomTarget1, panTarget1);
+            Check(transition.Advance(20) && transition.IsAnimating, "Zoom transition did not remain active at 20 ms.");
+            CheckAnchorStationary("zoom frame 20 ms");
+            Check(transition.Advance(40) && transition.IsAnimating, "Zoom transition did not remain active at 60 ms.");
+            CheckAnchorStationary("zoom frame 60 ms");
+
+            // Retarget mid-flight around the same anchor; remaining frames must keep the anchor stationary.
+            var (zoomTarget2, panTarget2) = EditorCanvasViewport.ZoomAroundPoint(
+                zoomTarget1,
+                2.5,
+                panTarget1,
+                stageAnchor,
+                stageViewport,
+                stageLogical);
+            transition.AnimateTo(zoomTarget2, panTarget2);
+            Check(transition.IsAnimating, "Retargeted zoom transition did not stay active.");
+            Check(transition.Advance(30) && transition.IsAnimating, "Retargeted zoom did not remain active at 30 ms.");
+            CheckAnchorStationary("retargeted frame 30 ms");
+            Check(transition.Advance(50) && transition.IsAnimating, "Retargeted zoom did not remain active at 80 ms.");
+            CheckAnchorStationary("retargeted frame 80 ms");
+            Check(!transition.Advance(90)
+                && !transition.IsAnimating
+                && Math.Abs(transition.CurrentZoom - zoomTarget2) < 1e-9
+                && Math.Abs(transition.CurrentPan.X - panTarget2.X) < 1e-9
+                && Math.Abs(transition.CurrentPan.Y - panTarget2.Y) < 1e-9,
+                "Retargeted zoom transition did not complete at exact second target.");
+            CheckAnchorStationary("retargeted completion");
+
+            transition.AnimateTo(1.5, new Point(0, 0));
+            transition.SnapTo(1.5, new Point(0, 0));
+            Check(!transition.IsAnimating && transition.CurrentZoom == 1.5 && transition.CurrentPan == default,
+                "SnapTo did not cancel active viewport transition.");
+
+            var animateSignals = new List<bool>();
+            editor.CanvasViewportChanged += (_, args) => animateSignals.Add(args.Animate);
+            editor.ActiveTab = SceneEditorTab.Components;
+            editor.PanBy(40, 20, animate: true);
+            editor.PanBy(-10, -5);
+            editor.ZoomAtPoint(1.5, new Point(400, 300), animate: true);
+            editor.ZoomIn(animate: true);
+            editor.ZoomOut(animate: true);
+            editor.SelectZoomPreset(2.0, animate: true);
+            editor.ResetZoom(animate: true);
+            editor.SetViewportSize(new Size(1100, 800));
+            editor.SelectResolutionPresetById("2560x1440");
+            Check(animateSignals.SequenceEqual([true, false, true, true, true, true, true, false, false]),
+                $"CanvasViewportChanged Animate sequence mismatch: [{string.Join(", ", animateSignals)}]");
+        });
     }
 }

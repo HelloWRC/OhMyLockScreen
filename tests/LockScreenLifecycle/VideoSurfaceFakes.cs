@@ -12,6 +12,7 @@ namespace OhMyLockScreen.Shared.Controls.Scene
         internal bool IsAttached { get; set; }
         internal Action? BeforeDispose { get; set; }
         internal int TrimCalls { get; private set; }
+        internal int UpdateSizeCalls { get; private set; }
         internal (int Width, int Height, double ScaleX, double ScaleY) Size { get; private set; }
             = (width, height, scaleX, scaleY);
         internal VideoSwapChain SwapChain => this;
@@ -28,7 +29,10 @@ namespace OhMyLockScreen.Shared.Controls.Scene
         }
 
         internal void UpdateSize(int width, int height, double scaleX, double scaleY)
-            => Size = (width, height, scaleX, scaleY);
+        {
+            UpdateSizeCalls++;
+            Size = (width, height, scaleX, scaleY);
+        }
         internal void Trim() => TrimCalls++;
 
         public void Dispose()
@@ -66,6 +70,36 @@ namespace Windows.UI.Xaml.Controls
         internal VideoSwapChain? NativeSwapChain { get; set; }
         public event Action<SwapChainPanel, object>? CompositionScaleChanged;
         public void ChangeScale() => CompositionScaleChanged?.Invoke(this, EventArgs.Empty);
+    }
+}
+
+namespace Windows.Graphics.Display
+{
+    public sealed class DisplayInformation
+    {
+        public static DisplayInformation Current { get; private set; } = new();
+        public static bool FailGetForCurrentView { get; set; }
+
+        public double RawPixelsPerViewPixel { get; set; } = 1.0;
+        public event UwpTypedEventHandler<DisplayInformation, object>? DpiChanged;
+        internal int SubscriberCount => DpiChanged?.GetInvocationList().Length ?? 0;
+
+        public static DisplayInformation GetForCurrentView()
+            => FailGetForCurrentView
+                ? throw new InvalidOperationException("Simulated DisplayInformation lookup failure.")
+                : Current;
+
+        public void SetScale(double scale)
+        {
+            RawPixelsPerViewPixel = scale;
+            DpiChanged?.Invoke(this, EventArgs.Empty);
+        }
+
+        public static void Reset()
+        {
+            FailGetForCurrentView = false;
+            Current = new DisplayInformation();
+        }
     }
 }
 

@@ -278,6 +278,115 @@
                 Orientation="Horizontal"
                 HorizontalAlignment="Right"
                 VerticalAlignment="Center">
+                <StackPanel
+                    x:Name="CanvasToolbarControls"
+                    Orientation="Horizontal"
+                    VerticalAlignment="Center"
+                    Visibility="{x:Bind ViewModel.ShowCanvasToolbarControls, Mode=OneWay, Converter={StaticResource BooleanVisibilityConverter}}">
+                    <Button
+                        x:Name="ResolutionButton"
+                        Style="{StaticResource EditorToolbarTextButtonStyle}"
+                        ToolTipService.ToolTip="逻辑分辨率"
+                        AutomationProperties.Name="逻辑分辨率">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <icons:FluentIcon
+                                Icon="ResizeImage"
+                                FontSize="16"
+                                VerticalAlignment="Center" />
+                            <TextBlock
+                                Text="{x:Bind ViewModel.ResolutionButtonLabel, Mode=OneWay}"
+                                VerticalAlignment="Center" />
+                        </StackPanel>
+                        <Button.Flyout>
+                            <MenuFlyout
+                                x:Name="ResolutionFlyout"
+                                Placement="Bottom"
+                                Opening="OnResolutionFlyoutOpening">
+                                <muxc:RadioMenuFlyoutItem
+                                    x:Name="ResolutionFitMenuItem"
+                                    GroupName="CanvasResolution"
+                                    Text="适应"
+                                    Click="OnSelectFitResolutionClick" />
+                                <muxc:RadioMenuFlyoutItem
+                                    x:Name="ResolutionScreenMenuItem"
+                                    GroupName="CanvasResolution"
+                                    Text="{x:Bind ViewModel.ScreenResolutionOptionLabel, Mode=OneWay}"
+                                    Click="OnSelectScreenResolutionClick" />
+                                <MenuFlyoutSeparator />
+                                <muxc:RadioMenuFlyoutItem GroupName="CanvasResolution" Text="1280×720 16:9" Tag="1280x720" Click="OnSelectResolutionPresetClick" />
+                                <muxc:RadioMenuFlyoutItem GroupName="CanvasResolution" Text="1366×768 16:9" Tag="1366x768" Click="OnSelectResolutionPresetClick" />
+                                <muxc:RadioMenuFlyoutItem GroupName="CanvasResolution" Text="1536×864 16:9" Tag="1536x864" Click="OnSelectResolutionPresetClick" />
+                                <muxc:RadioMenuFlyoutItem GroupName="CanvasResolution" Text="1920×1080 16:9" Tag="1920x1080" Click="OnSelectResolutionPresetClick" />
+                                <muxc:RadioMenuFlyoutItem GroupName="CanvasResolution" Text="2048×1152 16:9" Tag="2048x1152" Click="OnSelectResolutionPresetClick" />
+                                <muxc:RadioMenuFlyoutItem GroupName="CanvasResolution" Text="2560×1440 16:9" Tag="2560x1440" Click="OnSelectResolutionPresetClick" />
+                                <muxc:RadioMenuFlyoutItem GroupName="CanvasResolution" Text="3840×2160 16:9" Tag="3840x2160" Click="OnSelectResolutionPresetClick" />
+                                <MenuFlyoutSeparator />
+                                <muxc:RadioMenuFlyoutItem GroupName="CanvasResolution" Text="1280×800 16:10" Tag="1280x800" Click="OnSelectResolutionPresetClick" />
+                                <muxc:RadioMenuFlyoutItem GroupName="CanvasResolution" Text="1440×900 16:10" Tag="1440x900" Click="OnSelectResolutionPresetClick" />
+                                <muxc:RadioMenuFlyoutItem GroupName="CanvasResolution" Text="1536×960 16:10" Tag="1536x960" Click="OnSelectResolutionPresetClick" />
+                                <muxc:RadioMenuFlyoutItem GroupName="CanvasResolution" Text="1920×1200 16:10" Tag="1920x1200" Click="OnSelectResolutionPresetClick" />
+                                <muxc:RadioMenuFlyoutItem GroupName="CanvasResolution" Text="2048×1280 16:10" Tag="2048x1280" Click="OnSelectResolutionPresetClick" />
+                                <muxc:RadioMenuFlyoutItem GroupName="CanvasResolution" Text="2560×1600 16:10" Tag="2560x1600" Click="OnSelectResolutionPresetClick" />
+                                <MenuFlyoutSeparator />
+                                <muxc:RadioMenuFlyoutItem GroupName="CanvasResolution" Text="1440×960 3:2" Tag="1440x960" Click="OnSelectResolutionPresetClick" />
+                                <muxc:RadioMenuFlyoutItem GroupName="CanvasResolution" Text="1500×1000 3:2" Tag="1500x1000" Click="OnSelectResolutionPresetClick" />
+                                <muxc:RadioMenuFlyoutItem GroupName="CanvasResolution" Text="2160×1440 3:2" Tag="2160x1440" Click="OnSelectResolutionPresetClick" />
+                                <MenuFlyoutSeparator />
+                                <muxc:RadioMenuFlyoutItem GroupName="CanvasResolution" Text="2560×1080 21:9" Tag="2560x1080" Click="OnSelectResolutionPresetClick" />
+                                <muxc:RadioMenuFlyoutItem GroupName="CanvasResolution" Text="3440×1440 21:9" Tag="3440x1440" Click="OnSelectResolutionPresetClick" />
+                                <muxc:RadioMenuFlyoutItem GroupName="CanvasResolution" Text="5120×1440 32:9" Tag="5120x1440" Click="OnSelectResolutionPresetClick" />
+                            </MenuFlyout>
+                        </Button.Flyout>
+                    </Button>
+                    <Button
+                        x:Name="ZoomButton"
+                        Style="{StaticResource EditorToolbarTextButtonStyle}"
+                        IsEnabled="{x:Bind ViewModel.CanAdjustZoom, Mode=OneWay}"
+                        ToolTipService.ToolTip="缩放"
+                        AutomationProperties.Name="缩放">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <icons:FluentIcon
+                                Icon="ZoomIn"
+                                FontSize="16"
+                                VerticalAlignment="Center" />
+                            <TextBlock
+                                Text="{x:Bind ViewModel.ZoomButtonLabel, Mode=OneWay}"
+                                VerticalAlignment="Center" />
+                        </StackPanel>
+                        <Button.Flyout>
+                            <MenuFlyout
+                                x:Name="ZoomFlyout"
+                                Placement="Bottom"
+                                Opening="OnZoomFlyoutOpening">
+                                <muxc:RadioMenuFlyoutItem
+                                    x:Name="ZoomAutoMenuItem"
+                                    GroupName="CanvasZoom"
+                                    Text="自动"
+                                    Click="OnSelectAutoZoomClick" />
+                                <muxc:RadioMenuFlyoutItem GroupName="CanvasZoom" Text="100%" Tag="1" Click="OnSelectZoomPresetClick" />
+                                <MenuFlyoutSeparator />
+                                <muxc:RadioMenuFlyoutItem GroupName="CanvasZoom" Text="10%" Tag="0.1" Click="OnSelectZoomPresetClick" />
+                                <muxc:RadioMenuFlyoutItem GroupName="CanvasZoom" Text="25%" Tag="0.25" Click="OnSelectZoomPresetClick" />
+                                <muxc:RadioMenuFlyoutItem GroupName="CanvasZoom" Text="50%" Tag="0.5" Click="OnSelectZoomPresetClick" />
+                                <muxc:RadioMenuFlyoutItem GroupName="CanvasZoom" Text="75%" Tag="0.75" Click="OnSelectZoomPresetClick" />
+                                <muxc:RadioMenuFlyoutItem GroupName="CanvasZoom" Text="125%" Tag="1.25" Click="OnSelectZoomPresetClick" />
+                                <muxc:RadioMenuFlyoutItem GroupName="CanvasZoom" Text="150%" Tag="1.5" Click="OnSelectZoomPresetClick" />
+                                <muxc:RadioMenuFlyoutItem GroupName="CanvasZoom" Text="200%" Tag="2" Click="OnSelectZoomPresetClick" />
+                                <muxc:RadioMenuFlyoutItem GroupName="CanvasZoom" Text="250%" Tag="2.5" Click="OnSelectZoomPresetClick" />
+                                <muxc:RadioMenuFlyoutItem GroupName="CanvasZoom" Text="300%" Tag="3" Click="OnSelectZoomPresetClick" />
+                                <muxc:RadioMenuFlyoutItem GroupName="CanvasZoom" Text="400%" Tag="4" Click="OnSelectZoomPresetClick" />
+                                <muxc:RadioMenuFlyoutItem GroupName="CanvasZoom" Text="500%" Tag="5" Click="OnSelectZoomPresetClick" />
+                            </MenuFlyout>
+                        </Button.Flyout>
+                    </Button>
+                    <Rectangle
+                        Width="1"
+                        Height="20"
+                        Margin="6,0"
+                        VerticalAlignment="Center"
+                        Fill="{ThemeResource DividerStrokeColorDefaultBrush}"
+                        IsHitTestVisible="False" />
+                </StackPanel>
                 <Button
                     Style="{StaticResource EditorToolbarIconButtonStyle}"
                     ToolTipService.ToolTip="全屏预览"
@@ -306,23 +415,50 @@
             SizeChanged="OnContentSizeChanged">
             <Grid
                 x:Name="SceneViewport"
-                Background="{ThemeResource SystemControlTransparentBrush}"
+                Background="{ThemeResource SolidBackgroundFillColorBaseBrush}"
                 AllowDrop="True"
+                ManipulationMode="Scale,TranslateX,TranslateY"
+                SizeChanged="OnSceneViewportSizeChanged"
+                PointerEntered="OnCanvasPointerEntered"
                 PointerPressed="OnCanvasPointerPressed"
                 PointerMoved="OnCanvasPointerMoved"
                 PointerReleased="OnCanvasPointerReleased"
                 PointerCanceled="OnCanvasDragCanceled"
                 PointerCaptureLost="OnCanvasDragCanceled"
                 PointerExited="OnCanvasPointerExited"
+                PointerWheelChanged="OnCanvasPointerWheelChanged"
+                ManipulationStarted="OnCanvasManipulationStarted"
+                ManipulationDelta="OnCanvasManipulationDelta"
+                ManipulationCompleted="OnCanvasManipulationCompleted"
                 RightTapped="OnCanvasRightTapped"
                 DragOver="OnCanvasDragOver"
                 Drop="OnCanvasDrop">
-                <scene:ScenePresenter
-                    x:Name="EditorPresenter"
-                    IsEditing="True"
-                    IsHitTestVisible="False"
-                    ParallaxInputSurface="{x:Bind PageRoot}"
-                    Scene="{x:Bind ViewModel.Scene, Mode=OneWay}" />
+                <Canvas
+                    x:Name="CanvasStageHost"
+                    IsHitTestVisible="False">
+                    <Grid
+                        x:Name="CanvasStage"
+                        RenderTransformOrigin="0,0"
+                        IsHitTestVisible="False">
+                        <Grid.RenderTransform>
+                            <CompositeTransform x:Name="CanvasStageTransform" />
+                        </Grid.RenderTransform>
+                        <scene:ScenePresenter
+                            x:Name="EditorPresenter"
+                            IsEditing="True"
+                            IsHitTestVisible="False"
+                            ParallaxInputSurface="{x:Bind PageRoot}"
+                            Scene="{x:Bind ViewModel.Scene, Mode=OneWay}" />
+                    </Grid>
+                </Canvas>
+                <Canvas
+                    IsHitTestVisible="False">
+                    <Border
+                        x:Name="CanvasArtboardBorder"
+                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                        BorderThickness="1"
+                        Visibility="Collapsed" />
+                </Canvas>
                 <Canvas
                     IsHitTestVisible="False">
                     <Border

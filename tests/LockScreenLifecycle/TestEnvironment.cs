@@ -44,6 +44,7 @@ internal sealed class TestEnvironment : IDisposable
         LibVLCSharp.Shared.MediaPlayer.FailOnPlay = false;
         OhMyLockScreen.Shared.Controls.Scene.VideoSwapChain.Created.Clear();
         OhMyLockScreen.Shared.Controls.Scene.VideoSwapChain.FailOnCreate = false;
+        Windows.Graphics.Display.DisplayInformation.Reset();
         DispatcherTimer.Created.Clear();
         Windows.UI.Xaml.Hosting.ElementCompositionPreview.Reset();
         Windows.UI.Composition.Compositor.Reset();

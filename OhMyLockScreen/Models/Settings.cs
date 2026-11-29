@@ -25,4 +25,6 @@ public partial class Settings : ObservableObject
     private bool _autoRefreshWeatherLocation;
     [ObservableProperty]
     private string _excludedWeatherAlerts = string.Empty;
+    [ObservableProperty]
+    private string? _editorCanvasResolution;
 }

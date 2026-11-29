@@ -266,6 +266,7 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
         EditorPresenter.LayerParallaxUpdated += OnLayerParallaxUpdated;
         SceneViewport.LayoutUpdated += OnViewportLayoutUpdated;
         _window.CoreWindow.KeyDown += OnEditorKeyDown;
+        AttachViewportLifecycle();
         try
         {
             var scenes = _scenes.GetScenes();
@@ -313,6 +314,7 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
         }
 
         CancelPreviewCapture();
+        DetachViewportLifecycle();
         EndDrag();
         ClearTreePointer();
         SetHoveredTreeItem(null);
@@ -579,13 +581,16 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
         SetHoveredTreeItem(null);
         ClearHover();
         ViewModel.ActiveTab = tab;
+        ResetCanvasInteractionState();
+        ApplyCanvasViewport();
         RefreshFeatureEditorTargets();
         InvalidateSelectionGeometry();
     }
 
     private void OnContentSizeChanged(object sender, SizeChangedEventArgs args)
     {
-        EditorPresenter.BackgroundViewportSize = args.NewSize;
+        _mainContentSize = args.NewSize;
+        ApplyCanvasViewport();
         ViewModel.SidePanelWidth = Math.Clamp((args.NewSize.Width - 320) / 2, 200, 341);
         HomePanel.MaxHeight = Math.Max(240, args.NewSize.Height - 32);
         UpdatePanelViewport();
@@ -1569,8 +1574,22 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
             return;
         }
 
+        if (TrackTouchPointerDown(args))
+        {
+            return;
+        }
+
+        var point = args.GetCurrentPoint(SceneViewport);
+        if (ViewModel.CanAdjustZoom
+            && (point.Properties.IsMiddleButtonPressed
+                || (_isSpacePanningKeyDown && IsPrimaryCanvasPointer(args, SceneViewport))))
+        {
+            StartPanDrag(args, point.Position);
+            return;
+        }
+
         var presenter = ResolveComponentPresenterAtPoint(
-            args.GetCurrentPoint(SceneViewport).Position,
+            point.Position,
             IsControlPressed(args));
         if (presenter?.Settings is not { } settings)
         {
@@ -1579,7 +1598,7 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
 
         ViewModel.Select(settings);
         ClearHover();
-        if (!args.GetCurrentPoint(SceneViewport).Properties.IsLeftButtonPressed)
+        if (!point.Properties.IsLeftButtonPressed)
         {
             return;
         }
@@ -1594,8 +1613,14 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
     private void OnResizePointerPressed(object sender, PointerRoutedEventArgs args)
     {
         if (ViewModel.ActiveTab != SceneEditorTab.Components
+            || (_isSpacePanningKeyDown && ViewModel.CanAdjustZoom)
             || sender is not FrameworkElement { Tag: string tag }
             || !IsPrimaryCanvasPointer(args, SceneViewport))
+        {
+            return;
+        }
+
+        if (TrackTouchPointerDown(args))
         {
             return;
         }
@@ -1615,7 +1640,13 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
     private void OnRotateHandlePointerPressed(object sender, PointerRoutedEventArgs args)
     {
         if (ViewModel.ActiveTab != SceneEditorTab.Components
+            || (_isSpacePanningKeyDown && ViewModel.CanAdjustZoom)
             || !IsPrimaryCanvasPointer(args, SceneViewport))
+        {
+            return;
+        }
+
+        if (TrackTouchPointerDown(args))
         {
             return;
         }
@@ -1627,7 +1658,13 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
     private void OnOriginHandlePointerPressed(object sender, PointerRoutedEventArgs args)
     {
         if (ViewModel.ActiveTab != SceneEditorTab.Components
+            || (_isSpacePanningKeyDown && ViewModel.CanAdjustZoom)
             || !IsPrimaryCanvasPointer(args, SceneViewport))
+        {
+            return;
+        }
+
+        if (TrackTouchPointerDown(args))
         {
             return;
         }
@@ -1770,6 +1807,12 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
         }
 
         ClearHover();
+        if (_dragMode == CanvasDragMode.Pan)
+        {
+            HandlePanPointerMoved(args);
+            return;
+        }
+
         if (_dragPanel == null)
         {
             return;
@@ -1920,6 +1963,8 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
 
     private void OnCanvasPointerExited(object sender, PointerRoutedEventArgs args)
     {
+        _isPointerOverViewport = false;
+        UpdateCanvasCursor();
         if (_dragPointer == null)
         {
             ClearHover();
@@ -1936,6 +1981,11 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
 
     private ComponentPresenter? ResolveComponentPresenterAtPoint(Point point, bool deep)
     {
+        if (ViewModel.IsFixedCanvasActive && !_artboardRect.Contains(point))
+        {
+            return null;
+        }
+
         var source = FindVisuals(EditorPresenter)
             .OfType<ComponentPresenter>()
             .Where(presenter => presenter.Settings is { } settings
@@ -2188,7 +2238,8 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
 
     private (SceneTreeItem Parent, Panel Panel)? ResolveCanvasDrop(Point point, object movingModel)
     {
-        if (!new Rect(0, 0, SceneViewport.ActualWidth, SceneViewport.ActualHeight).Contains(point))
+        if (!new Rect(0, 0, SceneViewport.ActualWidth, SceneViewport.ActualHeight).Contains(point)
+            || (ViewModel.IsFixedCanvasActive && !_artboardRect.Contains(point)))
         {
             return null;
         }
@@ -2328,6 +2379,7 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
 
     private void OnCanvasPointerReleased(object sender, PointerRoutedEventArgs args)
     {
+        UntrackTouchPointer(args);
         if (_dragPointer == args.Pointer.PointerId)
         {
             if (_dragChanged && _dragMode == CanvasDragMode.Move && _dragPresenter?.Settings is { } settings)
@@ -2342,6 +2394,7 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
 
     private void OnCanvasDragCanceled(object sender, PointerRoutedEventArgs args)
     {
+        UntrackTouchPointer(args);
         if (_dragPointer == args.Pointer.PointerId)
         {
             EndDrag();
@@ -2351,6 +2404,7 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
 
     private void EndDrag()
     {
+        var wasPan = _dragMode == CanvasDragMode.Pan;
         _dragPointer = null;
         _dragMode = CanvasDragMode.None;
         _dragLayout = null;
@@ -2366,6 +2420,10 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
         }
 
         SceneViewport.ReleasePointerCaptures();
+        if (wasPan)
+        {
+            UpdateCanvasCursor();
+        }
     }
 
     private void OnViewportLayoutUpdated(object? sender, object args)
@@ -2565,6 +2623,11 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
             return;
         }
 
+        if (TryHandleViewportKeyDown(sender, args))
+        {
+            return;
+        }
+
         if (args.VirtualKey == VirtualKey.Delete && !IsTextEditing() && !HasOpenPopup())
         {
             EndDrag();
@@ -2649,6 +2712,7 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
         Resize,
         Scale,
         Rotate,
-        Origin
+        Origin,
+        Pan
     }
 }

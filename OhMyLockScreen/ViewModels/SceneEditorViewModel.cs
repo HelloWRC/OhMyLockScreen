@@ -27,17 +27,31 @@ using Stretch = Windows.UI.Xaml.Media.Stretch;
 
 namespace OhMyLockScreen.ViewModels;
 
+/// <summary>画布视口变化事件参数。</summary>
+public sealed class CanvasViewportChangedEventArgs(bool animate) : EventArgs
+{
+    public bool Animate { get; } = animate;
+}
+
 public sealed partial class SceneEditorViewModel : ObservableObject, IDisposable
 {
     private readonly ISceneService _scenes;
     private readonly ISceneBlobStorageService _blobs;
     private readonly SettingsService _settings;
     private readonly ComponentRegistryService _components;
+    private readonly IPrimaryDisplayService _primaryDisplay;
     private ObservableSettingsGraph? _graph;
     private object? _pendingSelectionModel;
     private IReadOnlyDictionary<object, bool>? _pendingExpansionStates;
     private bool _updatingTree;
     private bool _syncingMetadata;
+    private Size _primaryScreenSize;
+    private Size _viewportSize;
+    private EditorCanvasResolutionMode _resolutionMode;
+    private EditorCanvasResolutionPreset? _selectedResolutionPreset;
+    private bool _isAutoZoom = true;
+    private double _manualZoom = EditorCanvasViewport.MaxAutoZoom;
+    private Point _panOffset;
     [ObservableProperty]
     private SceneSettings? _scene;
     [ObservableProperty]
@@ -102,6 +116,34 @@ public sealed partial class SceneEditorViewModel : ObservableObject, IDisposable
     public bool ShowHome => ActiveTab == SceneEditorTab.Home;
     public bool ShowComponents => ActiveTab == SceneEditorTab.Components;
     public bool ShowBackground => ActiveTab == SceneEditorTab.Background;
+    public bool ShowCanvasToolbarControls => ShowComponents;
+    public bool IsFixedCanvasActive => ShowComponents && !IsFitResolution;
+    public bool CanAdjustZoom => ShowComponents && !IsFitResolution;
+    public EditorCanvasResolutionMode ResolutionMode => _resolutionMode;
+    public EditorCanvasResolutionPreset? SelectedResolutionPreset => _selectedResolutionPreset;
+    public bool IsFitResolution => _resolutionMode == EditorCanvasResolutionMode.Fit;
+    public Size? LogicalCanvasSize => _resolutionMode switch
+    {
+        EditorCanvasResolutionMode.Fit => null,
+        EditorCanvasResolutionMode.Preset when _selectedResolutionPreset is { } preset => new Size(preset.Width, preset.Height),
+        _ => _primaryScreenSize
+    };
+    public bool IsAutoZoom => _isAutoZoom;
+    public double EffectiveZoom => _resolutionMode == EditorCanvasResolutionMode.Fit
+        ? 1.0
+        : _isAutoZoom
+            ? EditorCanvasViewport.ComputeAutoZoom(_viewportSize, LogicalCanvasSize ?? _primaryScreenSize)
+            : _manualZoom;
+    public Point PanOffset => _resolutionMode == EditorCanvasResolutionMode.Fit ? default : _panOffset;
+    public string ScreenResolutionOptionLabel =>
+        EditorCanvasViewport.FormatScreenResolutionLabel((int)_primaryScreenSize.Width, (int)_primaryScreenSize.Height);
+    public string ResolutionButtonLabel => _resolutionMode switch
+    {
+        EditorCanvasResolutionMode.Fit => "适应",
+        EditorCanvasResolutionMode.Preset when _selectedResolutionPreset is { } preset => preset.Label,
+        _ => ScreenResolutionOptionLabel
+    };
+    public string ZoomButtonLabel => $"{Math.Round(EffectiveZoom * 100, MidpointRounding.AwayFromZero):0}%";
     public GridLength PanelWidth => new(SidePanelWidth, GridUnitType.Pixel);
     public Thickness ViewportMargin => ShowComponents ? new Thickness(SidePanelWidth, 0, SidePanelWidth, 0) : default;
     public bool ShowSelection => ShowComponents && HasSelectionBounds;
@@ -115,17 +157,23 @@ public sealed partial class SceneEditorViewModel : ObservableObject, IDisposable
     public event EventHandler? InspectorChanged;
     public event EventHandler? NodeStateChanged;
     public event EventHandler? TransformVisualChanged;
+    public event EventHandler<CanvasViewportChangedEventArgs>? CanvasViewportChanged;
     public event EventHandler<Exception>? Error;
     public SceneEditorViewModel(
         ISceneService scenes,
         ISceneBlobStorageService blobs,
         SettingsService settings,
-        ComponentRegistryService components)
+        ComponentRegistryService components,
+        IPrimaryDisplayService? primaryDisplay = null)
     {
         _scenes = scenes;
         _blobs = blobs;
         _settings = settings;
         _components = components;
+        _primaryDisplay = primaryDisplay ?? FallbackPrimaryDisplayService.Instance;
+        _primaryScreenSize = QueryPrimaryScreenSize();
+        (_resolutionMode, _selectedResolutionPreset) =
+            EditorCanvasViewport.ParseResolutionSetting(_settings.Settings.EditorCanvasResolution);
     }
 
     public void Open(Guid id)
@@ -141,6 +189,10 @@ public sealed partial class SceneEditorViewModel : ObservableObject, IDisposable
         var root = CreateTreeItem(scene, null);
         Roots.Add(root);
         SelectedItem = root;
+        _isAutoZoom = true;
+        _manualZoom = EditorCanvasViewport.MaxAutoZoom;
+        _panOffset = default;
+        NotifyCanvasViewportChanged();
         RefreshSaveStatus();
     }
 
@@ -526,8 +578,215 @@ public sealed partial class SceneEditorViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(ShowHome));
         OnPropertyChanged(nameof(ShowComponents));
         OnPropertyChanged(nameof(ShowBackground));
+        OnPropertyChanged(nameof(ShowCanvasToolbarControls));
+        OnPropertyChanged(nameof(IsFixedCanvasActive));
+        OnPropertyChanged(nameof(CanAdjustZoom));
         OnPropertyChanged(nameof(ViewportMargin));
         RefreshSelectionVisibility();
+        NotifyCanvasViewportChanged();
+    }
+
+    public void RefreshPrimaryScreenSize()
+    {
+        var next = QueryPrimaryScreenSize();
+        if (next == _primaryScreenSize)
+        {
+            return;
+        }
+
+        _primaryScreenSize = next;
+        if (_resolutionMode == EditorCanvasResolutionMode.Screen && !_isAutoZoom)
+        {
+            _panOffset = EditorCanvasViewport.ClampPan(_panOffset, _viewportSize, _primaryScreenSize, EffectiveZoom);
+        }
+
+        OnPropertyChanged(nameof(ScreenResolutionOptionLabel));
+        NotifyCanvasViewportChanged();
+    }
+
+    public void SelectFitResolution() =>
+        ApplyResolutionSelection(EditorCanvasResolutionMode.Fit, null);
+
+    public void SelectScreenResolution() =>
+        ApplyResolutionSelection(EditorCanvasResolutionMode.Screen, null);
+
+    public void SelectResolutionPreset(EditorCanvasResolutionPreset preset) =>
+        ApplyResolutionSelection(EditorCanvasResolutionMode.Preset, preset);
+
+    public void SelectResolutionPresetById(string? id)
+    {
+        if (EditorCanvasViewport.FindPresetById(id) is { } preset)
+        {
+            ApplyResolutionSelection(EditorCanvasResolutionMode.Preset, preset);
+        }
+    }
+
+    public void SelectAutoZoom(bool animate = false)
+    {
+        if (!CanAdjustZoom || (_isAutoZoom && _panOffset == default))
+        {
+            return;
+        }
+
+        _isAutoZoom = true;
+        _manualZoom = EditorCanvasViewport.MaxAutoZoom;
+        _panOffset = default;
+        NotifyCanvasViewportChanged(animate);
+    }
+
+    public void SelectZoomPreset(double zoom, bool animate = false)
+    {
+        if (!CanAdjustZoom)
+        {
+            return;
+        }
+
+        ZoomAtPoint(zoom, new Point(_viewportSize.Width * 0.5, _viewportSize.Height * 0.5), animate);
+    }
+
+    public void ResetZoom(bool animate = false) => SelectAutoZoom(animate);
+
+    public void ZoomIn(bool animate = false)
+    {
+        if (!CanAdjustZoom)
+        {
+            return;
+        }
+
+        SelectZoomPreset(EditorCanvasViewport.StepZoomIn(EffectiveZoom), animate);
+    }
+
+    public void ZoomOut(bool animate = false)
+    {
+        if (!CanAdjustZoom)
+        {
+            return;
+        }
+
+        SelectZoomPreset(EditorCanvasViewport.StepZoomOut(EffectiveZoom), animate);
+    }
+
+    public void ZoomAtPoint(double targetZoom, Point anchorInViewport, bool animate = false)
+    {
+        if (!CanAdjustZoom)
+        {
+            return;
+        }
+
+        var canvasSize = LogicalCanvasSize ?? _primaryScreenSize;
+        var (nextZoom, nextPan) = EditorCanvasViewport.ZoomAroundPoint(
+            EffectiveZoom,
+            targetZoom,
+            _panOffset,
+            anchorInViewport,
+            _viewportSize,
+            canvasSize);
+        if (!_isAutoZoom && Math.Abs(_manualZoom - nextZoom) < 1e-9 && _panOffset == nextPan)
+        {
+            return;
+        }
+
+        _isAutoZoom = false;
+        _manualZoom = nextZoom;
+        _panOffset = nextPan;
+        NotifyCanvasViewportChanged(animate);
+    }
+
+    public void PanBy(double deltaX, double deltaY, bool animate = false)
+    {
+        if (!CanAdjustZoom || !double.IsFinite(deltaX) || !double.IsFinite(deltaY))
+        {
+            return;
+        }
+
+        var canvasSize = LogicalCanvasSize ?? _primaryScreenSize;
+        var raw = new Point(_panOffset.X + deltaX, _panOffset.Y + deltaY);
+        var clamped = EditorCanvasViewport.ClampPan(raw, _viewportSize, canvasSize, EffectiveZoom);
+        if (clamped == _panOffset)
+        {
+            return;
+        }
+
+        _panOffset = clamped;
+        NotifyCanvasViewportChanged(animate);
+    }
+
+    public void SetViewportSize(Size viewportSize)
+    {
+        var width = double.IsFinite(viewportSize.Width) && viewportSize.Width > 0 ? viewportSize.Width : 0;
+        var height = double.IsFinite(viewportSize.Height) && viewportSize.Height > 0 ? viewportSize.Height : 0;
+        var sanitized = new Size(width, height);
+        if (sanitized == _viewportSize)
+        {
+            return;
+        }
+
+        _viewportSize = sanitized;
+        if (_resolutionMode != EditorCanvasResolutionMode.Fit)
+        {
+            _panOffset = EditorCanvasViewport.ClampPan(
+                _panOffset,
+                _viewportSize,
+                LogicalCanvasSize ?? _primaryScreenSize,
+                EffectiveZoom);
+        }
+
+        NotifyCanvasViewportChanged();
+    }
+
+    private void ApplyResolutionSelection(EditorCanvasResolutionMode mode, EditorCanvasResolutionPreset? preset)
+    {
+        if (_resolutionMode == mode && Equals(_selectedResolutionPreset, preset))
+        {
+            return;
+        }
+
+        _resolutionMode = mode;
+        _selectedResolutionPreset = preset;
+        _panOffset = default;
+        _settings.Settings.EditorCanvasResolution = EditorCanvasViewport.FormatResolutionSetting(mode, preset);
+        NotifyCanvasViewportChanged();
+    }
+
+    private void NotifyCanvasViewportChanged(bool animate = false)
+    {
+        OnPropertyChanged(nameof(ResolutionMode));
+        OnPropertyChanged(nameof(SelectedResolutionPreset));
+        OnPropertyChanged(nameof(IsFitResolution));
+        OnPropertyChanged(nameof(IsFixedCanvasActive));
+        OnPropertyChanged(nameof(CanAdjustZoom));
+        OnPropertyChanged(nameof(LogicalCanvasSize));
+        OnPropertyChanged(nameof(IsAutoZoom));
+        OnPropertyChanged(nameof(EffectiveZoom));
+        OnPropertyChanged(nameof(PanOffset));
+        OnPropertyChanged(nameof(ResolutionButtonLabel));
+        OnPropertyChanged(nameof(ZoomButtonLabel));
+        CanvasViewportChanged?.Invoke(this, new CanvasViewportChangedEventArgs(animate));
+    }
+
+    private Size QueryPrimaryScreenSize()
+    {
+        try
+        {
+            var (width, height) = _primaryDisplay.GetPrimaryLogicalResolution();
+            if (width > 0 && height > 0)
+            {
+                return new Size(width, height);
+            }
+        }
+        catch
+        {
+        }
+
+        return new Size(EditorCanvasViewport.DefaultPrimaryWidth, EditorCanvasViewport.DefaultPrimaryHeight);
+    }
+
+    private sealed class FallbackPrimaryDisplayService : IPrimaryDisplayService
+    {
+        internal static FallbackPrimaryDisplayService Instance { get; } = new();
+
+        public (int Width, int Height) GetPrimaryLogicalResolution() =>
+            (EditorCanvasViewport.DefaultPrimaryWidth, EditorCanvasViewport.DefaultPrimaryHeight);
     }
 
     partial void OnHasSelectionBoundsChanged(bool value) => RefreshSelectionVisibility();
