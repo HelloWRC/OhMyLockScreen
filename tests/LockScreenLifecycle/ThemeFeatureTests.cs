@@ -1,5 +1,15 @@
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using OhMyLockScreen.Models.Features.Appearance;
+using OhMyLockScreen.Services.FeatureHost;
 using OhMyLockScreen.Services.Features.Appearance;
+using OhMyLockScreen.Shared;
+using OhMyLockScreen.Shared.Abstractions.Services.FeatureHost;
+using OhMyLockScreen.Shared.Controls.Scene;
+using OhMyLockScreen.Shared.Extensions.FeatureHost;
+using OhMyLockScreen.Shared.Models.FeatureHost;
+using OhMyLockScreen.Shared.Models.Scene;
+using OhMyLockScreen.Shared.Services.FeatureHost;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
 using Windows.UI.Xaml.Data;
@@ -40,6 +50,50 @@ internal static class ThemeFeatureTests
             feature.Detach();
             replacement.RequestedTheme = ElementTheme.Dark;
             Check(unthemed.ReadLocalValue(property) == DependencyProperty.UnsetValue);
+        });
+
+        run("ScenePresenter defers default dark RequestedTheme until Loading/Loaded and preserves explicit overrides", () =>
+        {
+            var previousHost = IAppHost.Host;
+            using var host = new HostBuilder().ConfigureServices(services =>
+            {
+                services.AddLogging();
+                services.AddSingleton<FeatureRegistryService>();
+                services.AddSingleton<IFeatureService, FeatureService>();
+                services.AddSingleton(TimeProvider.System);
+                services.AddFeature<ThemeFeature>();
+            }).Build();
+            IAppHost.Host = host;
+            try
+            {
+                var property = FrameworkElement.RequestedThemeProperty;
+                var presenter = new ScenePresenter();
+                Check(ReferenceEquals(presenter.ReadLocalValue(property), DependencyProperty.UnsetValue));
+                Check(presenter.RequestedTheme == ElementTheme.Default);
+
+                var themeFeature = new FeatureInfo
+                {
+                    Id = "omls.features.appearance.theme",
+                    Settings = new ThemeFeatureSettings { RequestedTheme = ElementTheme.Light }
+                };
+                presenter.Scene = new SceneSettings { Features = [themeFeature] };
+                presenter.Load();
+                Check(presenter.RequestedTheme == ElementTheme.Light);
+
+                themeFeature.IsEnabled = false;
+                Check(presenter.RequestedTheme == ElementTheme.Dark);
+
+                presenter.Unload();
+
+                var explicitlyLight = new ScenePresenter { RequestedTheme = ElementTheme.Light };
+                explicitlyLight.Load();
+                Check(explicitlyLight.RequestedTheme == ElementTheme.Light);
+                explicitlyLight.Unload();
+            }
+            finally
+            {
+                IAppHost.Host = previousHost;
+            }
         });
     }
 

@@ -54,15 +54,17 @@ public sealed class WeatherAlertBadge : UserControl
         AutomationProperties.SetName(this, alert.Title);
         ToolTipService.SetToolTip(this, string.IsNullOrWhiteSpace(alert.Detail) ? alert.Title : $"{alert.Title}\n{alert.Detail}");
 
-        ActualThemeChanged += (_, _) =>
+        Loaded += (_, _) => RefreshPillBackground(resetBrush: true);
+        ActualThemeChanged += (_, _) => RefreshPillBackground(resetBrush: true);
+        Unloaded += (_, _) =>
         {
-            pillBrush = null;
-            if (showTitle)
+            if (IsLoaded)
             {
-                pill.Background = pillBrush = WeatherVisuals.AlertPillAcrylicBrush(this);
+                return;
             }
+
+            CancelFallbackLoad();
         };
-        Unloaded += (_, _) => CancelFallbackLoad();
 
         if (alert.Icon is not { Scheme: "https" or "http" } uri || !IsAllowedAlertImageHost(uri.Host))
         {
@@ -96,19 +98,22 @@ public sealed class WeatherAlertBadge : UserControl
         };
         image.Source = new BitmapImage(uri);
 
+        void RefreshPillBackground(bool resetBrush)
+        {
+            if (resetBrush)
+            {
+                pillBrush = null;
+            }
+
+            pill.Background = showTitle ? (pillBrush ??= WeatherVisuals.AlertPillAcrylicBrush(this)) : null;
+        }
+
         void SetSpecificIcon(bool hasIcon)
         {
             showTitle = textMode == WeatherAlertTextMode.Always ||
                 (textMode == WeatherAlertTextMode.WithoutSpecificIcon && !hasIcon);
             title.Visibility = showTitle ? Visibility.Visible : Visibility.Collapsed;
-            if (showTitle)
-            {
-                pill.Background = pillBrush ??= WeatherVisuals.AlertPillAcrylicBrush(this);
-            }
-            else
-            {
-                pill.Background = null;
-            }
+            RefreshPillBackground(resetBrush: false);
         }
     }
 

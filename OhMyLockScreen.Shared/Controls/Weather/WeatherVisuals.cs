@@ -32,7 +32,7 @@ public static class WeatherVisuals
         HorizontalAlignment = HorizontalAlignment.Center
     };
 
-    public static Viewbox Pack(IWeatherService weather, string? code, double height)
+    public static Viewbox Pack(IWeatherService weather, string? code, double height, FrameworkElement? themeHost = null)
     {
         var name = weather.GetWeatherTextByCode(code);
         var presenter = new ContentControl
@@ -45,7 +45,7 @@ public static class WeatherVisuals
             VerticalContentAlignment = VerticalAlignment.Center
         };
         if (presenter.ContentTemplate == null) presenter.Content = name;
-        if (name.Contains('雨') || name == "飑") presenter.Foreground = RainBrush(presenter);
+        if (name.Contains('雨') || name == "飑") presenter.Foreground = RainBrush(themeHost ?? presenter);
         var viewbox = new Viewbox { Height = height, Child = presenter, VerticalAlignment = VerticalAlignment.Center };
         ToolTipService.SetToolTip(viewbox, name);
         AutomationProperties.SetName(viewbox, name);

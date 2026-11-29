@@ -55,7 +55,7 @@ public sealed class WeatherComponent : ComponentBase<WeatherComponentSettings>, 
     private WeatherComponentSettings? _observed;
     private IReadOnlyList<WeatherAlert> _shownAlerts = [];
     private WeatherAlertTextMode _shownAlertMode;
-    private (WeatherSummaryKind Kind, string? Code, string? Wind, string? Aqi, WeatherIconTemplateRegistryInfo? Template)? _shownIcon;
+    private (WeatherSummaryKind Kind, string? Code, string? Wind, string? Aqi, WeatherIconTemplateRegistryInfo? Template, ElementTheme Theme)? _shownIcon;
     private Windows.UI.Color? _rainColor;
     private int _generation;
     private bool _loaded;
@@ -144,7 +144,7 @@ public sealed class WeatherComponent : ComponentBase<WeatherComponentSettings>, 
         var fresh = IsEditing || _weather.IsWeatherRefreshed;
         _summary.Visibility = Visible(settings.ShowSummary);
         var template = _weather.SelectedWeatherIconTemplate;
-        var symbol = (settings.SummaryKind, weather?.Condition, weather?.WindDirection, weather?.AirQuality, template);
+        var symbol = (settings.SummaryKind, weather?.Condition, weather?.WindDirection, weather?.AirQuality, template, ActualTheme);
         if (_shownIcon != symbol)
         {
             _symbol.Content = CreateSymbol(settings.SummaryKind, weather);
@@ -231,7 +231,7 @@ public sealed class WeatherComponent : ComponentBase<WeatherComponentSettings>, 
 
     private FrameworkElement CreateSymbol(WeatherSummaryKind kind, WeatherSummary? weather)
     {
-        if (kind is WeatherSummaryKind.Condition) return WeatherVisuals.Pack(_weather, weather?.Condition, 22);
+        if (kind is WeatherSummaryKind.Condition) return WeatherVisuals.Pack(_weather, weather?.Condition, 22, this);
         var icon = WeatherVisuals.Icon(kind switch
         {
             WeatherSummaryKind.Humidity => Icon.Drop,

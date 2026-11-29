@@ -54,6 +54,7 @@ public sealed class AudioSpectrumComponent : ComponentBase<AudioSpectrumComponen
         IsTabStop = false;
         AutomationProperties.SetName(this, "音频频谱");
         RegisterPropertyChangedCallback(ForegroundProperty, (_, _) => UpdateBrush());
+        ActualThemeChanged += (_, _) => UpdateBrush();
         Loaded += OnLoaded;
         Unloaded += OnUnloaded;
         SizeChanged += (_, _) => Draw();

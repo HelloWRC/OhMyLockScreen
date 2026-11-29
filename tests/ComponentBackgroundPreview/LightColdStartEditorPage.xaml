@@ -1,0 +1,176 @@
+<Page
+    x:Class="ComponentBackgroundPreview.LightColdStartEditorPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:muxc="using:Microsoft.UI.Xaml.Controls"
+    xmlns:icons="using:FluentIcons.Uwp"
+    xmlns:scene="using:OhMyLockScreen.Shared.Controls.Scene"
+    xmlns:ui="using:OhMyLockScreen.Shared.Controls.UI"
+    Background="{ThemeResource ApplicationPageBackgroundThemeBrush}"
+    Foreground="{ThemeResource SystemControlForegroundBaseHighBrush}"
+    FontFamily="Microsoft YaHei UI">
+    <Page.Resources>
+        <Style x:Key="FloatingPanelStyle" TargetType="Border">
+            <Setter Property="Width" Value="325" />
+            <Setter Property="CornerRadius" Value="7" />
+            <Setter Property="BorderBrush" Value="{ThemeResource SurfaceStrokeColorFlyoutBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Padding" Value="8" />
+            <Setter Property="VerticalAlignment" Value="Top" />
+            <Setter Property="Background" Value="{ThemeResource AcrylicInAppFillColorDefaultBrush}" />
+        </Style>
+    </Page.Resources>
+    <ui:DrawerHost x:Name="EditorDrawer" DrawerPlacement="Right">
+        <Grid x:Name="PageRoot">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="48" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+            <Border
+                x:Name="PageBackgroundBorder"
+                x:FieldModifier="internal"
+                Grid.RowSpan="2"
+                Background="{ThemeResource ApplicationPageBackgroundThemeBrush}"
+                IsHitTestVisible="False" />
+            <Grid x:Name="TopNavigation" Padding="4,0,0,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock
+                    x:Name="TitleText"
+                    x:FieldModifier="internal"
+                    Text="场景编辑器"
+                    FontWeight="Bold"
+                    Margin="12,0"
+                    VerticalAlignment="Center" />
+                <Pivot
+                    x:Name="EditorNavigation"
+                    Grid.Column="1"
+                    HorizontalAlignment="Left"
+                    Height="48"
+                    IsHeaderItemsCarouselEnabled="False">
+                    <PivotItem Header="首页" />
+                    <PivotItem Header="组件" />
+                    <PivotItem Header="背景" />
+                </Pivot>
+                <Button
+                    x:Name="SettingsButton"
+                    x:FieldModifier="internal"
+                    Grid.Column="2"
+                    Style="{StaticResource EditorToolbarIconButtonStyle}">
+                    <icons:FluentIcon Icon="Settings" FontSize="16" />
+                </Button>
+            </Grid>
+            <Grid
+                x:Name="MainContent"
+                Grid.Row="1"
+                Background="{ThemeResource SystemControlTransparentBrush}">
+                <scene:ScenePresenter
+                    x:Name="EditorPresenter"
+                    x:FieldModifier="internal"
+                    IsEditing="True"
+                    ParallaxInputSurface="{x:Bind PageRoot}" />
+                <Border
+                    x:Name="HomePanel"
+                    x:FieldModifier="internal"
+                    Style="{StaticResource FloatingPanelStyle}"
+                    HorizontalAlignment="Left"
+                    Margin="16,16,0,0"
+                    Visibility="Collapsed">
+                    <StackPanel Style="{StaticResource EditorFormStyle}">
+                        <TextBlock
+                            x:Name="HomeHeader"
+                            x:FieldModifier="internal"
+                            Text="场景信息"
+                            FontWeight="Bold" />
+                        <Button
+                            x:Name="HomeButton"
+                            x:FieldModifier="internal"
+                            Content="16:9 截图" />
+                        <TextBox
+                            x:Name="HomeTextBox"
+                            x:FieldModifier="internal"
+                            Header="名称"
+                            Text="测试" />
+                    </StackPanel>
+                </Border>
+                <ContentControl
+                    x:Name="ComponentPanels"
+                    x:FieldModifier="internal"
+                    IsTabStop="False"
+                    HorizontalContentAlignment="Stretch"
+                    VerticalContentAlignment="Stretch"
+                    Visibility="Collapsed">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="320" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="320" />
+                        </Grid.ColumnDefinitions>
+                        <Grid
+                            x:Name="ComponentLeftPanel"
+                            x:FieldModifier="internal"
+                            Background="{ThemeResource SystemControlBackgroundChromeMediumLowBrush}"
+                            Padding="8,0,8,0">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="50" />
+                                <RowDefinition Height="*" />
+                            </Grid.RowDefinitions>
+                            <TextBlock
+                                x:Name="TreeHeader"
+                                x:FieldModifier="internal"
+                                Text="场景"
+                                FontWeight="Bold"
+                                VerticalAlignment="Center" />
+                            <muxc:TreeView
+                                x:Name="SceneTree"
+                                x:FieldModifier="internal"
+                                Grid.Row="1" />
+                        </Grid>
+                        <Border
+                            x:Name="ComponentRightPanel"
+                            x:FieldModifier="internal"
+                            Grid.Column="2"
+                            Background="{ThemeResource SystemControlBackgroundChromeMediumLowBrush}"
+                            Padding="8,0">
+                            <StackPanel Spacing="8">
+                                <ContentPresenter
+                                    x:Name="InspectorHost"
+                                    x:FieldModifier="internal"
+                                    HorizontalContentAlignment="Stretch" />
+                                <Button
+                                    x:Name="AddFeatureButton"
+                                    x:FieldModifier="internal"
+                                    Content="添加特性"
+                                    HorizontalAlignment="Stretch" />
+                            </StackPanel>
+                        </Border>
+                    </Grid>
+                </ContentControl>
+                <Border
+                    x:Name="BackgroundPanel"
+                    x:FieldModifier="internal"
+                    Style="{StaticResource FloatingPanelStyle}"
+                    HorizontalAlignment="Right"
+                    Margin="0,16,16,0"
+                    Visibility="Collapsed">
+                    <StackPanel Spacing="8">
+                        <TextBlock
+                            x:Name="BackgroundHeader"
+                            x:FieldModifier="internal"
+                            Text="背景"
+                            FontWeight="Bold" />
+                        <ComboBox
+                            x:Name="BackgroundModeBox"
+                            x:FieldModifier="internal"
+                            SelectedIndex="0">
+                            <ComboBoxItem Content="无" />
+                        </ComboBox>
+                    </StackPanel>
+                </Border>
+            </Grid>
+        </Grid>
+    </ui:DrawerHost>
+</Page>

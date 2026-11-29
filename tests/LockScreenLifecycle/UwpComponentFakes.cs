@@ -306,6 +306,7 @@ namespace Windows.UI.Xaml
         public Dictionary<object, object> Resources { get; } = [];
         public Core.CoreDispatcher Dispatcher { get; } = new(Window.Current);
 
+        public event UwpTypedEventHandler<FrameworkElement, object>? Loading;
         public event UwpEventHandler<RoutedEventArgs>? Loaded;
         public event UwpEventHandler<RoutedEventArgs>? Unloaded;
         public event UwpEventHandler<SizeChangedEventArgs>? SizeChanged;
@@ -325,6 +326,7 @@ namespace Windows.UI.Xaml
         public void Load()
         {
             IsLoaded = true;
+            Loading?.Invoke(this, EventArgs.Empty);
             Loaded?.Invoke(this, new RoutedEventArgs());
         }
         public void Unload()

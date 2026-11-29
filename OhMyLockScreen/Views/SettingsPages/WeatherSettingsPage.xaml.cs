@@ -32,7 +32,7 @@ public sealed partial class WeatherSettingsPage : SettingsPageBase
     private WeatherLocation? _renderedLocation;
     private IReadOnlyList<WeatherAlert> _renderedAlerts = [];
     private WeatherIconTemplateRegistryInfo[] _renderedTemplates = [];
-    private (string? Code, WeatherIconTemplateRegistryInfo? Template)? _renderedIcon;
+    private (string? Code, WeatherIconTemplateRegistryInfo? Template, ElementTheme Theme)? _renderedIcon;
     private bool _rendering;
     private bool _locating;
     private bool _refreshing;
@@ -64,6 +64,7 @@ public sealed partial class WeatherSettingsPage : SettingsPageBase
         AutomaticPanel.HeaderIcon = WeatherVisuals.Icon(Icon.LocationRipple, 20);
         IconStyleCard.HeaderIcon = WeatherVisuals.Icon(Icon.Icons, 20);
         AlertExpander.HeaderIcon = WeatherVisuals.Icon(Icon.FilterDismiss, 20);
+        ActualThemeChanged += (_, _) => { if (_lifetime != null) Render(); };
         Loaded += OnLoaded;
         Unloaded += OnUnloaded;
     }
@@ -126,10 +127,10 @@ public sealed partial class WeatherSettingsPage : SettingsPageBase
         }
 
         var summary = weatherInfo?.Summary;
-        var icon = (summary?.Condition, _weather.SelectedWeatherIconTemplate);
+        var icon = (summary?.Condition, _weather.SelectedWeatherIconTemplate, PreviewIcon.ActualTheme);
         if (_renderedIcon != icon)
         {
-            PreviewIcon.Content = WeatherVisuals.Pack(_weather, icon.Item1, 52);
+            PreviewIcon.Content = WeatherVisuals.Pack(_weather, icon.Item1, 52, PreviewIcon);
             _renderedIcon = icon;
         }
         SetMeasurement(TemperatureValue, TemperatureUnit, summary?.Temperature);

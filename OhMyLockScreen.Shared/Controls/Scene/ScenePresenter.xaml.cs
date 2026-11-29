@@ -73,6 +73,8 @@ public sealed partial class ScenePresenter : UserControl, ISceneBlobContext, IDe
 
     public ScenePresenter()
     {
+        // 在 x:Bind 的 Loading 处理器填充图层前先确保默认深色主题已写入。
+        Loading += OnLoading;
         InitializeComponent();
         InitializeParallax();
         InitializeBackgroundLayout();
@@ -190,6 +192,17 @@ public sealed partial class ScenePresenter : UserControl, ISceneBlobContext, IDe
         }
     }
 
+    private void OnLoading(FrameworkElement sender, object args) => EnsureDefaultRequestedTheme();
+
+    private void EnsureDefaultRequestedTheme()
+    {
+        // Defer the default dark theme until tree entry so XAML parsing inside a light page never poisons subsequent ThemeResources.
+        if (ReferenceEquals(ReadLocalValue(RequestedThemeProperty), DependencyProperty.UnsetValue))
+        {
+            RequestedTheme = ElementTheme.Dark;
+        }
+    }
+
     private void OnLoaded(object sender, RoutedEventArgs args)
     {
         if (IsActive)
@@ -198,6 +211,7 @@ public sealed partial class ScenePresenter : UserControl, ISceneBlobContext, IDe
         }
 
         IsActive = true;
+        EnsureDefaultRequestedTheme();
         _parallaxClock = IAppHost.TryGetService<TimeProvider>() ?? TimeProvider.System;
         UpdateBlobContext();
         Bindings.Update();

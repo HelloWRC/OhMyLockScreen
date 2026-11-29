@@ -1,22 +1,32 @@
+using System.Net.Http;
 using System.Runtime.InteropServices.WindowsRuntime;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 using OhMyLockScreen.Controls.Editor;
 using OhMyLockScreen.Controls.Components;
 using OhMyLockScreen.Models.Features.Appearance;
 using OhMyLockScreen.Services;
+using OhMyLockScreen.Services.Media;
 using OhMyLockScreen.Services.Scene;
+using OhMyLockScreen.Services.SystemStatus;
 using OhMyLockScreen.Services.FeatureHost;
 using OhMyLockScreen.Services.Features.Appearance;
 using OhMyLockScreen.Services.Features.Layout;
 using OhMyLockScreen.Shared;
 using OhMyLockScreen.Shared.Abstractions.Services.FeatureHost;
+using OhMyLockScreen.Shared.Abstractions.Services.Media;
 using OhMyLockScreen.Shared.Abstractions.Services.Scene;
+using OhMyLockScreen.Shared.Abstractions.Services.SystemStatus;
+using OhMyLockScreen.Shared.Abstractions.Services.Weather;
+using OhMyLockScreen.Shared.Extensions.Registry;
 using OhMyLockScreen.Shared.Extensions.Scene;
 using OhMyLockScreen.Shared.Controls.Scene;
 using OhMyLockScreen.Shared.Controls.UI;
 using OhMyLockScreen.Shared.Extensions.FeatureHost;
 using OhMyLockScreen.Shared.Models.FeatureHost;
+using OhMyLockScreen.Shared.Models.SystemStatus;
+using OhMyLockScreen.Shared.Models.Weather;
 using Windows.ApplicationModel.Activation;
 using Windows.Graphics.Imaging;
 using Windows.Storage;
@@ -39,6 +49,13 @@ public sealed partial class App : Application
 
     public App()
     {
+        var lightFlag = Path.Combine(ApplicationData.Current.LocalFolder.Path, "force-light-theme.flag");
+        if (File.Exists(lightFlag))
+        {
+            File.Delete(lightFlag);
+            RequestedTheme = ApplicationTheme.Light;
+        }
+
         UnhandledException += (_, args) =>
         {
             args.Handled = true;
@@ -134,6 +151,7 @@ public sealed partial class App : Application
         }
 
         // This package has separate app data and no lock-screen extension or settings services.
+        var mediaSource = new PreviewMediaSource();
         IAppHost.Host = new HostBuilder().ConfigureServices(services =>
         {
             services.AddLogging();
@@ -141,11 +159,29 @@ public sealed partial class App : Application
             services.AddSingleton<IComponentsService, ComponentsService>();
             services.AddSingleton(TimeProvider.System);
             services.AddSingleton<FontCatalogService>();
+            services.AddSingleton(mediaSource);
+            services.AddSingleton<IMediaSessionSource>(mediaSource);
+            services.AddSingleton<MediaStateService>();
+            services.AddSingleton<IMediaStateService>(provider => provider.GetRequiredService<MediaStateService>());
+            services.AddSingleton<ISystemStatusSource, PreviewSystemStatusSource>();
+            services.AddSingleton<SystemStatusService>();
+            services.AddSingleton<ISystemStatusService>(provider => provider.GetRequiredService<SystemStatusService>());
+            services.AddSingleton(provider => new SettingsService(
+                provider.GetRequiredService<ILogger<SettingsService>>(),
+                Path.Combine(ApplicationData.Current.LocalFolder.Path, "theme-preview-settings.json")));
+            services.AddSingleton(provider => new WeatherService(
+                provider.GetRequiredService<SettingsService>(),
+                new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }),
+                provider.GetRequiredService<TimeProvider>(),
+                provider.GetRequiredService<ILogger<WeatherService>>()));
+            services.AddSingleton<IWeatherService>(provider => provider.GetRequiredService<WeatherService>());
+            services.AddWeatherIconTemplate(WeatherIconIds.Lucide, "Lucide（默认）", "LucideWeatherIconTemplate");
             services.AddFeature<BackgroundFeature, BackgroundSettingsControl>();
             services.AddFeature<BorderFeature, BorderSettingsControl>();
             services.AddFeature<TextFeature, TextFeatureSettingsControl>();
             services.AddFeature<FontFeature, FontSettingsControl>();
             services.AddFeature<ForegroundFeature, ForegroundSettingsControl>();
+            services.AddFeature<ShadowFeature, ShadowSettingsControl>();
             services.AddFeature<ThemeFeature, ThemeSettingsControl>();
             services.AddFeature<LayoutFeature>();
             services.AddFeature<GridLayoutFeature>();
@@ -153,10 +189,22 @@ public sealed partial class App : Application
             services.AddComponent<ClockComponent>();
             services.AddComponent<DateComponent>();
             services.AddComponent<ContainerComponent>();
+            services.AddComponent<MediaComponent, MediaSettingsControl>();
+            services.AddComponent<MediaTextComponent, MediaTextSettingsControl>();
+            services.AddComponent<MediaControllerComponent, MediaControllerSettingsControl>();
+            services.AddComponent<MediaCoverComponent, MediaCoverSettingsControl>();
+            services.AddComponent<MediaProgressComponent, MediaProgressSettingsControl>();
+            services.AddComponent<WeatherComponent>();
+            services.AddComponent<SystemStatusComponent, SystemStatusSettingsControl>();
         }).Build();
         if (args.Arguments == "theme")
         {
             LaunchThemePreview();
+            return;
+        }
+        if (args.Arguments == "theme-light-cold-start")
+        {
+            LaunchLightColdStartThemePreview();
             return;
         }
 
@@ -517,4 +565,26 @@ public sealed partial class App : Application
     }
 
     private void Check(bool condition, string description) => _report.Add((condition ? "PASS: " : "FAIL: ") + description);
+
+    private sealed class PreviewSystemStatusSource : ISystemStatusSource
+    {
+        public IDisposable Watch(SystemStatusKind kind, Action<SystemStatusSnapshot> publish)
+        {
+            publish(kind switch
+            {
+                SystemStatusKind.Battery => new SystemStatusSnapshot { Availability = SystemStatusAvailability.Available, Percent = 100 },
+                SystemStatusKind.Network => new SystemStatusSnapshot { Availability = SystemStatusAvailability.Available, NetworkKind = SystemNetworkKind.WiFi, NetworkName = "TestWiFi" },
+                SystemStatusKind.Volume => new SystemStatusSnapshot { Availability = SystemStatusAvailability.Available, Percent = 50 },
+                SystemStatusKind.Bluetooth => new SystemStatusSnapshot { Availability = SystemStatusAvailability.Available, ConnectedDeviceCount = 1 },
+                _ => SystemStatusSnapshot.Unavailable
+            });
+            return NoopDisposable.Instance;
+        }
+
+        private sealed class NoopDisposable : IDisposable
+        {
+            public static readonly NoopDisposable Instance = new();
+            public void Dispose() { }
+        }
+    }
 }

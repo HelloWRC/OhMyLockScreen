@@ -1,5 +1,5 @@
 param(
-    [ValidateSet('media', 'system-status', 'spectrum', 'scene-blobs', 'webview2', 'webview2-missing-runtime', 'acrylic-foreground', 'ruleset', 'clock-flash', 'shadow', 'opacity', 'stroke', 'scene-list-motion', 'scene-preview-card', 'parallax', 'theme')]
+    [ValidateSet('media', 'system-status', 'spectrum', 'scene-blobs', 'webview2', 'webview2-missing-runtime', 'acrylic-foreground', 'ruleset', 'clock-flash', 'shadow', 'opacity', 'stroke', 'scene-list-motion', 'scene-preview-card', 'parallax', 'theme', 'theme-light-cold-start')]
     [string]$Scenario = 'media'
 )
 
@@ -58,6 +58,15 @@ public static class MediaPreviewActivation
     }
 }
 '@
+}
+
+$localState = Join-Path $env:LOCALAPPDATA "Packages\$($previewPackage.PackageFamilyName)\LocalState"
+New-Item -ItemType Directory -Path $localState -Force | Out-Null
+$lightFlag = Join-Path $localState 'force-light-theme.flag'
+if ($Scenario -eq 'theme-light-cold-start') {
+    Set-Content -LiteralPath $lightFlag -Value '1' -NoNewline
+} elseif (Test-Path -LiteralPath $lightFlag) {
+    Remove-Item -LiteralPath $lightFlag -Force
 }
 
 [MediaPreviewActivation]::Launch("$($previewPackage.PackageFamilyName)!App", $Scenario)
