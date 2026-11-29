@@ -78,6 +78,12 @@ public sealed partial class App : Application
             return;
         }
 
+        if (args.Arguments.Contains("static-background", StringComparison.OrdinalIgnoreCase))
+        {
+            LaunchStaticBackgroundPreview();
+            return;
+        }
+
         if (args.Arguments.Contains("scene-preview-card", StringComparison.OrdinalIgnoreCase))
         {
             LaunchScenePreviewCardPreview();

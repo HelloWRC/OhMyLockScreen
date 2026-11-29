@@ -279,8 +279,20 @@ namespace OhMyLockScreen.Shared.Controls.Scene
         private readonly Windows.UI.Xaml.Controls.Grid BackgroundViewport = new();
         private readonly Windows.UI.Xaml.Controls.Grid BackgroundParallaxHost = new();
         private readonly Windows.UI.Xaml.Controls.Grid BackgroundLayer = new();
-        private readonly Windows.UI.Xaml.Controls.Image SystemBackgroundImageElement = new();
-        private readonly Windows.UI.Xaml.Controls.Image WallpaperImage = new();
+        private readonly Windows.UI.Xaml.Controls.Border SystemBackgroundImageElement = new();
+        private readonly Windows.UI.Xaml.Media.ImageBrush SystemBackgroundImageBrush = new()
+        {
+            Stretch = Windows.UI.Xaml.Media.Stretch.UniformToFill,
+            AlignmentX = Windows.UI.Xaml.Media.AlignmentX.Center,
+            AlignmentY = Windows.UI.Xaml.Media.AlignmentY.Center
+        };
+        private readonly Windows.UI.Xaml.Controls.Border WallpaperImage = new();
+        private readonly Windows.UI.Xaml.Media.ImageBrush WallpaperImageBrush = new()
+        {
+            Stretch = Windows.UI.Xaml.Media.Stretch.UniformToFill,
+            AlignmentX = Windows.UI.Xaml.Media.AlignmentX.Center,
+            AlignmentY = Windows.UI.Xaml.Media.AlignmentY.Center
+        };
         private readonly Windows.UI.Xaml.Controls.Grid LayersLayer = new();
         private readonly Windows.UI.Xaml.Media.TranslateTransform LayersTransform = new();
         private new readonly TestCompiledBindings Bindings = new(() =>
@@ -292,14 +304,18 @@ namespace OhMyLockScreen.Shared.Controls.Scene
         internal Windows.UI.Xaml.Controls.Grid BackgroundViewportElement => BackgroundViewport;
         internal Windows.UI.Xaml.Controls.Grid SceneRootElement => SceneRoot;
         internal Windows.UI.Xaml.Controls.Grid BackgroundParallaxHostElement => BackgroundParallaxHost;
-        internal Windows.UI.Xaml.Controls.Image SystemBackgroundElement => SystemBackgroundImageElement;
-        internal Windows.UI.Xaml.Controls.Image WallpaperElement => WallpaperImage;
+        internal Windows.UI.Xaml.Controls.Border SystemBackgroundElement => SystemBackgroundImageElement;
+        internal Windows.UI.Xaml.Media.ImageBrush SystemBackgroundBrush => SystemBackgroundImageBrush;
+        internal Windows.UI.Xaml.Controls.Border WallpaperElement => WallpaperImage;
+        internal Windows.UI.Xaml.Media.ImageBrush WallpaperBrush => WallpaperImageBrush;
         internal Task RefreshSystemBackgroundForTestAsync() => RefreshSystemBackgroundAsync();
         internal Windows.UI.Xaml.Controls.Grid LayersLayerElement => LayersLayer;
         internal Windows.UI.Xaml.Media.TranslateTransform LayersTranslation => LayersTransform;
 
         private void InitializeComponent()
         {
+            SystemBackgroundImageElement.Background = SystemBackgroundImageBrush;
+            WallpaperImage.Background = WallpaperImageBrush;
             BackgroundParallaxHost.Children.Add(SystemBackgroundImageElement);
             BackgroundParallaxHost.Children.Add(WallpaperImage);
             BackgroundParallaxHost.Children.Add(BackgroundLayer);

@@ -16,11 +16,3 @@ namespace Windows.System.UserProfile
         public static Storage.Streams.IRandomAccessStream GetImageStream() => OpenImage();
     }
 }
-
-namespace Windows.UI.Xaml.Controls
-{
-    public sealed class Image : FrameworkElement
-    {
-        public Media.ImageSource? Source { get; set; }
-    }
-}

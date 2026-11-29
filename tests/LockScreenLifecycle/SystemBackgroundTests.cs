@@ -12,6 +12,7 @@ using Windows.Foundation;
 using Windows.Storage.Streams;
 using Windows.System.UserProfile;
 using Windows.UI.Xaml;
+using Windows.UI.Xaml.Media;
 using Windows.UI.Xaml.Media.Imaging;
 
 internal static class SystemBackgroundTests
@@ -46,15 +47,28 @@ internal static class SystemBackgroundTests
                 return stream;
             };
             var presenter = CreatePresenter();
+            Check(presenter.SystemBackgroundBrush is
+                {
+                    Stretch: Stretch.UniformToFill,
+                    AlignmentX: AlignmentX.Center,
+                    AlignmentY: AlignmentY.Center
+                }
+                && presenter.WallpaperBrush is
+                {
+                    Stretch: Stretch.UniformToFill,
+                    AlignmentX: AlignmentX.Center,
+                    AlignmentY: AlignmentY.Center
+                },
+                "Static background brushes must use centered UniformToFill framing.");
             var lockView = new ScenePresenter { Scene = new SceneSettings() };
             lockView.Load();
-            Check(streams.Count == 0 && lockView.SystemBackgroundElement.Source == null && lockView.WallpaperElement.Source == null,
+            Check(streams.Count == 0 && lockView.SystemBackgroundBrush.ImageSource == null && lockView.WallpaperBrush.ImageSource == null,
                 "None mode loaded or showed wallpaper on the lock view.");
             lockView.Unload();
             var subscribers = window.ActivationSubscribers;
             presenter.Load();
             Check(streams.Count == 1 && streams[0].Disposed &&
-                presenter.SystemBackgroundElement.Source is BitmapImage { SourceStream: var source } && ReferenceEquals(source, streams[0]),
+                presenter.SystemBackgroundBrush.ImageSource is BitmapImage { SourceStream: var source } && ReferenceEquals(source, streams[0]),
                 "Loading the editor did not decode the image and release its stream.");
             window.Activate();
             window.Activate();
@@ -65,7 +79,7 @@ internal static class SystemBackgroundTests
             presenter.Unload();
             window.Deactivate();
             window.Activate();
-            Check(presenter.SystemBackgroundElement.Source == null && presenter.WallpaperElement.Source == null && streams.Count == 2 &&
+            Check(presenter.SystemBackgroundBrush.ImageSource == null && presenter.WallpaperBrush.ImageSource == null && streams.Count == 2 &&
                 window.ActivationSubscribers == subscribers, "Unloading retained an image or window event subscription.");
             presenter.Load();
             Check(streams.Count == 3, "Reloading the editor did not read a fresh image.");
@@ -82,21 +96,21 @@ internal static class SystemBackgroundTests
             var lockView = new ScenePresenter { Scene = scene };
             editor.Load();
             lockView.Load();
-            var preview = editor.SystemBackgroundElement.Source;
+            var preview = editor.SystemBackgroundBrush.ImageSource;
             scene.Background.Mode = BackgroundMode.Image;
-            Check(reads == 2 && preview != null && ReferenceEquals(editor.WallpaperElement.Source, preview) &&
-                editor.SystemBackgroundElement.Source == null && lockView.WallpaperElement.Source is BitmapImage,
+            Check(reads == 2 && preview != null && ReferenceEquals(editor.WallpaperBrush.ImageSource, preview) &&
+                editor.SystemBackgroundBrush.ImageSource == null && lockView.WallpaperBrush.ImageSource is BitmapImage,
                 "Static mode did not move the editor bitmap into the wallpaper layer or load one on the lock view.");
 
             Window.Current.Deactivate();
             Window.Current.Activate();
-            Check(reads == 4 && lockView.WallpaperElement.Source is BitmapImage &&
-                editor.WallpaperElement.Source is BitmapImage && !ReferenceEquals(editor.WallpaperElement.Source, preview),
+            Check(reads == 4 && lockView.WallpaperBrush.ImageSource is BitmapImage &&
+                editor.WallpaperBrush.ImageSource is BitmapImage && !ReferenceEquals(editor.WallpaperBrush.ImageSource, preview),
                 "Reactivation did not refresh the static wallpaper.");
 
             scene.Background.Mode = BackgroundMode.None;
-            Check(editor.SystemBackgroundElement.Source != null && editor.WallpaperElement.Source == null &&
-                lockView.WallpaperElement.Source == null && Window.Current.ActivationSubscribers == 1,
+            Check(editor.SystemBackgroundBrush.ImageSource != null && editor.WallpaperBrush.ImageSource == null &&
+                lockView.WallpaperBrush.ImageSource == null && Window.Current.ActivationSubscribers == 1,
                 "Switching out of static mode retained the foreground image or lock view subscription.");
             lockView.Unload();
             editor.Unload();
@@ -116,21 +130,21 @@ internal static class SystemBackgroundTests
             var pending = presenter.RefreshSystemBackgroundForTestAsync();
 
             scene.Background.ImageBlobId = "custom";
-            var custom = presenter.WallpaperElement.Source as BitmapImage;
+            var custom = presenter.WallpaperBrush.ImageSource as BitmapImage;
             var expected = new Uri($"ms-appdata:///local/Scenes/{scene.SceneId:N}/custom");
             Check(custom?.UriSource == expected, "The image was not resolved for the current scene.");
             completion.SetResult();
             await pending;
-            Check(old.Disposed && ReferenceEquals(custom, presenter.WallpaperElement.Source),
+            Check(old.Disposed && ReferenceEquals(custom, presenter.WallpaperBrush.ImageSource),
                 "A pending system image displaced the custom wallpaper or retained its stream.");
 
             var failures = 0;
             presenter.BackgroundFailed += (_, _) => failures++;
             custom!.FailImage();
-            Check(failures == 1 && presenter.WallpaperElement.Source == null, "A failed custom image remained in the wallpaper layer.");
+            Check(failures == 1 && presenter.WallpaperBrush.ImageSource == null, "A failed custom image remained in the wallpaper layer.");
             LockScreen.OpenImage = () => new ImageStream();
             scene.Background.ImageBlobId = null;
-            Check(presenter.WallpaperElement.Source is BitmapImage { SourceStream: not null }, "Clearing the asset did not restore system wallpaper.");
+            Check(presenter.WallpaperBrush.ImageSource is BitmapImage { SourceStream: not null }, "Clearing the asset did not restore system wallpaper.");
             presenter.Unload();
         });
 
@@ -141,14 +155,14 @@ internal static class SystemBackgroundTests
             presenter.Load();
             LockScreen.OpenImage = () => throw new UnauthorizedAccessException("Simulated denied capability.");
             await presenter.RefreshSystemBackgroundForTestAsync();
-            Check(presenter.SystemBackgroundElement.Source == null, "A read failure retained the previous image.");
+            Check(presenter.SystemBackgroundBrush.ImageSource == null, "A read failure retained the previous image.");
             var invalid = new ImageStream(Task.FromException(new InvalidDataException("Simulated corrupt image.")));
             LockScreen.OpenImage = () => invalid;
             await presenter.RefreshSystemBackgroundForTestAsync();
-            Check(invalid.Disposed && presenter.SystemBackgroundElement.Source == null, "A decode failure leaked its stream or image.");
+            Check(invalid.Disposed && presenter.SystemBackgroundBrush.ImageSource == null, "A decode failure leaked its stream or image.");
             LockScreen.OpenImage = () => new ImageStream();
             await presenter.RefreshSystemBackgroundForTestAsync();
-            Check(presenter.SystemBackgroundElement.Source != null, "A later refresh could not recover after failure.");
+            Check(presenter.SystemBackgroundBrush.ImageSource != null, "A later refresh could not recover after failure.");
             presenter.Unload();
         });
 
@@ -162,10 +176,10 @@ internal static class SystemBackgroundTests
             Check(!old.Disposed, "The image stream was closed before decoding finished.");
             LockScreen.OpenImage = () => new ImageStream();
             await presenter.RefreshSystemBackgroundForTestAsync();
-            var current = presenter.SystemBackgroundElement.Source;
+            var current = presenter.SystemBackgroundBrush.ImageSource;
             completion.SetResult();
             await pending;
-            Check(old.Disposed && ReferenceEquals(current, presenter.SystemBackgroundElement.Source),
+            Check(old.Disposed && ReferenceEquals(current, presenter.SystemBackgroundBrush.ImageSource),
                 "An old decode replaced the current image or retained its stream.");
             presenter.Unload();
         });
@@ -179,10 +193,10 @@ internal static class SystemBackgroundTests
             var pending = presenter.RefreshSystemBackgroundForTestAsync();
             LockScreen.OpenImage = () => new ImageStream();
             await presenter.RefreshSystemBackgroundForTestAsync();
-            var current = presenter.SystemBackgroundElement.Source;
+            var current = presenter.SystemBackgroundBrush.ImageSource;
             completion.SetException(new InvalidDataException("Late decode failure."));
             await pending;
-            Check(old.Disposed && current != null && ReferenceEquals(current, presenter.SystemBackgroundElement.Source),
+            Check(old.Disposed && current != null && ReferenceEquals(current, presenter.SystemBackgroundBrush.ImageSource),
                 "An old failure cleared a newer image.");
             presenter.Unload();
         });
@@ -197,7 +211,7 @@ internal static class SystemBackgroundTests
             presenter.Unload();
             completion.SetResult();
             await pending;
-            Check(stream.Disposed && presenter.SystemBackgroundElement.Source == null,
+            Check(stream.Disposed && presenter.SystemBackgroundBrush.ImageSource == null,
                 "An unloaded editor retained the decoded image or its stream.");
         });
 
@@ -211,10 +225,10 @@ internal static class SystemBackgroundTests
             presenter.Unload();
             LockScreen.OpenImage = () => new ImageStream();
             presenter.Load();
-            var current = presenter.SystemBackgroundElement.Source;
+            var current = presenter.SystemBackgroundBrush.ImageSource;
             completion.SetResult();
             await pending;
-            Check(old.Disposed && ReferenceEquals(current, presenter.SystemBackgroundElement.Source),
+            Check(old.Disposed && ReferenceEquals(current, presenter.SystemBackgroundBrush.ImageSource),
                 "A request from a previous page lifetime repopulated its image.");
             presenter.Unload();
         });

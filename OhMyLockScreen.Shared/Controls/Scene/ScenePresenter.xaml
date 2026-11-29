@@ -29,14 +29,29 @@
                 x:Name="BackgroundViewport"
                 IsHitTestVisible="False">
                 <Grid x:Name="BackgroundParallaxHost">
-                    <Image
+                    <Border
                         x:Name="SystemBackgroundImageElement"
-                        Stretch="UniformToFill"
-                        IsHitTestVisible="False" />
+                        IsHitTestVisible="False">
+                        <Border.Background>
+                            <ImageBrush
+                                x:Name="SystemBackgroundImageBrush"
+                                Stretch="UniformToFill"
+                                AlignmentX="Center"
+                                AlignmentY="Center" />
+                        </Border.Background>
+                    </Border>
                     <Grid Background="{x:Bind Background, Mode=OneWay, TargetNullValue=Transparent}" />
-                    <Image
+                    <Border
                         x:Name="WallpaperImage"
-                        Stretch="UniformToFill" />
+                        IsHitTestVisible="False">
+                        <Border.Background>
+                            <ImageBrush
+                                x:Name="WallpaperImageBrush"
+                                Stretch="UniformToFill"
+                                AlignmentX="Center"
+                                AlignmentY="Center" />
+                        </Border.Background>
+                    </Border>
                     <Grid
                         x:Name="BackgroundLayer"
                         IsHitTestVisible="False"

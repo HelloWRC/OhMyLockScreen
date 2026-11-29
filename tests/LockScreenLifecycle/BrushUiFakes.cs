@@ -401,7 +401,7 @@ namespace Windows.UI.Xaml.Media.Imaging
             get; set;
         }
 
-        public event UwpEventHandler<Controls.ExceptionRoutedEventArgs>? ImageFailed;
+        public event UwpEventHandler<ExceptionRoutedEventArgs>? ImageFailed;
 
         internal void FailImage() => ImageFailed?.Invoke(this, new());
     }

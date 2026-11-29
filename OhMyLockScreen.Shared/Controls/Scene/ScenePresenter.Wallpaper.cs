@@ -3,7 +3,6 @@ using OhMyLockScreen.Shared.Models.Scene;
 using Windows.System.UserProfile;
 using Windows.UI.Core;
 using Windows.UI.Xaml;
-using Windows.UI.Xaml.Controls;
 using Windows.UI.Xaml.Media.Imaging;
 
 namespace OhMyLockScreen.Shared.Controls.Scene;
@@ -52,7 +51,7 @@ public sealed partial class ScenePresenter
         _systemBackgroundWindow = null;
         _systemBackgroundRequest++;
         _systemWallpaper = null;
-        SystemBackgroundImageElement.Source = null;
+        SystemBackgroundImageBrush.ImageSource = null;
     }
 
     private void OnSystemBackgroundWindowActivated(object sender, WindowActivatedEventArgs args)
@@ -93,13 +92,13 @@ public sealed partial class ScenePresenter
             UpdateSystemBackgroundPreview();
             if (UsesSystemWallpaper)
             {
-                WallpaperImage.Source = wallpaper;
+                WallpaperImageBrush.ImageSource = wallpaper;
             }
         });
     }
 
     private void UpdateSystemBackgroundPreview() =>
-        SystemBackgroundImageElement.Source = ShowSystemBackgroundPreview && !UsesSystemWallpaper ? _systemWallpaper : null;
+        SystemBackgroundImageBrush.ImageSource = ShowSystemBackgroundPreview && !UsesSystemWallpaper ? _systemWallpaper : null;
 
     internal void SetPreloadedSystemWallpaper(BitmapImage? wallpaper)
     {
@@ -107,7 +106,7 @@ public sealed partial class ScenePresenter
         UpdateSystemBackgroundPreview();
         if (UsesSystemWallpaper)
         {
-            WallpaperImage.Source = wallpaper;
+            WallpaperImageBrush.ImageSource = wallpaper;
         }
     }
 
@@ -120,7 +119,7 @@ public sealed partial class ScenePresenter
                 ReleaseBackground();
             }
 
-            WallpaperImage.Source = _systemWallpaper;
+            WallpaperImageBrush.ImageSource = _systemWallpaper;
             return;
         }
 
@@ -136,7 +135,7 @@ public sealed partial class ScenePresenter
             var image = new BitmapImage(uri);
             _customWallpaper = image;
             image.ImageFailed += OnWallpaperImageFailed;
-            WallpaperImage.Source = image;
+            WallpaperImageBrush.ImageSource = image;
         }
         catch (Exception exception)
         {
@@ -160,6 +159,6 @@ public sealed partial class ScenePresenter
             _customWallpaper = null;
         }
 
-        WallpaperImage.Source = null;
+        WallpaperImageBrush.ImageSource = null;
     }
 }

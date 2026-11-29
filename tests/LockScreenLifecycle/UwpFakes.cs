@@ -699,6 +699,14 @@ namespace Windows.UI.Xaml
     {
         public object? OriginalSource { get; init; }
     }
+    public sealed class ExceptionRoutedEventArgs : EventArgs
+    {
+        public string ErrorMessage
+        {
+            get;
+            init;
+        } = "";
+    }
     public sealed class SizeChangedEventArgs : EventArgs;
     public readonly record struct Duration(TimeSpan TimeSpan);
     public sealed class WindowActivatedEventArgs(CoreWindowActivationState state) : EventArgs
@@ -865,15 +873,6 @@ namespace Windows.UI.Xaml.Controls
 {
     using Windows.UI.Xaml;
     using Windows.UI.Xaml.Navigation;
-
-    public sealed class ExceptionRoutedEventArgs : EventArgs
-    {
-        public string ErrorMessage
-        {
-            get;
-            init;
-        } = "";
-    }
 
     public class Page : FrameworkElement
     {

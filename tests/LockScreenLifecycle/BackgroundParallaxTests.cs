@@ -250,7 +250,7 @@ internal static class BackgroundParallaxTests
                 var background = (Grid)presenter.BackgroundViewportElement.Children.Single();
                 Check(ReferenceEquals(background, presenter.BackgroundParallaxHostElement)
                     && background.Children.Contains(presenter.WallpaperElement)
-                    && presenter.WallpaperElement.Source != null,
+                    && presenter.WallpaperBrush.ImageSource != null,
                     "Static wallpaper is not rendered inside the Composition parallax host.");
                 var mouse = new Pointer(1, PointerDeviceType.Mouse);
                 presenter.SceneRootElement.MovePointer(mouse, new(1024, 0), 0);
