@@ -9,14 +9,6 @@ namespace OhMyLockScreen.NativeHost;
 
 internal static partial class EditorWindowRecovery
 {
-    private const string DialogTitle = "OhMyLockScreen 场景编辑器";
-    private const uint YesNo = 0x00000004;
-    private const uint WarningIcon = 0x00000030;
-    private const uint ErrorIcon = 0x00000010;
-    private const uint DefaultSecondButton = 0x00000100;
-    private const uint SetForeground = 0x00010000;
-    private const uint Topmost = 0x00040000;
-    private const int Yes = 6;
     private static readonly TimeSpan RequestLifetime = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan ProcessExitTimeout = TimeSpan.FromSeconds(3);
 
@@ -56,7 +48,7 @@ internal static partial class EditorWindowRecovery
         }
         catch (Exception exception)
         {
-            MessageBoxW(0, $"恢复场景编辑器失败。\n\n{exception.Message}", DialogTitle, ErrorIcon | SetForeground | Topmost);
+            await ShowErrorAsync(exception.Message);
             return 1;
         }
     }
@@ -114,11 +106,7 @@ internal static partial class EditorWindowRecovery
 
     private static async Task<int> RecoverAsync(string directory, int processId, DateTime requestedAt, string appUserModelId)
     {
-        if (MessageBoxW(
-                0,
-                "受 Windows 系统特性影响，需要重启 Windows 资源管理器（Explorer）才能正常显示场景编辑器。重启可能导致当前文件的打开状态丢失。\n\n是否现在重启资源管理器并重新打开应用？",
-                DialogTitle,
-                YesNo | WarningIcon | DefaultSecondButton | SetForeground | Topmost) != Yes)
+        if (!await ConfirmRestartAsync())
         {
             return 0;
         }
@@ -181,7 +169,4 @@ internal static partial class EditorWindowRecovery
 
         return File.Exists(ready);
     }
-
-    [LibraryImport("user32.dll", StringMarshalling = StringMarshalling.Utf16)]
-    private static partial int MessageBoxW(nint windowHandle, string text, string caption, uint type);
 }

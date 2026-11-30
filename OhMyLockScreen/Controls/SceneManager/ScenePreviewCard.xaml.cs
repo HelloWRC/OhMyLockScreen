@@ -14,6 +14,7 @@ using Windows.UI.Xaml.Hosting;
 using Windows.UI.Xaml.Input;
 using Windows.UI.Xaml.Media;
 using Windows.UI.Xaml.Media.Imaging;
+using PointerDeviceType = Windows.Devices.Input.PointerDeviceType;
 
 namespace OhMyLockScreen.Controls.SceneManager;
 
@@ -21,6 +22,9 @@ public sealed partial class ScenePreviewCard : UserControl
 {
     private const string TranslationPropertyName = "Translation";
     private const string OpacityPropertyName = "Opacity";
+
+    [ThreadStatic]
+    private static ScenePreviewCard? s_activeTouchExpandedCard;
 
     public static readonly DependencyProperty ItemProperty = DependencyProperty.Register(
         nameof(Item),
@@ -37,14 +41,14 @@ public sealed partial class ScenePreviewCard : UserControl
     private CompositionGeometricClip? _clip;
     private CubicBezierEasingFunction? _enterEasing;
     private CubicBezierEasingFunction? _leaveEasing;
-    private bool _isPointerOver;
-    private bool _isPressed;
-    private bool _isFlyoutOpen;
+    private UIElement? _dismissHost;
+    private PointerEventHandler? _dismissHostPointerPressedHandler;
+    private ScenePreviewCardInteractionState _state;
     private bool _isLoaded;
     private bool _uiSettingsHooked;
     private int _liftAnimationToken;
 
-    private bool IsExpanded => _isPointerOver || _isFlyoutOpen;
+    private bool IsExpanded => _state.IsExpanded;
 
     public SceneCardItem? Item
     {
@@ -76,11 +80,34 @@ public sealed partial class ScenePreviewCard : UserControl
         Unloaded += OnUnloaded;
     }
 
+    internal bool IsExpandedForTesting => _state.IsExpanded;
+    internal bool IsTouchExpandedForTesting => _state.IsTouchExpanded;
+
     internal void SetInteractionStateForTesting(bool isPointerOver, bool isPressed = false, bool useTransitions = true)
     {
-        _isPointerOver = isPointerOver;
-        _isPressed = isPressed;
+        ReleaseTouchExpansionOwnership();
+        _state.SetForTesting(isPointerOver, isPressed);
         SyncInteractionMotion(useTransitions);
+    }
+
+    internal void SimulatePointerEnteredForTesting(PointerDeviceType deviceType, bool useTransitions = true) =>
+        HandlePointerEntered(deviceType == PointerDeviceType.Touch, useTransitions);
+
+    internal void SimulatePointerExitedForTesting(PointerDeviceType deviceType, bool useTransitions = true) =>
+        HandlePointerExited(deviceType == PointerDeviceType.Touch, useTransitions);
+
+    internal bool SimulateCardTapForTesting(PointerDeviceType deviceType, bool isInsideActionButton = false, bool useTransitions = true) =>
+        HandleCardTap(deviceType == PointerDeviceType.Touch, isInsideActionButton, useTransitions);
+
+    internal void SimulateOutsidePointerPressForTesting(bool useTransitions = true)
+    {
+        if (!_isLoaded || !_state.IsTouchExpanded)
+        {
+            ReleaseTouchExpansionOwnership();
+            return;
+        }
+
+        CollapseTouchExpansion(useTransitions);
     }
 
     private void OnLoaded(object sender, RoutedEventArgs e)
@@ -123,9 +150,8 @@ public sealed partial class ScenePreviewCard : UserControl
 
         _isLoaded = false;
         _dispatcher = null;
-        _isPointerOver = false;
-        _isPressed = false;
-        _isFlyoutOpen = false;
+        ReleaseTouchExpansionOwnership();
+        _state.Reset();
 
         if (_uiSettingsHooked && OperatingSystem.IsWindowsVersionAtLeast(10, 0, 19041))
         {
@@ -141,7 +167,16 @@ public sealed partial class ScenePreviewCard : UserControl
     private static void OnItemPropertyChanged(DependencyObject sender, DependencyPropertyChangedEventArgs args)
     {
         var card = (ScenePreviewCard)sender;
-        card._isPressed = false;
+        if (!ReferenceEquals(args.OldValue, args.NewValue))
+        {
+            card.ReleaseTouchExpansionOwnership();
+            card._state.OnItemChanged();
+        }
+        else
+        {
+            card._state.OnPointerReleasedOrCanceled();
+        }
+
         if (card._isLoaded)
         {
             card.AttachItem(args.NewValue as SceneCardItem);
@@ -335,7 +370,7 @@ public sealed partial class ScenePreviewCard : UserControl
         ApplyOpacity(DescriptionTextBlock, targetDetailOpacity, animate, duration, easing);
         ApplyOpacity(FooterOverlay, targetDetailOpacity, animate, duration, easing);
 
-        var targetLiftY = ScenePreviewCardMotion.GetTargetLiftOffsetY(expanded, _isPressed, _uiSettings.AnimationsEnabled);
+        var targetLiftY = ScenePreviewCardMotion.GetTargetLiftOffsetY(expanded, _state.IsPressed, _uiSettings.AnimationsEnabled);
         var cardRootVisual = ElementCompositionPreview.GetElementVisual(CardRoot);
         var finalTranslation = new Vector3(0f, targetLiftY, 0f);
         var token = ++_liftAnimationToken;
@@ -486,54 +521,224 @@ public sealed partial class ScenePreviewCard : UserControl
         };
     }
 
-    private void OnCardPointerEntered(object sender, PointerRoutedEventArgs e)
-    {
-        _isPointerOver = true;
-        SyncInteractionMotion(useTransitions: true);
-    }
+    private void OnCardPointerEntered(object sender, PointerRoutedEventArgs e) =>
+        HandlePointerEntered(e.Pointer.PointerDeviceType == PointerDeviceType.Touch);
 
-    private void OnCardPointerExited(object sender, PointerRoutedEventArgs e)
-    {
-        _isPointerOver = false;
-        _isPressed = false;
-        SyncInteractionMotion(useTransitions: true);
-    }
+    private void OnCardPointerExited(object sender, PointerRoutedEventArgs e) =>
+        HandlePointerExited(e.Pointer.PointerDeviceType == PointerDeviceType.Touch);
 
-    private void OnCardPointerPressed(object sender, PointerRoutedEventArgs e)
-    {
-        if (IsInsideActionButton(e.OriginalSource as DependencyObject))
-        {
-            return;
-        }
+    private void OnCardPointerPressed(object sender, PointerRoutedEventArgs e) =>
+        HandlePointerPressed(IsInsideActionButton(e.OriginalSource as DependencyObject));
 
-        _isPressed = true;
-        SyncInteractionMotion(useTransitions: true);
-    }
+    private void OnCardPointerReleased(object sender, PointerRoutedEventArgs e) =>
+        HandlePointerReleasedOrCanceled();
 
-    private void OnCardPointerReleased(object sender, PointerRoutedEventArgs e)
-    {
-        _isPressed = false;
-        SyncInteractionMotion(useTransitions: true);
-    }
-
-    private void OnCardPointerCanceled(object sender, PointerRoutedEventArgs e)
-    {
-        _isPressed = false;
-        SyncInteractionMotion(useTransitions: true);
-    }
+    private void OnCardPointerCanceled(object sender, PointerRoutedEventArgs e) =>
+        HandlePointerReleasedOrCanceled();
 
     private void OnCardTapped(object sender, TappedRoutedEventArgs e)
     {
-        if (IsInsideActionButton(e.OriginalSource as DependencyObject))
+        if (HandleCardTap(
+            e.PointerDeviceType == PointerDeviceType.Touch,
+            IsInsideActionButton(e.OriginalSource as DependencyObject)))
+        {
+            e.Handled = true;
+        }
+    }
+
+    private void HandlePointerEntered(bool isTouch, bool useTransitions = true)
+    {
+        if (!isTouch)
+        {
+            CollapseOtherTouchExpandedCard(except: this);
+        }
+
+        var changed = _state.OnPointerEntered(isTouch);
+        if (!_state.IsTouchExpanded)
+        {
+            ReleaseTouchExpansionOwnership();
+        }
+
+        if (changed)
+        {
+            SyncInteractionMotion(useTransitions);
+        }
+    }
+
+    private void HandlePointerExited(bool isTouch, bool useTransitions = true)
+    {
+        var changed = _state.OnPointerExited(isTouch);
+        if (!_state.IsTouchExpanded)
+        {
+            ReleaseTouchExpansionOwnership();
+        }
+
+        if (changed)
+        {
+            SyncInteractionMotion(useTransitions);
+        }
+    }
+
+    private void HandlePointerPressed(bool isInsideActionButton, bool useTransitions = true)
+    {
+        if (_state.OnPointerPressed(isInsideActionButton))
+        {
+            SyncInteractionMotion(useTransitions);
+        }
+    }
+
+    private void HandlePointerReleasedOrCanceled(bool useTransitions = true)
+    {
+        if (_state.OnPointerReleasedOrCanceled())
+        {
+            SyncInteractionMotion(useTransitions);
+        }
+    }
+
+    private bool HandleCardTap(bool isTouch, bool isInsideActionButton, bool useTransitions = true)
+    {
+        switch (_state.OnTapped(isTouch, isInsideActionButton))
+        {
+            case ScenePreviewCardTapOutcome.ExpandedByTouch:
+                ActivateTouchExpansion();
+                SyncInteractionMotion(useTransitions);
+                return true;
+
+            case ScenePreviewCardTapOutcome.Activate:
+                if (Item is { } item)
+                {
+                    Activated?.Invoke(this, item);
+                    return true;
+                }
+
+                return false;
+
+            default:
+                return false;
+        }
+    }
+
+    private void ActivateTouchExpansion()
+    {
+        CollapseOtherTouchExpandedCard(except: this);
+        s_activeTouchExpandedCard = this;
+        AttachDismissHost();
+    }
+
+    private void AttachDismissHost()
+    {
+        if (!_isLoaded)
         {
             return;
         }
 
-        if (Item is { } item)
+        var host = FindDismissHost();
+        if (ReferenceEquals(_dismissHost, host))
         {
-            e.Handled = true;
-            Activated?.Invoke(this, item);
+            return;
         }
+
+        DetachDismissHost();
+        if (host == null)
+        {
+            return;
+        }
+
+        _dismissHostPointerPressedHandler ??= OnDismissHostPointerPressed;
+        host.AddHandler(UIElement.PointerPressedEvent, _dismissHostPointerPressedHandler, true);
+        _dismissHost = host;
+    }
+
+    private void DetachDismissHost()
+    {
+        if (_dismissHost != null && _dismissHostPointerPressedHandler != null)
+        {
+            _dismissHost.RemoveHandler(UIElement.PointerPressedEvent, _dismissHostPointerPressedHandler);
+        }
+
+        _dismissHost = null;
+    }
+
+    private void ReleaseTouchExpansionOwnership()
+    {
+        DetachDismissHost();
+        if (ReferenceEquals(s_activeTouchExpandedCard, this))
+        {
+            s_activeTouchExpandedCard = null;
+        }
+    }
+
+    private void CollapseTouchExpansion(bool useTransitions)
+    {
+        ReleaseTouchExpansionOwnership();
+        if (_state.CollapseTouchExpansion() && _isLoaded)
+        {
+            SyncInteractionMotion(useTransitions);
+        }
+    }
+
+    private static void CollapseOtherTouchExpandedCard(ScenePreviewCard? except)
+    {
+        var active = s_activeTouchExpandedCard;
+        if (active != null && !ReferenceEquals(active, except))
+        {
+            active.CollapseTouchExpansion(useTransitions: true);
+        }
+    }
+
+    private void OnDismissHostPointerPressed(object sender, PointerRoutedEventArgs e)
+    {
+        if (!_isLoaded || !_state.IsTouchExpanded)
+        {
+            ReleaseTouchExpansionOwnership();
+            return;
+        }
+
+        if (IsWithinCard(e.OriginalSource as DependencyObject))
+        {
+            return;
+        }
+
+        CollapseTouchExpansion(useTransitions: true);
+    }
+
+    private UIElement? FindDismissHost()
+    {
+        if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 18362) && XamlRoot?.Content is UIElement xamlRootContent)
+        {
+            return xamlRootContent;
+        }
+
+        if (Window.Current?.Content is UIElement windowContent)
+        {
+            return windowContent;
+        }
+
+        UIElement? top = null;
+        for (DependencyObject? current = this; current != null; current = VisualTreeHelper.GetParent(current))
+        {
+            if (current is UIElement element)
+            {
+                top = element;
+            }
+        }
+
+        return top;
+    }
+
+    private bool IsWithinCard(DependencyObject? source)
+    {
+        while (source != null)
+        {
+            if (ReferenceEquals(source, this))
+            {
+                return true;
+            }
+
+            source = VisualTreeHelper.GetParent(source);
+        }
+
+        return false;
     }
 
     private void OnCardKeyDown(object sender, KeyRoutedEventArgs e)
@@ -578,16 +783,27 @@ public sealed partial class ScenePreviewCard : UserControl
 
     private void OnOptionsFlyoutOpening(object sender, object e)
     {
-        _isFlyoutOpen = true;
+        var changed = _state.OnFlyoutOpening();
         SetActiveMenuItem.IsEnabled = Item?.CanSetActive == true;
         DeleteMenuItem.IsEnabled = Item?.CanDelete == true;
-        SyncInteractionMotion(useTransitions: true);
+        if (changed)
+        {
+            SyncInteractionMotion(useTransitions: true);
+        }
     }
 
     private void OnOptionsFlyoutClosed(object sender, object e)
     {
-        _isFlyoutOpen = false;
-        SyncInteractionMotion(useTransitions: true);
+        var changed = _state.OnFlyoutClosed();
+        if (!_state.IsTouchExpanded)
+        {
+            ReleaseTouchExpansionOwnership();
+        }
+
+        if (changed)
+        {
+            SyncInteractionMotion(useTransitions: true);
+        }
     }
 
     private void OnSetActiveClick(object sender, RoutedEventArgs e) => RaiseAction(Activated);

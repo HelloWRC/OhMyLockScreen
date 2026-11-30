@@ -154,6 +154,96 @@ internal static class SceneTests
                 "Clearing both Author and License should reset HasMetadata to false.");
         });
 
+    internal static void RunPreviewCardInteraction(Action<string, Action> run) =>
+        run("Scene preview card interaction state handles touch tap-to-expand, second tap activation, mouse handoff, and lifecycle resets", () =>
+        {
+            var state = new ScenePreviewCardInteractionState();
+
+            // 未展开时触摸 Enter/Press/Release/Exit 不展开、不触发视觉变更。
+            Check(!state.OnPointerEntered(isTouch: true) && !state.IsExpanded && !state.IsTouchExpanded,
+                "Touch PointerEntered on rest card should not expand.");
+            Check(!state.OnPointerPressed(isInsideActionButton: false) && !state.IsExpanded,
+                "Pressing unexpanded card should not report visual transition.");
+            Check(!state.OnPointerReleasedOrCanceled() && !state.IsExpanded,
+                "Releasing unexpanded card should not report visual transition.");
+            Check(!state.OnPointerExited(isTouch: true) && !state.IsExpanded,
+                "Touch PointerExited on rest card should not report visual transition.");
+
+            // 首次触摸点击返回 ExpandedByTouch 且保持 IsTouchExpanded，随后触摸 Exit 仍保持展开。
+            Check(state.OnTapped(isTouch: true, isInsideActionButton: false) == ScenePreviewCardTapOutcome.ExpandedByTouch,
+                "First touch tap on rest card should expand instead of activating.");
+            Check(state.IsExpanded && state.IsTouchExpanded && !state.IsPressed,
+                "First touch tap should set IsTouchExpanded=true and clear IsPressed.");
+            Check(!state.OnPointerExited(isTouch: true) && state.IsExpanded && state.IsTouchExpanded,
+                "Touch PointerExited after touch expansion should keep card expanded.");
+
+            // 触摸展开态下的按下/松开触发视觉按压反馈，点击操作按钮返回 None，再次触摸点击正文返回 Activate。
+            Check(state.OnPointerPressed(isInsideActionButton: false) && state.IsPressed && state.IsExpanded,
+                "Pressing touch-expanded card body should trigger visual press transition.");
+            Check(!state.OnPointerPressed(isInsideActionButton: true),
+                "Pressing inside action button should not change card press visual.");
+            Check(state.OnPointerReleasedOrCanceled() && !state.IsPressed && state.IsExpanded,
+                "Releasing touch-expanded card should rebound while staying expanded.");
+            Check(state.OnTapped(isTouch: true, isInsideActionButton: true) == ScenePreviewCardTapOutcome.None,
+                "Tapping inside action button should return None.");
+            Check(state.OnTapped(isTouch: true, isInsideActionButton: false) == ScenePreviewCardTapOutcome.Activate
+                && state.IsExpanded && state.IsTouchExpanded,
+                "Second touch tap on expanded card body should activate while keeping expansion state.");
+
+            // 鼠标进入已触摸展开的卡片无缝接管，鼠标移出后收起。
+            Check(!state.OnPointerEntered(isTouch: false)
+                && state.IsPointerOver && !state.IsTouchExpanded && state.IsExpanded,
+                "Mouse entering a touch-expanded card should hand off without visual transition.");
+            Check(!state.OnPointerExited(isTouch: true) && state.IsPointerOver && state.IsExpanded,
+                "Touch PointerExited during mouse hover should not clear IsPointerOver.");
+            Check(state.OnPointerExited(isTouch: false) && !state.IsExpanded && !state.IsPointerOver,
+                "Mouse PointerExited after handoff should collapse card cleanly.");
+
+            // 鼠标点击在未展开和已展开状态下均直接返回 Activate。
+            Check(state.OnTapped(isTouch: false, isInsideActionButton: false) == ScenePreviewCardTapOutcome.Activate
+                && !state.IsExpanded,
+                "Mouse tap on rest card should activate directly without setting touch expansion.");
+            Check(state.OnPointerEntered(isTouch: false) && state.IsPointerOver,
+                "Mouse PointerEntered on rest card should expand.");
+            Check(state.OnTapped(isTouch: false, isInsideActionButton: false) == ScenePreviewCardTapOutcome.Activate,
+                "Mouse tap on hovered card should activate directly.");
+            Check(state.OnPointerExited(isTouch: false) && !state.IsExpanded,
+                "Mouse PointerExited should collapse hovered card.");
+
+            // CollapseTouchExpansion 边界与 Flyout/ItemChanged/Reset 行为。
+            Check(!state.CollapseTouchExpansion(),
+                "CollapseTouchExpansion when not touch-expanded should return false.");
+            Check(state.OnTapped(isTouch: true, isInsideActionButton: false) == ScenePreviewCardTapOutcome.ExpandedByTouch,
+                "Touch tap should re-expand card.");
+            Check(state.OnPointerPressed(isInsideActionButton: false) && state.IsPressed,
+                "Pressing touch-expanded card should set IsPressed.");
+            Check(state.CollapseTouchExpansion() && !state.IsExpanded && !state.IsTouchExpanded && !state.IsPressed,
+                "CollapseTouchExpansion should clear IsTouchExpanded and IsPressed when not hovered.");
+
+            Check(state.OnTapped(isTouch: true, isInsideActionButton: false) == ScenePreviewCardTapOutcome.ExpandedByTouch,
+                "Touch tap should expand card before opening flyout.");
+            Check(!state.OnFlyoutOpening() && state.IsFlyoutOpen && state.IsExpanded,
+                "Opening flyout on touch-expanded card keeps expanded state without visual jump.");
+            Check(state.OnFlyoutClosed() && !state.IsFlyoutOpen && !state.IsTouchExpanded && !state.IsExpanded,
+                "Closing flyout should clear both IsFlyoutOpen and IsTouchExpanded.");
+
+            Check(state.OnTapped(isTouch: true, isInsideActionButton: false) == ScenePreviewCardTapOutcome.ExpandedByTouch,
+                "Touch tap should expand card before item swap.");
+            state.OnItemChanged();
+            Check(!state.IsTouchExpanded && !state.IsPressed && !state.IsExpanded,
+                "OnItemChanged should clear touch expansion and pressed state.");
+
+            Check(state.OnPointerEntered(isTouch: false) && state.IsPointerOver,
+                "Mouse hover before item swap should remain over slot.");
+            state.OnItemChanged();
+            Check(state.IsPointerOver && !state.IsTouchExpanded && state.IsExpanded,
+                "OnItemChanged should preserve IsPointerOver when mouse remains over the card slot.");
+
+            state.Reset();
+            Check(!state.IsPointerOver && !state.IsTouchExpanded && !state.IsPressed && !state.IsFlyoutOpen && !state.IsExpanded,
+                "Reset should clear all interaction flags.");
+        });
+
     internal static Task RunManagementAsync(Func<string, Func<Task>, Task> runAsync) =>
         runAsync("Scene management keeps editing and activation independent, filters metadata, and protects the active scene", async () =>
         {

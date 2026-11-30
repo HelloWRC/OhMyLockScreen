@@ -16,6 +16,7 @@ using Windows.UI.Xaml.Hosting;
 using Windows.UI.Xaml.Markup;
 using Windows.UI.Xaml.Media.Imaging;
 using Windows.UI.Xaml.Media;
+using PointerDeviceType = Windows.Devices.Input.PointerDeviceType;
 
 namespace ComponentBackgroundPreview;
 
@@ -167,6 +168,15 @@ public sealed partial class App
                     License = "MIT",
                     PreviewImageUri = sampleImageUri,
                     IsActive = false
+                },
+                new(Guid.NewGuid())
+                {
+                    Name = "触摸联动测试卡片",
+                    Description = "验证触摸点击展开、互斥收起及外部点击收起。",
+                    Author = "HelloWRC",
+                    License = "MIT",
+                    PreviewImageUri = sampleImageUri,
+                    IsActive = false
                 }
             };
             var itemTemplate = (DataTemplate)XamlReader.Load(
@@ -314,6 +324,96 @@ public sealed partial class App
                 var unhoveredPress = GetVisualTranslation(liveCard.CardRootElement);
                 Check(unhoveredSettled && Math.Abs(unhoveredPress.Y) < 0.15f,
                     $"Pressing without hover keeps CardRoot.Y={unhoveredPress.Y:F2} at 0 (settled={unhoveredSettled})");
+
+                var secondCard = repeater.TryGetElement(1) as ScenePreviewCard;
+                Check(secondCard != null, "ItemsRepeater realized second interactive ScenePreviewCard");
+                if (secondCard != null)
+                {
+                    var liveActivatedCount = 0;
+                    var secondActivatedCount = 0;
+                    liveCard.Activated += (_, _) => liveActivatedCount++;
+                    secondCard.Activated += (_, _) => secondActivatedCount++;
+
+                    // 触摸 Enter/Exit 不展开未展开卡片。
+                    liveCard.SimulatePointerEnteredForTesting(PointerDeviceType.Touch, useTransitions: true);
+                    liveCard.SimulatePointerExitedForTesting(PointerDeviceType.Touch, useTransitions: true);
+                    Check(!liveCard.IsExpandedForTesting && !liveCard.IsTouchExpandedForTesting
+                        && !liveCard.FooterOverlayElement.IsHitTestVisible,
+                        "Touch enter/exit on rest card does not expand");
+
+                    // 首次触摸点击展开卡片且不触发 Activated。
+                    var handledFirstTap = liveCard.SimulateCardTapForTesting(PointerDeviceType.Touch, useTransitions: true);
+                    var touchExpandSettled = await WaitForLiftSettlementAsync(liveCard);
+                    var afterTouchExpand = GetVisualTranslation(liveCard.CardRootElement);
+                    Check(handledFirstTap && liveCard.IsTouchExpandedForTesting && liveCard.IsExpandedForTesting
+                        && liveCard.FooterOverlayElement.IsHitTestVisible && liveActivatedCount == 0
+                        && touchExpandSettled && Math.Abs(afterTouchExpand.Y - expectedHoverLift) < 0.15f,
+                        $"First touch tap expands card (CardRoot.Y={afterTouchExpand.Y:F2}, activated={liveActivatedCount}, settled={touchExpandSettled})");
+
+                    // 触摸 Exit 后保持展开，第二次触摸点击触发 Activated。
+                    liveCard.SimulatePointerExitedForTesting(PointerDeviceType.Touch, useTransitions: true);
+                    Check(liveCard.IsTouchExpandedForTesting && liveCard.IsExpandedForTesting
+                        && liveCard.FooterOverlayElement.IsHitTestVisible,
+                        "Touch exit preserves touch-expanded state");
+
+                    var handledSecondTap = liveCard.SimulateCardTapForTesting(PointerDeviceType.Touch, useTransitions: true);
+                    Check(handledSecondTap && liveActivatedCount == 1 && liveCard.IsTouchExpandedForTesting,
+                        $"Second touch tap triggers Activated once (activated={liveActivatedCount})");
+
+                    // 触摸点击另一张卡片会收起前一张并展开新卡片。
+                    var handledOtherTap = secondCard.SimulateCardTapForTesting(PointerDeviceType.Touch, useTransitions: true);
+                    var firstCollapsed = await WaitForLiftSettlementAsync(liveCard);
+                    var secondExpanded = await WaitForLiftSettlementAsync(secondCard);
+                    var firstAfterSwitch = GetVisualTranslation(liveCard.CardRootElement);
+                    var secondAfterSwitch = GetVisualTranslation(secondCard.CardRootElement);
+                    Check(handledOtherTap && secondActivatedCount == 0
+                        && !liveCard.IsExpandedForTesting && !liveCard.IsTouchExpandedForTesting
+                        && !liveCard.FooterOverlayElement.IsHitTestVisible
+                        && secondCard.IsTouchExpandedForTesting && secondCard.FooterOverlayElement.IsHitTestVisible
+                        && firstCollapsed && secondExpanded
+                        && Math.Abs(firstAfterSwitch.Y) < 0.15f
+                        && Math.Abs(secondAfterSwitch.Y - expectedHoverLift) < 0.15f,
+                        $"Touch tapping second card collapses first (Y={firstAfterSwitch.Y:F2}) and expands second (Y={secondAfterSwitch.Y:F2})");
+
+                    // 外部点击收起卡片并复位 CardRoot.Y == 0。
+                    secondCard.SimulateOutsidePointerPressForTesting(useTransitions: true);
+                    var outsideSettled = await WaitForLiftSettlementAsync(secondCard);
+                    var secondAfterOutside = GetVisualTranslation(secondCard.CardRootElement);
+                    Check(!secondCard.IsExpandedForTesting && !secondCard.IsTouchExpandedForTesting
+                        && !secondCard.FooterOverlayElement.IsHitTestVisible
+                        && outsideSettled && Math.Abs(secondAfterOutside.Y) < 0.15f,
+                        $"Outside pointer press collapses touch-expanded card back to Y={secondAfterOutside.Y:F2} (settled={outsideSettled})");
+
+                    // 鼠标进入另一张卡片会收起触摸展开卡片。
+                    secondCard.SimulateCardTapForTesting(PointerDeviceType.Touch, useTransitions: true);
+                    await WaitForLiftSettlementAsync(secondCard);
+                    liveCard.SimulatePointerEnteredForTesting(PointerDeviceType.Mouse, useTransitions: true);
+                    var secondCollapsedByMouse = await WaitForLiftSettlementAsync(secondCard);
+                    var liveHoveredByMouse = await WaitForLiftSettlementAsync(liveCard);
+                    Check(!secondCard.IsExpandedForTesting && !secondCard.IsTouchExpandedForTesting
+                        && liveCard.IsExpandedForTesting && !liveCard.IsTouchExpandedForTesting
+                        && secondCollapsedByMouse && liveHoveredByMouse,
+                        "Mouse entering another card collapses active touch-expanded card");
+
+                    liveCard.SimulatePointerExitedForTesting(PointerDeviceType.Mouse, useTransitions: true);
+                    await WaitForLiftSettlementAsync(liveCard);
+
+                    // 鼠标移入触摸展开卡片无缝接管，移出后干净收起。
+                    liveCard.SimulateCardTapForTesting(PointerDeviceType.Touch, useTransitions: true);
+                    var liveTouchSettled = await WaitForLiftSettlementAsync(liveCard);
+                    liveCard.SimulatePointerEnteredForTesting(PointerDeviceType.Mouse, useTransitions: true);
+                    var handoffPreservedVisual = liveTouchSettled
+                        && liveCard.IsExpandedForTesting
+                        && !liveCard.IsTouchExpandedForTesting
+                        && Math.Abs(GetVisualTranslation(liveCard.CardRootElement).Y - expectedHoverLift) < 0.15f;
+                    liveCard.SimulatePointerExitedForTesting(PointerDeviceType.Mouse, useTransitions: true);
+                    var handoffExitSettled = await WaitForLiftSettlementAsync(liveCard);
+                    var liveAfterHandoffExit = GetVisualTranslation(liveCard.CardRootElement);
+                    Check(handoffPreservedVisual && handoffExitSettled
+                        && !liveCard.IsExpandedForTesting
+                        && Math.Abs(liveAfterHandoffExit.Y) < 0.15f,
+                        $"Mouse handoff preserves expansion and mouse exit collapses cleanly to Y={liveAfterHandoffExit.Y:F2}");
+                }
             }
 
             // 捕获对比矩阵截图，并恢复默认布局确认非空输出。

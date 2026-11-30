@@ -80,10 +80,11 @@
             </MenuFlyoutItem>
         </MenuFlyout>
     </UserControl.Resources>
-    <!-- 固定命中区承接指针，避免内部卡片上移 2px 时引起底部边缘悬停抖动 -->
+    <!-- 固定命中区承接指针，避免内部卡片上移 2px 时引起底部边缘悬停抖动；禁用双击避免连续轻触吞掉第二次 Tapped -->
     <Grid
         x:Name="InteractionRoot"
         Background="Transparent"
+        IsDoubleTapEnabled="False"
         PointerEntered="OnCardPointerEntered"
         PointerExited="OnCardPointerExited"
         PointerPressed="OnCardPointerPressed"
@@ -184,7 +185,7 @@
                         Visibility="{x:Bind Item.HasDescription, Mode=OneWay, Converter={StaticResource BooleanVisibilityConverter}, FallbackValue=Collapsed}" />
                 </StackPanel>
 
-                <!-- 底部元信息与操作栏：悬停或选项菜单打开时淡入并启用命中 -->
+                <!-- 底部元信息与操作栏：悬停、触摸展开或选项菜单打开时淡入并启用命中 -->
                 <Grid
                     x:Name="FooterOverlay"
                     VerticalAlignment="Bottom"
