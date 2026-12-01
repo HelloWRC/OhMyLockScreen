@@ -33,6 +33,8 @@ using OhMyLockScreen.Services.SystemStatus;
 using OhMyLockScreen.Shared.Abstractions.Services.SystemStatus;
 using OhMyLockScreen.Services.Audio;
 using OhMyLockScreen.Services.LockScreenProvider;
+using OhMyLockScreen.Services.Mcp;
+using OhMyLockScreen.Services.Mcp.Tools;
 using OhMyLockScreen.Shared.Abstractions.Services.Audio;
 using OhMyLockScreen.Shared.Extensions.Registry;
 using OhMyLockScreen.Shared.Abstractions.Services.Weather;
@@ -100,6 +102,7 @@ public sealed partial class App
         services.AddSingleton<IHostedService>(provider => provider.GetRequiredService<MediaStateService>());
         services.AddSingleton<FontCatalogService>();
         services.AddSingleton<IPrimaryDisplayService, WindowsPrimaryDisplayService>();
+        services.AddMcpServerFoundation(mcp => mcp.WithTools<AppInfoMcpTools>());
         services.AddTransient<SceneManagerViewModel>();
         services.AddTransient<SceneEditorViewModel>();
         services.AddSingleton<ComponentRegistryService>();

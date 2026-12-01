@@ -16,6 +16,7 @@ using OhMyLockScreen.Shared.Controls.UI;
 using OhMyLockScreen.Shared.Helpers.UI;
 using OhMyLockScreen.Shared;
 using OhMyLockScreen.Services;
+using OhMyLockScreen.Services.Mcp;
 using OhMyLockScreen.Services.Scene;
 using OhMyLockScreen.Shared.Abstractions.Services.Scene;
 using OhMyLockScreen.Views;
@@ -324,6 +325,7 @@ public sealed partial class App : Application
         {
             StartEditorWindowProbe(window, activation);
             StartDesktopWeatherLocation(window, activation);
+            IAppHost.TryGetService<McpServerService>()?.NotifyDesktopActivated();
         }
     }
 

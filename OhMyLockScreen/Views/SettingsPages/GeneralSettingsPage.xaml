@@ -2,6 +2,7 @@
     x:Class="OhMyLockScreen.Views.SettingsPages.GeneralSettingsPage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:muxc="using:Microsoft.UI.Xaml.Controls"
     xmlns:toolkit="using:CommunityToolkit.WinUI.Controls"
     xmlns:settings="using:OhMyLockScreen.Shared.Abstractions.Controls">
     <Grid>
@@ -15,6 +16,21 @@
                             AutomationProperties.Name="兼容解锁模式"
                             IsOn="{x:Bind Settings.CompatibilityUnlockMode, Mode=TwoWay}" />
                     </toolkit:SettingsCard>
+                    <toolkit:SettingsCard
+                        Header="启用本地 MCP 服务"
+                        Description="{x:Bind McpServiceDescription}">
+                        <ToggleSwitch
+                            AutomationProperties.Name="启用本地 MCP 服务"
+                            IsOn="{x:Bind Settings.EnableMcpServer, Mode=TwoWay}" />
+                    </toolkit:SettingsCard>
+                    <muxc:InfoBar
+                        x:Name="McpErrorInfoBar"
+                        Title="本地 MCP 服务启动失败"
+                        Severity="Error"
+                        IsClosable="False"
+                        IsOpen="{x:Bind HasMcpError, Mode=OneWay}"
+                        Message="{x:Bind McpErrorMessage, Mode=OneWay}"
+                        Visibility="{x:Bind HasMcpError, Mode=OneWay, Converter={StaticResource BooleanVisibilityConverter}}" />
                 </StackPanel>
             </Grid>
         </ScrollViewer>

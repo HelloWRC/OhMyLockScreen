@@ -60,6 +60,7 @@
             <desktop:ParameterGroup GroupId="LockScreenProvider" Parameters="--lock-screen-provider" />
             <desktop:ParameterGroup GroupId="LockScreenUnlockPipe" Parameters="--lock-screen-unlock-pipe" />
             <desktop:ParameterGroup GroupId="EditorWindowRecovery" Parameters="--editor-window-recovery" />
+            <desktop:ParameterGroup GroupId="McpHttpQueue" Parameters="--mcp-http-queue" />
           </desktop:FullTrustProcess>
         </desktop:Extension>
       </Extensions>

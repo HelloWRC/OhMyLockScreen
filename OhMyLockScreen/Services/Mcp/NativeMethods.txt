@@ -1,0 +1,12 @@
+HttpInitialize
+HttpTerminate
+HttpCreateRequestQueue
+HttpCloseRequestQueue
+HttpShutdownRequestQueue
+HttpReceiveHttpRequest
+HttpReceiveRequestEntityBody
+HttpSendHttpResponse
+HttpSendResponseEntityBody
+HttpCancelHttpRequest
+HttpWaitForDisconnectEx
+CancelIoEx

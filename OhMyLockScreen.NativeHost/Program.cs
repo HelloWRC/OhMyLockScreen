@@ -1,3 +1,5 @@
+using OhMyLockScreen.Shared.Models.Mcp;
+
 namespace OhMyLockScreen.NativeHost;
 
 internal static class Program
@@ -15,6 +17,8 @@ internal static class Program
                 return await LockScreenProviderHost.RunUnlockPipeAsync();
             case "--editor-window-recovery":
                 return await EditorWindowRecovery.RunAsync();
+            case McpHttpQueueProtocol.CommandLineArgument:
+                return await McpHttpQueueHost.RunAsync();
             default:
                 return 2;
         }

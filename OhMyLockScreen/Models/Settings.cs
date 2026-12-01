@@ -27,4 +27,6 @@ public partial class Settings : ObservableObject
     private string _excludedWeatherAlerts = string.Empty;
     [ObservableProperty]
     private string? _editorCanvasResolution;
+    [ObservableProperty]
+    private bool _enableMcpServer;
 }

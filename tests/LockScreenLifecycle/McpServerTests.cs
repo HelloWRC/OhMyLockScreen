@@ -1,0 +1,791 @@
+using System.ComponentModel;
+using System.Globalization;
+using System.Net;
+using System.Net.Http;
+using System.Net.Http.Headers;
+using System.Security.Principal;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+using ModelContextProtocol.Client;
+using ModelContextProtocol.Protocol;
+using OhMyLockScreen;
+using OhMyLockScreen.Abstractions.Services.Mcp;
+using OhMyLockScreen.Hosting;
+using OhMyLockScreen.Models.Mcp;
+using OhMyLockScreen.NativeHost;
+using OhMyLockScreen.Services;
+using OhMyLockScreen.Services.Mcp;
+using OhMyLockScreen.Services.Mcp.Tools;
+using OhMyLockScreen.Shared;
+using OhMyLockScreen.Shared.Models.Mcp;
+using OhMyLockScreen.Views.SettingsPages;
+using Windows.ApplicationModel;
+using Windows.ApplicationModel.Activation;
+using Windows.Storage;
+using Windows.UI.Xaml;
+
+internal static class McpServerTests
+{
+    private static string SettingsPath => Path.Combine(ApplicationData.Current.LocalFolder.Path, "Settings.json");
+
+    private static void Check(bool condition, string message)
+    {
+        if (!condition)
+        {
+            throw new Exception(message);
+        }
+    }
+
+    internal static async Task RunAsync(Action<string, Action> run, Func<string, Func<Task>, Task> runAsync)
+    {
+        run("MCP queue protocol validates IDs, queue names, loopback URL prefixes, and SDDL", () =>
+        {
+            var id = Guid.NewGuid().ToString("N");
+            Check(McpHttpQueueProtocol.IsValidRequestId(id), "Valid GUID N should pass.");
+            Check(!McpHttpQueueProtocol.IsValidRequestId(id.ToUpperInvariant()), "Uppercase hex must be rejected.");
+            Check(!McpHttpQueueProtocol.IsValidRequestId("short"), "Short ID must be rejected.");
+            Check(!McpHttpQueueProtocol.IsValidRequestId(Guid.NewGuid().ToString("D")), "Hyphenated GUID must be rejected.");
+
+            var queueName = McpHttpQueueProtocol.QueueNamePrefix + id;
+            Check(McpHttpQueueProtocol.IsValidQueueName(queueName), "Valid queue name should pass.");
+            Check(!McpHttpQueueProtocol.IsValidQueueName("Other." + id), "Unexpected queue prefix must be rejected.");
+
+            var defaultOptions = new McpServerEndpointOptions();
+            Check(
+                defaultOptions.Port == 24325 &&
+                defaultOptions.EndpointUrl == "http://localhost:24325/omls/mcp" &&
+                defaultOptions.UrlPrefix == "http://localhost:24325/omls/mcp/",
+                "Default McpServerEndpointOptions did not match port 24325.");
+
+            Check(
+                McpHttpQueueProtocol.TryValidateLoopbackUrlPrefix(McpHttpQueueProtocol.DefaultUrlPrefix, out var defaultPort) &&
+                defaultPort == 24325,
+                "Default MCP URL prefix should validate.");
+            Check(
+                McpHttpQueueProtocol.TryValidateLoopbackUrlPrefix("http://localhost:1024/omls/mcp/", out var minPort) &&
+                minPort == 1024,
+                "Minimum valid port should validate.");
+
+            string[] invalidPrefixes =
+            [
+                "http://+:24325/omls/mcp/",
+                "http://*:24325/omls/mcp/",
+                "http://127.0.0.1:24325/omls/mcp/",
+                "http://0.0.0.0:24325/omls/mcp/",
+                "http://[::1]:24325/omls/mcp/",
+                "https://localhost:24325/omls/mcp/",
+                "http://localhost:24325/omls/mcp",
+                "http://localhost:24325/omls/mcp/extra/",
+                "http://localhost:80/omls/mcp/",
+                "http://localhost:02432/omls/mcp/",
+                "http://localhost:70000/omls/mcp/"
+            ];
+            foreach (var invalid in invalidPrefixes)
+            {
+                Check(!McpHttpQueueProtocol.TryValidateLoopbackUrlPrefix(invalid, out _), $"Prefix '{invalid}' should be rejected.");
+            }
+
+            var userSid = "S-1-5-21-1000-2000-3000-1001";
+            var packageSid = "S-1-15-2-1-2-3-4-5-6-7";
+            Check(
+                HttpSysQueueController.BuildQueueSddl(userSid, packageSid) ==
+                $"D:(A;;GA;;;{userSid})(A;;GA;;;{packageSid})S:(ML;;NW;;;LW)",
+                "SDDL did not match expected format.");
+            Check(
+                HttpSysQueueController.BuildQueueSddl(userSid, null) ==
+                $"D:(A;;GA;;;{userSid})S:(ML;;NW;;;LW)",
+                "Desktop-only SDDL did not match expected format.");
+
+            var threwOnInjectedSid = false;
+            try
+            {
+                _ = HttpSysQueueController.BuildQueueSddl(userSid + ")(A;;GA;;;WD", packageSid);
+            }
+            catch (ArgumentException)
+            {
+                threwOnInjectedSid = true;
+            }
+
+            Check(threwOnInjectedSid, "Injected SID text must be rejected.");
+        });
+
+        run("AppContainer SID hash derivation matches Windows API and validates pipe AppContainer scope", () =>
+        {
+            const string omlsFamily = "HelloWRC.Dev.OhMyLockScreen_qf24fex5mxnvp";
+            const string omlsExpectedSid = "S-1-15-2-1392130710-4268954222-2767383569-1423777506-3845883802-2591097008-2031918493";
+            const string calcFamily = "Microsoft.WindowsCalculator_8wekyb3d8bbwe";
+            const string calcExpectedSid = "S-1-15-2-466767348-3739614953-2700836392-1801644223-4227750657-1087833535-2488631167";
+
+            Check(
+                HttpSysQueueController.DeriveAppContainerSidFromNameHash(omlsFamily) == omlsExpectedSid,
+                "SHA-256 SID derivation mismatch for OhMyLockScreen package family name.");
+            Check(
+                HttpSysQueueController.DeriveAppContainerSidFromNameHash(omlsFamily.ToUpperInvariant()) == omlsExpectedSid,
+                "SHA-256 SID derivation must be case-insensitive.");
+            Check(
+                HttpSysQueueController.DeriveAppContainerSid(omlsFamily) == omlsExpectedSid,
+                "DeriveAppContainerSid mismatch for OhMyLockScreen package family name.");
+            Check(
+                HttpSysQueueController.DeriveAppContainerSidFromNameHash(calcFamily) == calcExpectedSid &&
+                HttpSysQueueController.DeriveAppContainerSid(calcFamily) == calcExpectedSid,
+                "DeriveAppContainerSid mismatch for Calculator package family name.");
+
+            var pipeName = $@"Sessions\1\AppContainerNamedObjects\{omlsExpectedSid}\OhMyLockScreen.McpQueue.{Guid.NewGuid():N}";
+            Check(
+                HttpSysQueueController.TryExtractPipeAppContainerSid(pipeName, out var extractedSid) &&
+                extractedSid == omlsExpectedSid,
+                "Expected AppContainer SID to be extracted from pipe name.");
+
+            string[] badPipes =
+            [
+                "",
+                $@"OhMyLockScreen.McpQueue.{Guid.NewGuid():N}",
+                $@"Sessions\abc\AppContainerNamedObjects\{omlsExpectedSid}\leaf",
+                $@"Sessions\1\AppContainerNamedObjects\S-1-5-18\leaf",
+                $@"Sessions\1\AppContainerNamedObjects\{omlsExpectedSid}\nested\leaf",
+                $@"Sessions\1\AppContainerNamedObjects\{omlsExpectedSid}\"
+            ];
+            foreach (var badPipe in badPipes)
+            {
+                Check(!HttpSysQueueController.TryExtractPipeAppContainerSid(badPipe, out _), $"Malformed pipe '{badPipe}' should not extract SID.");
+            }
+        });
+
+        await runAsync("MCP queue protocol round-trips request and response lines", async () =>
+        {
+            var id = Guid.NewGuid().ToString("N");
+            var request = new McpHttpQueueRequest(id, McpHttpQueueProtocol.QueueNamePrefix + id, McpHttpQueueProtocol.DefaultUrlPrefix);
+            var response = new McpHttpQueueResponse(id, true, request.QueueName, request.UrlPrefix, null, null);
+
+            await using var stream = new MemoryStream();
+            await McpHttpQueueProtocol.WriteMessageLineAsync(
+                stream,
+                request,
+                McpHttpQueueJsonContext.Default.McpHttpQueueRequest,
+                CancellationToken.None);
+            await McpHttpQueueProtocol.WriteMessageLineAsync(
+                stream,
+                response,
+                McpHttpQueueJsonContext.Default.McpHttpQueueResponse,
+                CancellationToken.None);
+
+            stream.Position = 0;
+            var readRequest = await McpHttpQueueProtocol.ReadMessageLineAsync(
+                stream,
+                McpHttpQueueJsonContext.Default.McpHttpQueueRequest,
+                CancellationToken.None);
+            var readResponse = await McpHttpQueueProtocol.ReadMessageLineAsync(
+                stream,
+                McpHttpQueueJsonContext.Default.McpHttpQueueResponse,
+                CancellationToken.None);
+
+            Check(readRequest == request, "Decoded request did not match original.");
+            Check(readResponse == response, "Decoded response did not match original.");
+        });
+
+        await runAsync("Loopback guard allows localhost loopback and blocks external hosts/IPs/origins", async () =>
+        {
+            var options = new McpServerEndpointOptions { Port = 24325 };
+            var passedCount = 0;
+            var guard = new McpLoopbackGuard(options, NullLogger<McpLoopbackGuard>.Instance);
+
+            Task<int> InvokeAsync(string? remoteIp, string? localIp, string? host, string? origin = null, string? secondHost = null)
+            {
+                var headers = new McpHttpHeaders();
+                if (host is not null)
+                {
+                    headers.Add("Host", host);
+                }
+
+                if (secondHost is not null)
+                {
+                    headers.Add("Host", secondHost);
+                }
+
+                if (origin is not null)
+                {
+                    headers.Add("Origin", origin);
+                }
+
+                var request = new McpQueueRequest
+                {
+                    Method = "POST",
+                    Path = options.NormalizedPath,
+                    Headers = headers,
+                    LocalIpAddress = localIp is null ? null : IPAddress.Parse(localIp),
+                    RemoteIpAddress = remoteIp is null ? null : IPAddress.Parse(remoteIp)
+                };
+                var context = new McpHttpContext(request, new McpQueueResponse(default, 0));
+                if (guard.TryValidate(context))
+                {
+                    passedCount++;
+                    return Task.FromResult(200);
+                }
+
+                return Task.FromResult(context.Response.StatusCode);
+            }
+
+            Check(await InvokeAsync("127.0.0.1", "127.0.0.1", "localhost:24325") == 200, "IPv4 loopback should pass.");
+            Check(await InvokeAsync("::1", "::1", "LOCALHOST:24325") == 200, "IPv6 loopback should pass.");
+            Check(await InvokeAsync("::ffff:127.0.0.1", "::ffff:127.0.0.1", "localhost:24325", "http://localhost:3000") == 200, "IPv4-mapped loopback should pass.");
+            Check(await InvokeAsync("127.0.0.1", "127.0.0.1", "localhost:24325", "http://127.0.0.1:8080") == 200, "Loopback IP origin should pass.");
+            Check(await InvokeAsync("::1", "::1", "localhost:24325", "http://[::1]:8080") == 200, "IPv6 loopback origin should pass.");
+            Check(passedCount == 5, "Expected 5 valid loopback requests to pass.");
+
+            var beforeBlocked = passedCount;
+            Check(await InvokeAsync(null, "127.0.0.1", "localhost:24325") == 403, "Null remote IP must be blocked.");
+            Check(await InvokeAsync("127.0.0.1", null, "localhost:24325") == 403, "Null local IP must be blocked.");
+            Check(await InvokeAsync("192.168.1.10", "192.168.1.1", "localhost:24325") == 403, "LAN IPv4 must be blocked.");
+            Check(await InvokeAsync("127.0.0.1", "192.168.1.1", "localhost:24325") == 403, "Non-loopback local IP must be blocked.");
+            Check(await InvokeAsync("2001:db8::1", "::1", "localhost:24325") == 403, "External IPv6 must be blocked.");
+            Check(await InvokeAsync("::ffff:10.0.0.5", "::ffff:127.0.0.1", "localhost:24325") == 403, "IPv4-mapped private IP must be blocked.");
+            Check(await InvokeAsync("127.0.0.1", "127.0.0.1", "evil.example:24325") == 403, "Non-localhost Host must be blocked.");
+            Check(await InvokeAsync("127.0.0.1", "127.0.0.1", "127.0.0.1:24325") == 403, "IP literal Host must be blocked.");
+            Check(await InvokeAsync("127.0.0.1", "127.0.0.1", "localhost:9999") == 403, "Mismatched port Host must be blocked.");
+            Check(await InvokeAsync("127.0.0.1", "127.0.0.1", "localhost:024325") == 403, "Leading-zero port Host must be blocked.");
+            Check(await InvokeAsync("127.0.0.1", "127.0.0.1", "localhost:24325", secondHost: "localhost:24325") == 403, "Duplicate Host headers must be blocked.");
+            Check(await InvokeAsync("127.0.0.1", "127.0.0.1", null) == 403, "Missing Host must be blocked.");
+            Check(await InvokeAsync("127.0.0.1", "127.0.0.1", "localhost:24325", "https://evil.example") == 403, "External Origin must be blocked.");
+            Check(await InvokeAsync("127.0.0.1", "127.0.0.1", "localhost:24325", "null") == 403, "Null Origin must be blocked.");
+            Check(await InvokeAsync("127.0.0.1", "127.0.0.1", "localhost:24325", "file://") == 403, "File Origin must be blocked.");
+            Check(await InvokeAsync("127.0.0.1", "127.0.0.1", "localhost:24325", "http://localhost.evil.com") == 403, "Lookalike Origin must be blocked.");
+            Check(await InvokeAsync("127.0.0.1", "127.0.0.1", "localhost:24325", "") == 403, "Empty Origin must be blocked.");
+            Check(passedCount == beforeBlocked, "Blocked requests must never pass guard.");
+        });
+
+        await runAsync("Native queue streams responses, accepts chunked input concurrently, and observes disconnects", async () =>
+        {
+            using var controller = new RealHttpSysTestQueueController();
+            var port = await controller.ReserveFreePortAsync();
+            var prefix = McpHttpQueueProtocol.BuildUrlPrefix(port);
+            await using var lease = await controller.OpenAsync(prefix, CancellationToken.None);
+            var disconnected = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            using var server = new McpQueueServer(
+                lease.QueueName,
+                async context =>
+                {
+                    if (context.Request.Method == "GET")
+                    {
+                        context.Response.Headers.ContentType = "text/event-stream";
+                        var readyBytes = Encoding.UTF8.GetBytes("data: ready\n\n");
+                        await context.Response.Body.WriteAsync(readyBytes, context.RequestAborted);
+                        await context.Response.Body.FlushAsync(context.RequestAborted);
+                        try
+                        {
+                            await Task.Delay(Timeout.InfiniteTimeSpan, context.RequestAborted);
+                        }
+                        catch (OperationCanceledException) when (context.RequestAborted.IsCancellationRequested)
+                        {
+                            disconnected.TrySetResult();
+                        }
+
+                        return;
+                    }
+
+                    if (context.Request.Headers.TryGetSingleValue("Mcp-Session-Id", out var sessionId) &&
+                        sessionId is not null)
+                    {
+                        context.Response.Headers.Set("Mcp-Session-Id", sessionId);
+                    }
+
+                    await context.Request.Body.CopyToAsync(context.Response.Body, context.RequestAborted);
+                },
+                NullLogger<McpQueueServer>.Instance);
+            server.Start();
+            using var handler = new SocketsHttpHandler { UseProxy = false, MaxResponseDrainSize = 0 };
+            using var client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(10) };
+            using (var stream = await client.GetStreamAsync(prefix))
+            {
+                using var reader = new StreamReader(stream, leaveOpen: true);
+                Check(await reader.ReadLineAsync().WaitAsync(client.Timeout) == "data: ready", "SSE flush waited for request completion.");
+                var content = new string('x', 128 * 1024);
+                using var post = new HttpRequestMessage(HttpMethod.Post, prefix) { Content = new StringContent(content) };
+                post.Headers.TransferEncodingChunked = true;
+                post.Headers.Add("Mcp-Session-Id", "round-trip");
+                using var reply = await client.SendAsync(post);
+                Check(await reply.Content.ReadAsStringAsync() == content, "Chunked body was truncated while another request was streaming.");
+                Check(reply.Headers.GetValues("Mcp-Session-Id").Single() == "round-trip", "Custom session header was lost.");
+            }
+            await disconnected.Task.WaitAsync(client.Timeout);
+            await server.StopAsync(CancellationToken.None);
+        });
+
+        await runAsync("Real HTTP.sys Split-Queue hosts MCP Streamable HTTP and serves get_app_version", async () =>
+        {
+            using var queueController = new RealHttpSysTestQueueController();
+            var port = await queueController.ReserveFreePortAsync();
+            var endpointOptions = new McpServerEndpointOptions { Port = port };
+
+            using var host = new HostBuilder()
+                .ConfigureServices(services =>
+                {
+                    services.AddSingleton<IHostLifetime, UwpHostLifetime>();
+                    services.AddSingleton(provider => new SettingsService(
+                        provider.GetRequiredService<ILogger<SettingsService>>(),
+                        SettingsPath));
+                    services.AddSingleton(endpointOptions);
+                    services.AddSingleton<IMcpHttpQueueController>(queueController);
+                    services.AddMcpServerFoundation(mcp => mcp.WithTools<AppInfoMcpTools>());
+                })
+                .Build();
+
+            IAppHost.Host = host;
+            var settingsService = host.Services.GetRequiredService<SettingsService>();
+            await settingsService.LoadSettingsAsync();
+            await host.StartAsync();
+
+            var mcpService = host.Services.GetRequiredService<McpServerService>();
+            settingsService.Settings.EnableMcpServer = true;
+            mcpService.NotifyDesktopActivated();
+            await mcpService.WaitForPendingWorkAsync();
+
+            Check(mcpService.State == McpServerState.Running, $"Expected Running state, got {mcpService.State}: {mcpService.LastError}");
+            Check(mcpService.EndpointUrl == $"http://localhost:{port}/omls/mcp", "Unexpected endpoint URL.");
+
+            using var handler = new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false };
+            using var client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(10) };
+
+            var initResponse = await PostMcpAsync(
+                client,
+                mcpService.EndpointUrl,
+                """{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test-client","version":"1.0.0"}}}""");
+            Check(initResponse.StatusCode == HttpStatusCode.OK, $"Initialize failed with {(int)initResponse.StatusCode}: {initResponse.Body}");
+            var initJson = ParseMcpJsonPayload(initResponse.Body);
+            Check(initJson["result"]?["serverInfo"]?["name"]?.GetValue<string>() == "OhMyLockScreen", "Unexpected serverInfo.name.");
+            Check(initJson["result"]?["serverInfo"]?["version"]?.GetValue<string>() == IAppHost.AppVersion, "Unexpected serverInfo.version.");
+
+            var listResponse = await PostMcpAsync(
+                client,
+                mcpService.EndpointUrl + "/",
+                """{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}""");
+            Check(listResponse.StatusCode == HttpStatusCode.OK, $"tools/list failed with {(int)listResponse.StatusCode}: {listResponse.Body}");
+            var listJson = ParseMcpJsonPayload(listResponse.Body);
+            var tools = listJson["result"]?["tools"]?.AsArray();
+            var versionTool = tools?.FirstOrDefault(node => node?["name"]?.GetValue<string>() == "get_app_version");
+            Check(versionTool is not null, "get_app_version tool was not advertised.");
+            Check(versionTool!["annotations"]?["readOnlyHint"]?.GetValue<bool>() == true, "get_app_version must be marked readOnly.");
+            Check(versionTool["annotations"]?["idempotentHint"]?.GetValue<bool>() == true, "get_app_version must be marked idempotent.");
+            Check(versionTool["annotations"]?["openWorldHint"]?.GetValue<bool>() == false, "get_app_version must be marked non-openWorld.");
+
+            var callResponse = await PostMcpAsync(
+                client,
+                mcpService.EndpointUrl,
+                """{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"get_app_version","arguments":{}}}""");
+            Check(callResponse.StatusCode == HttpStatusCode.OK, $"tools/call failed with {(int)callResponse.StatusCode}: {callResponse.Body}");
+            var callJson = ParseMcpJsonPayload(callResponse.Body);
+            var isError = callJson["result"]?["isError"]?.GetValue<bool>() ?? false;
+            Check(!isError, $"tools/call returned error: {callResponse.Body}");
+
+            var toolText = callJson["result"]?["content"]?[0]?["text"]?.GetValue<string>();
+            Check(!string.IsNullOrWhiteSpace(toolText), "get_app_version returned empty text content.");
+            var payload = JsonNode.Parse(toolText!)!;
+            Check(payload["version"]?.GetValue<string>() == IAppHost.AppVersion, "Tool version mismatch.");
+            Check(payload["longVersion"]?.GetValue<string>() == IAppHost.AppVersionLong, "Tool longVersion mismatch.");
+            Check(payload["codeName"]?.GetValue<string>() == IAppHost.AppCodeName, "Tool codeName mismatch.");
+            Check(payload["gitHash"]?.GetValue<string>() == IAppHost.AppGitHash, "Tool gitHash mismatch.");
+            Check(payload["gitBranch"]?.GetValue<string>() == IAppHost.AppGitBranch, "Tool gitBranch mismatch.");
+
+            var blockedOriginResponse = await PostMcpAsync(
+                client,
+                mcpService.EndpointUrl,
+                """{"jsonrpc":"2.0","id":4,"method":"tools/list","params":{}}""",
+                origin: "https://evil.example");
+            Check(blockedOriginResponse.StatusCode == HttpStatusCode.Forbidden, $"Evil origin expected 403, got {(int)blockedOriginResponse.StatusCode}.");
+
+            var wrongPathResponse = await PostMcpAsync(
+                client,
+                mcpService.EndpointUrl + "/unknown",
+                """{"jsonrpc":"2.0","id":5,"method":"tools/list","params":{}}""");
+            Check(wrongPathResponse.StatusCode == HttpStatusCode.NotFound, $"Subpath expected 404, got {(int)wrongPathResponse.StatusCode}.");
+
+            var notificationResponse = await PostMcpAsync(
+                client,
+                mcpService.EndpointUrl,
+                """{"jsonrpc":"2.0","method":"notifications/initialized","params":{}}""");
+            Check(notificationResponse.StatusCode == HttpStatusCode.Accepted, $"Notification expected 202, got {(int)notificationResponse.StatusCode}: {notificationResponse.Body}");
+            Check(string.IsNullOrEmpty(notificationResponse.Body), $"Notification 202 expected empty body, got: {notificationResponse.Body}");
+
+            using (var getResponse = await client.GetAsync(mcpService.EndpointUrl))
+            {
+                Check(getResponse.StatusCode == HttpStatusCode.MethodNotAllowed, $"GET expected 405, got {(int)getResponse.StatusCode}.");
+                Check(getResponse.Content.Headers.Allow.Contains("POST"), "GET 405 response must advertise Allow: POST.");
+            }
+
+            using (var deleteResponse = await client.DeleteAsync(mcpService.EndpointUrl))
+            {
+                Check(deleteResponse.StatusCode == HttpStatusCode.MethodNotAllowed, $"DELETE expected 405, got {(int)deleteResponse.StatusCode}.");
+                Check(deleteResponse.Content.Headers.Allow.Contains("POST"), "DELETE 405 response must advertise Allow: POST.");
+            }
+
+            using (var legacySseResponse = await client.GetAsync(mcpService.EndpointUrl + "/sse"))
+            {
+                Check(legacySseResponse.StatusCode == HttpStatusCode.NotFound, $"Legacy /sse expected 404, got {(int)legacySseResponse.StatusCode}.");
+            }
+
+            using (var badAcceptRequest = new HttpRequestMessage(HttpMethod.Post, mcpService.EndpointUrl))
+            {
+                badAcceptRequest.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+                badAcceptRequest.Content = new StringContent("""{"jsonrpc":"2.0","id":7,"method":"tools/list","params":{}}""", Encoding.UTF8, "application/json");
+                using var badAcceptResponse = await client.SendAsync(badAcceptRequest);
+                Check(badAcceptResponse.StatusCode == HttpStatusCode.NotAcceptable, $"Missing text/event-stream Accept expected 406, got {(int)badAcceptResponse.StatusCode}.");
+            }
+
+            using (var badContentTypeRequest = new HttpRequestMessage(HttpMethod.Post, mcpService.EndpointUrl))
+            {
+                badContentTypeRequest.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+                badContentTypeRequest.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("text/event-stream"));
+                badContentTypeRequest.Content = new StringContent("{}", Encoding.UTF8, "text/plain");
+                using var badContentTypeResponse = await client.SendAsync(badContentTypeRequest);
+                Check(badContentTypeResponse.StatusCode == HttpStatusCode.UnsupportedMediaType, $"text/plain Content-Type expected 415, got {(int)badContentTypeResponse.StatusCode}.");
+            }
+
+            using (var badVersionRequest = new HttpRequestMessage(HttpMethod.Post, mcpService.EndpointUrl))
+            {
+                badVersionRequest.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+                badVersionRequest.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("text/event-stream"));
+                badVersionRequest.Headers.TryAddWithoutValidation("MCP-Protocol-Version", "1999-01-01");
+                badVersionRequest.Content = new StringContent("""{"jsonrpc":"2.0","id":8,"method":"tools/list","params":{}}""", Encoding.UTF8, "application/json");
+                using var badVersionResponse = await client.SendAsync(badVersionRequest);
+                var badVersionBody = await badVersionResponse.Content.ReadAsStringAsync();
+                Check(badVersionResponse.StatusCode == HttpStatusCode.BadRequest, $"Unsupported protocol version expected 400, got {(int)badVersionResponse.StatusCode}: {badVersionBody}");
+                var badVersionJson = JsonNode.Parse(badVersionBody)!;
+                Check(badVersionJson["error"]?["code"]?.GetValue<int>() == -32022, $"Expected -32022 error code, got: {badVersionBody}");
+            }
+
+            var malformedJsonResponse = await PostMcpAsync(client, mcpService.EndpointUrl, "{");
+            Check(malformedJsonResponse.StatusCode == HttpStatusCode.BadRequest, $"Malformed JSON expected 400, got {(int)malformedJsonResponse.StatusCode}: {malformedJsonResponse.Body}");
+            var malformedJsonNode = JsonNode.Parse(malformedJsonResponse.Body)!;
+            Check(malformedJsonNode["error"]?["code"]?.GetValue<int>() == -32700, $"Expected -32700 parse error code, got: {malformedJsonResponse.Body}");
+
+            foreach (var transportMode in new[] { HttpTransportMode.StreamableHttp, HttpTransportMode.AutoDetect })
+            {
+                var clientTransport = new HttpClientTransport(
+                    new HttpClientTransportOptions
+                    {
+                        Endpoint = new Uri(mcpService.EndpointUrl),
+                        TransportMode = transportMode
+                    },
+                    client,
+                    ownsHttpClient: false);
+                await using var sdkClient = await McpClient.CreateAsync(clientTransport);
+                var sdkTools = await sdkClient.ListToolsAsync();
+                Check(sdkTools.Any(tool => tool.Name == "get_app_version"), $"SDK client ({transportMode}) did not list get_app_version.");
+                var sdkResult = await sdkClient.CallToolAsync("get_app_version");
+                Check(sdkResult.IsError != true, $"SDK client ({transportMode}) returned tool error.");
+                var sdkText = sdkResult.Content.OfType<TextContentBlock>().FirstOrDefault()?.Text;
+                Check(!string.IsNullOrWhiteSpace(sdkText), $"SDK client ({transportMode}) returned empty tool output.");
+                var sdkPayload = JsonNode.Parse(sdkText!)!;
+                Check(sdkPayload["version"]?.GetValue<string>() == IAppHost.AppVersion, $"SDK client ({transportMode}) version mismatch.");
+            }
+
+            settingsService.Settings.EnableMcpServer = false;
+            await mcpService.WaitForPendingWorkAsync();
+            Check(mcpService.State == McpServerState.Stopped, "MCP service did not stop after disabling setting.");
+            Check(queueController.LastLease?.Disposed == true, "HTTP.sys controller lease was not disposed on stop.");
+
+            var disconnected = false;
+            try
+            {
+                _ = await PostMcpAsync(
+                    client,
+                    mcpService.EndpointUrl,
+                    """{"jsonrpc":"2.0","id":6,"method":"tools/list","params":{}}""");
+            }
+            catch (HttpRequestException)
+            {
+                disconnected = true;
+            }
+
+            Check(disconnected, "Endpoint remained reachable after MCP service stopped.");
+        });
+
+        await runAsync("Lock-screen activation never starts MCP even when EnableMcpServer is true", async () =>
+        {
+            var queueController = new FakeMcpHttpQueueController();
+            var fullTrustCalls = 0;
+            FullTrustProcessLauncher.Launch = group =>
+            {
+                if (group == McpHttpQueueProtocol.ParameterGroupId)
+                {
+                    fullTrustCalls++;
+                }
+
+                return Task.CompletedTask;
+            };
+
+            var app = new App(() => BuildMcpTestHost(queueController, new McpServerEndpointOptions { Port = 48123 }, enableByDefault: true));
+            LockScreenHosting.IsHosted = () => true;
+            app.Launch(new LaunchActivatedEventArgs());
+            app.Activate(new ActivatedEventArgs(ActivationKind.LockScreen));
+
+            var mcpService = IAppHost.GetRequiredService<McpServerService>();
+            await mcpService.WaitForPendingWorkAsync();
+            Check(queueController.OpenCalls == 0, "Lock-screen activation must not open HTTP.sys queue.");
+            Check(fullTrustCalls == 0, "Lock-screen activation must not launch FullTrust MCP queue host.");
+            Check(mcpService.State == McpServerState.Stopped, "MCP service must remain Stopped on lock screen.");
+            await app.ExitAsync();
+        });
+
+        await runAsync("Desktop activation honors EnableMcpServer toggle, degrades on Win32 error 32, and updates GeneralSettingsPage", async () =>
+        {
+            using var queueController = new RealHttpSysTestQueueController();
+            var port = await queueController.ReserveFreePortAsync();
+            var app = new App(() => BuildMcpTestHost(queueController, new McpServerEndpointOptions { Port = port }, enableByDefault: false));
+            LockScreenHosting.IsHosted = () => false;
+
+            var editorWindow = Window.Current;
+            app.Launch(new LaunchActivatedEventArgs());
+
+            var mcpService = IAppHost.GetRequiredService<McpServerService>();
+            var settings = IAppHost.GetRequiredService<SettingsService>().Settings;
+            await mcpService.WaitForPendingWorkAsync();
+            Check(mcpService.State == McpServerState.Stopped && queueController.OpenCalls == 0, "Disabled MCP setting should remain Stopped.");
+
+            var settingsPage = new GeneralSettingsPage();
+            settingsPage.Load();
+            Check(!settingsPage.HasMcpError, "Initial settings page should have no MCP error.");
+
+            // Simulate Win32 ERROR_SHARING_VIOLATION (32) during port reservation conflict.
+            queueController.NextError = new McpHttpQueueException("sharing violation", win32Error: 32);
+            settings.EnableMcpServer = true;
+            await mcpService.WaitForPendingWorkAsync();
+            editorWindow.Dispatcher.Drain();
+
+            Check(mcpService.State == McpServerState.Failed, "Expected Failed state on Win32 32 error.");
+            Check(
+                mcpService.LastError is not null &&
+                mcpService.LastError.Contains(port.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal) &&
+                mcpService.LastError.Contains("32", StringComparison.Ordinal),
+                $"Unexpected failure message: {mcpService.LastError}");
+            Check(settingsPage.HasMcpError && settingsPage.McpErrorMessage == mcpService.LastError, "GeneralSettingsPage did not surface MCP startup error.");
+            Check(queueController.OpenCalls == 1, "Expected 1 open attempt.");
+
+            // Subsequent desktop activations must not repeatedly respawn a failing queue while enabled.
+            mcpService.NotifyDesktopActivated();
+            await mcpService.WaitForPendingWorkAsync();
+            Check(queueController.OpenCalls == 1, "Failed startup should not retry without toggling setting.");
+
+            // Disabling clears the failure state; re-enabling retries cleanly.
+            settings.EnableMcpServer = false;
+            await mcpService.WaitForPendingWorkAsync();
+            editorWindow.Dispatcher.Drain();
+            Check(mcpService.State == McpServerState.Stopped, "Disabling setting should clear Failed state.");
+            Check(!settingsPage.HasMcpError, "Disabling setting should clear UI error banner.");
+
+            queueController.NextError = null;
+            settings.EnableMcpServer = true;
+            await mcpService.WaitForPendingWorkAsync();
+            Check(mcpService.State == McpServerState.Running && queueController.OpenCalls == 2, $"Re-enabling should start MCP cleanly, got {mcpService.State}: {mcpService.LastError}");
+            var activeLease = queueController.LastLease!;
+            Check(!activeLease.Disposed, "Active lease should remain open while Running.");
+
+            settingsPage.Unload();
+            await app.ExitAsync();
+            Check(mcpService.State == McpServerState.Stopped, "App exit must stop MCP service.");
+            Check(activeLease.Disposed, "App exit must dispose active MCP queue lease.");
+        });
+    }
+
+    private static IHost BuildMcpTestHost(
+        IMcpHttpQueueController queueController,
+        McpServerEndpointOptions endpointOptions,
+        bool enableByDefault)
+    {
+        var host = new HostBuilder()
+            .ConfigureServices(services =>
+            {
+                services.AddSingleton<IHostLifetime, UwpHostLifetime>();
+                services.AddSingleton(provider => new SettingsService(
+                    provider.GetRequiredService<ILogger<SettingsService>>(),
+                    SettingsPath));
+                services.AddSingleton(endpointOptions);
+                services.AddSingleton(queueController);
+                services.AddMcpServerFoundation(mcp => mcp.WithTools<AppInfoMcpTools>());
+            })
+            .Build();
+
+        if (enableByDefault)
+        {
+            host.Services.GetRequiredService<SettingsService>().Settings.EnableMcpServer = true;
+            host.Services.GetRequiredService<SettingsService>().SaveSettings("test seed");
+        }
+
+        return host;
+    }
+
+    private static async Task<(HttpStatusCode StatusCode, string Body)> PostMcpAsync(
+        HttpClient client,
+        string url,
+        string json,
+        string? origin = null)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, url);
+        request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+        request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("text/event-stream"));
+        if (origin is not null)
+        {
+            request.Headers.TryAddWithoutValidation("Origin", origin);
+        }
+
+        request.Content = new StringContent(json, Encoding.UTF8, "application/json");
+        using var response = await client.SendAsync(request);
+        var body = await response.Content.ReadAsStringAsync();
+        return (response.StatusCode, body);
+    }
+
+    private static JsonNode ParseMcpJsonPayload(string rawBody)
+    {
+        var trimmed = rawBody.Trim();
+        if (trimmed.StartsWith('{'))
+        {
+            return JsonNode.Parse(trimmed)!;
+        }
+
+        var dataLines = new List<string>();
+        foreach (var line in rawBody.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (line.StartsWith("data:", StringComparison.Ordinal))
+            {
+                dataLines.Add(line["data:".Length..].TrimStart());
+            }
+        }
+
+        Check(dataLines.Count > 0, $"Expected JSON or SSE data line, got: {rawBody}");
+        return JsonNode.Parse(string.Join('\n', dataLines))!;
+    }
+
+    private sealed class FakeMcpHttpQueueController : IMcpHttpQueueController
+    {
+        public int OpenCalls { get; private set; }
+
+        public McpHttpQueueException? NextError { get; set; }
+
+        public FakeLease? LastLease { get; private set; }
+
+        public Task<IMcpHttpQueueLease> OpenAsync(string urlPrefix, CancellationToken cancellationToken)
+        {
+            OpenCalls++;
+            if (NextError is not null)
+            {
+                throw NextError;
+            }
+
+            var lease = new FakeLease("FakeQueue." + Guid.NewGuid().ToString("N"), urlPrefix);
+            LastLease = lease;
+            return Task.FromResult<IMcpHttpQueueLease>(lease);
+        }
+    }
+
+    private sealed class RealHttpSysTestQueueController : IMcpHttpQueueController, IDisposable
+    {
+        private HttpSysQueueController? _preReservedController;
+        private string? _preReservedQueueName;
+        private int _reservedPort;
+
+        public int OpenCalls { get; private set; }
+
+        public McpHttpQueueException? NextError { get; set; }
+
+        public FakeLease? LastLease { get; private set; }
+
+        public async Task<int> ReserveFreePortAsync()
+        {
+            if (!OperatingSystem.IsWindows())
+            {
+                throw new PlatformNotSupportedException("HTTP.sys tests require Windows.");
+            }
+
+            var userSid = WindowsIdentity.GetCurrent().User?.Value
+                ?? throw new InvalidOperationException("Current Windows user SID unavailable.");
+            var sddl = HttpSysQueueController.BuildQueueSddl(userSid, null);
+
+            for (var attempt = 0; attempt < 40; attempt++)
+            {
+                var candidatePort = Random.Shared.Next(20000, 48000);
+                var queueName = McpHttpQueueProtocol.QueueNamePrefix + Guid.NewGuid().ToString("N");
+                var urlPrefix = McpHttpQueueProtocol.BuildUrlPrefix(candidatePort);
+                try
+                {
+                    _preReservedController = await HttpSysQueueController.CreateAsync(
+                        queueName,
+                        urlPrefix,
+                        sddl,
+                        maxAlreadyExistsRetries: 0);
+                    _preReservedQueueName = queueName;
+                    _reservedPort = candidatePort;
+                    return candidatePort;
+                }
+                catch (Win32Exception)
+                {
+                }
+            }
+
+            throw new InvalidOperationException("Unable to reserve a free non-excluded local HTTP.sys port for test.");
+        }
+
+        public async Task<IMcpHttpQueueLease> OpenAsync(string urlPrefix, CancellationToken cancellationToken)
+        {
+            if (!OperatingSystem.IsWindows())
+            {
+                throw new PlatformNotSupportedException("HTTP.sys tests require Windows.");
+            }
+
+            OpenCalls++;
+            if (NextError is not null)
+            {
+                throw NextError;
+            }
+
+            if (_preReservedController is not null && _preReservedQueueName is not null)
+            {
+                var controller = _preReservedController;
+                var queueName = _preReservedQueueName;
+                _preReservedController = null;
+                _preReservedQueueName = null;
+                var lease = new FakeLease(queueName, urlPrefix, controller);
+                LastLease = lease;
+                return lease;
+            }
+
+            var userSid = WindowsIdentity.GetCurrent().User?.Value
+                ?? throw new InvalidOperationException("Current Windows user SID unavailable.");
+            var sddl = HttpSysQueueController.BuildQueueSddl(userSid, null);
+            var freshQueue = McpHttpQueueProtocol.QueueNamePrefix + Guid.NewGuid().ToString("N");
+            var created = await HttpSysQueueController.CreateAsync(
+                freshQueue,
+                McpHttpQueueProtocol.BuildUrlPrefix(_reservedPort),
+                sddl,
+                cancellationToken);
+            var newLease = new FakeLease(freshQueue, urlPrefix, created);
+            LastLease = newLease;
+            return newLease;
+        }
+
+        public void Dispose()
+        {
+            _preReservedController?.Dispose();
+            _preReservedController = null;
+        }
+    }
+
+    private sealed class FakeLease(string queueName, string urlPrefix, IDisposable? inner = null) : IMcpHttpQueueLease
+    {
+        public string QueueName => queueName;
+
+        public string UrlPrefix => urlPrefix;
+
+        public bool Disposed { get; private set; }
+
+        public ValueTask DisposeAsync()
+        {
+            Disposed = true;
+            inner?.Dispose();
+            return ValueTask.CompletedTask;
+        }
+    }
+}

@@ -15,6 +15,7 @@
     <Compile Include="../../OhMyLockScreen.Shared/**/*.cs" Exclude="../../OhMyLockScreen.Shared/obj/**/*.cs;../../OhMyLockScreen.Shared/bin/**/*.cs;../../OhMyLockScreen.Shared/Controls/Scene/AutoSizedCanvas.cs;../../OhMyLockScreen.Shared/Controls/Scene/AutoSizedGrid.cs" Link="Shared/%(RecursiveDir)%(Filename)%(Extension)" />
     <Compile Include="../../OhMyLockScreen/Hosting/*.cs" Link="Hosting/%(Filename)%(Extension)" />
     <Compile Include="../../OhMyLockScreen/Models/**/*.cs" Link="Models/%(RecursiveDir)%(Filename)%(Extension)" />
+    <Compile Include="../../OhMyLockScreen/Abstractions/**/*.cs" Link="Abstractions/%(RecursiveDir)%(Filename)%(Extension)" />
     <Compile Include="../../OhMyLockScreen/Controls/**/*.cs" Exclude="../../OhMyLockScreen/Controls/Editor/**/*.cs;../../OhMyLockScreen/Controls/Components/*SettingsControl.xaml.cs;../../OhMyLockScreen/Controls/Scene/SceneSurface.xaml.cs" Link="Controls/%(RecursiveDir)%(Filename)%(Extension)" />
     <Compile Include="../../OhMyLockScreen/Controls/Editor/EditorConverters.cs" Link="Controls/Editor/EditorConverters.cs" />
     <Compile Include="../../OhMyLockScreen/Controls/Editor/EditorViewBases.cs" Link="Controls/Editor/EditorViewBases.cs" />
@@ -23,6 +24,7 @@
     <Compile Include="../../OhMyLockScreen.NativeHost/LockScreenRegistryAccess.cs" Link="NativeHost/LockScreenRegistryAccess.cs" />
     <Compile Include="../../OhMyLockScreen.NativeHost/LockAppHostGlobalUnlockSignal.cs" Link="NativeHost/LockAppHostGlobalUnlockSignal.cs" />
     <Compile Include="../../OhMyLockScreen.NativeHost/LockScreenUnlockCommand.cs" Link="NativeHost/LockScreenUnlockCommand.cs" />
+    <Compile Include="../../OhMyLockScreen.NativeHost/HttpSysQueueController.cs" Link="NativeHost/HttpSysQueueController.cs" />
     <Compile Include="../../OhMyLockScreen/MainPage.xaml.cs" Link="MainPage.xaml.cs" />
     <Compile Include="../../OhMyLockScreen/Views/ScenePreviewPage.xaml.cs" Link="Views/ScenePreviewPage.xaml.cs" />
     <Compile Include="../../OhMyLockScreen/SceneEditorPage.Tree.cs" Link="SceneEditorPage.Tree.cs" />
@@ -73,7 +75,10 @@
     <Compile Remove="../../OhMyLockScreen/Services/Scene/WindowsPrimaryDisplayService.cs" />
   </ItemGroup>
   <ItemGroup>
-    <PackageReference Include="Microsoft.Extensions.Hosting" Version="10.0.10" />
+    <PackageReference Include="Microsoft.Extensions.Hosting" Version="10.0.15" />
+    <PackageReference Include="ModelContextProtocol" Version="2.4.0" />
+    <PackageReference Include="Microsoft.Windows.CsWin32" Version="0.3.298" PrivateAssets="all" />
+    <AdditionalFiles Include="../../OhMyLockScreen/Services/Mcp/NativeMethods.txt;../../OhMyLockScreen/Services/Mcp/NativeMethods.json" />
     <PackageReference Include="MathNet.Numerics" Version="5.0.0" />
     <PackageReference Include="FluentIcons.Common" Version="2.1.339.1" />
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.2.1" />
