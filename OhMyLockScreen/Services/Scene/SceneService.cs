@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging;
 using OhMyLockScreen.Shared.Abstractions.Services.Scene;
+using OhMyLockScreen.Shared.Extensions.Scene;
 using OhMyLockScreen.Shared.Helpers;
 using OhMyLockScreen.Shared.Models.Scene;
 
@@ -219,7 +220,7 @@ public sealed partial class SceneService : ISceneService, IDisposable
     {
         var scene = Load(id);
         var sourceDirectory = GetSceneDirectory(id);
-        scene.SceneId = Guid.NewGuid();
+        scene.RegenerateNodeIds();
         scene.Name += " 副本";
         // Relative resource paths keep the copied scene independent of the original.
         CopyResources(sourceDirectory, GetDirectory(scene.SceneId));

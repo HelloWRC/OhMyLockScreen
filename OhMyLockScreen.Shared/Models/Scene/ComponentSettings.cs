@@ -7,8 +7,11 @@ using OhMyLockScreen.Shared.Models.FeatureHost;
 
 namespace OhMyLockScreen.Shared.Models.Scene;
 
-public partial class ComponentSettings : SettingsWithClientSettingsBase<IComponentSettings>, IFeatureContainer
+public partial class ComponentSettings : SettingsWithClientSettingsBase<IComponentSettings>, IFeatureContainer, INode
 {
+    [ObservableProperty]
+    private Guid _nodeId = Guid.NewGuid();
+
     [ObservableProperty]
     private string _name = "";
     /// <summary>
@@ -22,4 +25,7 @@ public partial class ComponentSettings : SettingsWithClientSettingsBase<ICompone
     private bool _isVisible = true;
     [ObservableProperty]
     private bool _isLocked;
+
+    public IEnumerable<INode> EnumerateChildren() =>
+        Settings is IComponentContainerSettings container ? container.Children : [];
 }

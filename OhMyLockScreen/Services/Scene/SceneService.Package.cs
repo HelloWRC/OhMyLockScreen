@@ -1,6 +1,7 @@
 using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text.Json;
+using OhMyLockScreen.Shared.Extensions.Scene;
 using OhMyLockScreen.Shared.Helpers;
 using OhMyLockScreen.Shared.Models.Scene;
 
@@ -99,8 +100,8 @@ public sealed partial class SceneService
                 // SceneSettings contains UI-thread-affine XAML brushes (SolidColorBrush, AcrylicBrush, ImageBrush);
                 // deserialize and snapshot on the caller's synchronization context.
                 var scene = DeserializeImportedScene(sceneBytes);
-                var newId = Guid.NewGuid();
-                scene.SceneId = newId;
+                scene.RegenerateNodeIds();
+                var newId = scene.SceneId;
                 scene.Name = string.IsNullOrWhiteSpace(scene.Name) ? "导入的场景" : scene.Name.Trim();
                 var snapshot = Serialize(scene);
                 var info = CreateInfo(scene);

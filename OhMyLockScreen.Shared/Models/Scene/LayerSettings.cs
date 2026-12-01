@@ -7,8 +7,11 @@ using Windows.UI.Xaml.Controls;
 
 namespace OhMyLockScreen.Shared.Models.Scene;
 
-public partial class LayerSettings : ObservableObject, IFeatureContainer, ILayoutSettings
+public partial class LayerSettings : ObservableObject, IFeatureContainer, ILayoutSettings, INode
 {
+    [ObservableProperty]
+    private Guid _nodeId = Guid.NewGuid();
+
     [ObservableProperty]
     private string _name = "图层";
     [ObservableProperty]
@@ -29,4 +32,6 @@ public partial class LayerSettings : ObservableObject, IFeatureContainer, ILayou
     private bool _isVisible = true;
     [ObservableProperty]
     private bool _isLocked;
+
+    public IEnumerable<INode> EnumerateChildren() => Children;
 }

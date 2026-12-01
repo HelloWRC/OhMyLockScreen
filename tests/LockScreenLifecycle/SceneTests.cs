@@ -19,6 +19,7 @@ using OhMyLockScreen.Shared.Controls.UI;
 using OhMyLockScreen.Shared.Models.UI;
 using OhMyLockScreen.Shared.Abstractions.Models.Scene;
 using OhMyLockScreen.Shared.Abstractions.Services.Scene;
+using OhMyLockScreen.Shared.Extensions.Scene;
 using OhMyLockScreen.Shared.Helpers;
 using OhMyLockScreen.Shared.Helpers.Serialization;
 using OhMyLockScreen.Shared.Helpers.UI;
@@ -381,8 +382,69 @@ internal static class SceneTests
 
     internal static async Task RunAsync(Action<string, Action> run, Func<string, Func<Task>, Task> runAsync)
     {
+        run("Scene nodes enumerate direct children in order and preserve their identities after saving", () =>
+        {
+            using var legacy = new MemoryStream("""{"Layers":[{"Children":[{},{}]}]}"""u8.ToArray());
+            var scene = ConfigureFileHelper.LoadConfigUnWrapped<SceneSettings>(legacy);
+            INode root = scene;
+            var layer = scene.Layers.Single();
+            var container = layer.Children[0];
+            var sibling = layer.Children[1];
+            var leaf = new ComponentSettings();
+            container.Settings = new ContainerComponentSettings { Children = [leaf] };
+
+            Check(root.NodeId == scene.SceneId && root.EnumerateChildren().SequenceEqual([layer])
+                && ((INode)layer).EnumerateChildren().SequenceEqual([container, sibling])
+                && ((INode)container).EnumerateChildren().SequenceEqual([leaf])
+                && !((INode)leaf).EnumerateChildren().Any(), "Node traversal did not match the scene hierarchy.");
+
+            Check(root.EnumerateDescendants().SequenceEqual([layer, container, leaf, sibling])
+                && !leaf.EnumerateDescendants().Any(), "Descendants did not follow depth-first tree order.");
+            Check(ReferenceEquals(root.FindNodeById(root.NodeId), root)
+                && ReferenceEquals(root.FindNodeById(leaf.NodeId), leaf)
+                && ReferenceEquals(root.FindNodeById(sibling.NodeId), sibling)
+                && container.FindNodeById(sibling.NodeId) is null, "Node lookup did not respect the subtree.");
+
+            Guid[] ids = [root.NodeId, layer.NodeId, container.NodeId, sibling.NodeId, leaf.NodeId];
+            Check(!ids.Contains(Guid.Empty) && ids.Distinct().Count() == ids.Length, "Missing or duplicate node IDs.");
+            INode restored = ConfigureFileHelper.CopyObject(scene);
+            var restoredLayer = restored.EnumerateChildren().Single();
+            var children = restoredLayer.EnumerateChildren().ToArray();
+            Check(ids.SequenceEqual([restored.NodeId, restoredLayer.NodeId, children[0].NodeId,
+                children[1].NodeId, children[0].EnumerateChildren().Single().NodeId]), "Node IDs changed on reload.");
+        });
         RunBackgroundParallax(run);
         RunCanvasViewport(run);
+        await runAsync("Independent scenes receive fresh IDs throughout the tree while snapshots retain them", async () =>
+        {
+            using var fixture = new Fixture();
+            var source = fixture.Service.Load(fixture.Service.ActiveSceneId);
+            var sourceIds = GetIds(source).ToArray();
+            var usedIds = sourceIds.ToHashSet();
+
+            var fromTemplate = fixture.Service.Create("从模板新建");
+            var duplicate = fixture.Service.Duplicate(source.SceneId);
+            using var package = new MemoryStream();
+            await fixture.Service.ExportAsync(source.SceneId, package);
+            package.Position = 0;
+            var imported = await fixture.Service.ImportAsync(package);
+
+            foreach (var copy in new[] { fromTemplate, duplicate, imported })
+            {
+                var ids = GetIds(copy).ToArray();
+                Check(ids.Length == sourceIds.Length && ids.All(id => id != Guid.Empty && usedIds.Add(id)),
+                    "An independent scene lost nodes or reused an existing node ID.");
+                Check(GetIds(fixture.Service.Load(copy.SceneId)).SequenceEqual(ids),
+                    "Reloading a copy did not preserve its assigned IDs.");
+            }
+
+            Check(GetIds(fixture.Service.Load(source.SceneId)).SequenceEqual(sourceIds)
+                && GetIds(ConfigureFileHelper.CopyObject(source)).SequenceEqual(sourceIds),
+                "Copying changed the source or its snapshot IDs.");
+
+            static IEnumerable<Guid> GetIds(INode node) =>
+                node.EnumerateDescendants().Select(child => child.NodeId).Prepend(node.NodeId);
+        });
         await runAsync("Dropped images retain pixel dimensions, persistent brushes and their original parent", async () =>
         {
             using var fixture = new Fixture();
