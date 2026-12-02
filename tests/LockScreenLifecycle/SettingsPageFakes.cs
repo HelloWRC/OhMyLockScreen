@@ -1,7 +1,126 @@
 using FluentIcons.Common;
 using OhMyLockScreen.Shared.Abstractions.Controls;
 using OhMyLockScreen.Shared.Attributes;
+using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
+
+namespace Windows.ApplicationModel.DataTransfer
+{
+    public sealed class DataPackage
+    {
+        public string? Text { get; private set; }
+
+        public void SetText(string value) => Text = value;
+    }
+
+    public static class Clipboard
+    {
+        public static string? LastText { get; private set; }
+        public static int FlushCalls { get; private set; }
+        public static Exception? NextError { get; set; }
+
+        public static void SetContent(DataPackage content)
+        {
+            if (NextError is not null)
+            {
+                throw NextError;
+            }
+
+            LastText = content.Text;
+        }
+
+        public static void Flush()
+        {
+            if (NextError is not null)
+            {
+                throw NextError;
+            }
+
+            FlushCalls++;
+        }
+
+        internal static void Reset()
+        {
+            LastText = null;
+            FlushCalls = 0;
+            NextError = null;
+        }
+    }
+}
+
+namespace Windows.UI.Xaml.Controls
+{
+    public enum ContentDialogResult
+    {
+        None,
+        Primary,
+        Secondary
+    }
+
+    public sealed class ContentDialog : FrameworkElement
+    {
+        private TaskCompletionSource<ContentDialogResult>? _pendingShow;
+
+        public int ShowCalls { get; private set; }
+        public int HideCalls { get; private set; }
+        public bool DeferShow { get; set; }
+        public ContentDialogResult NextResult { get; set; } = ContentDialogResult.None;
+        public Func<Task<ContentDialogResult>>? ShowHandler { get; set; }
+
+        public Task<ContentDialogResult> ShowAsync()
+        {
+            ShowCalls++;
+            if (ShowHandler is not null)
+            {
+                return ShowHandler();
+            }
+
+            if (DeferShow)
+            {
+                var tcs = new TaskCompletionSource<ContentDialogResult>();
+                _pendingShow = tcs;
+                return tcs.Task;
+            }
+
+            return Task.FromResult(NextResult);
+        }
+
+        public void Complete(ContentDialogResult result)
+        {
+            var pending = Interlocked.Exchange(ref _pendingShow, null);
+            pending?.TrySetResult(result);
+        }
+
+        public void Hide()
+        {
+            HideCalls++;
+            var pending = Interlocked.Exchange(ref _pendingShow, null);
+            pending?.TrySetResult(ContentDialogResult.None);
+        }
+    }
+
+    public sealed class ToggleSwitch : FrameworkElement
+    {
+        private bool _isOn;
+
+        public bool IsOn
+        {
+            get => _isOn;
+            set
+            {
+                if (_isOn == value)
+                {
+                    return;
+                }
+
+                _isOn = value;
+                Toggled?.Invoke(this, new RoutedEventArgs());
+            }
+        }
+
+        public event UwpEventHandler<RoutedEventArgs>? Toggled;
+    }
+}
 
 namespace OhMyLockScreen.Views
 {
@@ -14,7 +133,25 @@ namespace OhMyLockScreen.Views.SettingsPages
 {
     public sealed partial class GeneralSettingsPage
     {
-        private void InitializeComponent() { }
+        internal Grid PageRoot { get; } = new();
+        internal ContentDialog EnableMcpDialog { get; } = new();
+        internal ToggleSwitch McpEnableToggleSwitch { get; } = new();
+
+        private void InitializeComponent()
+        {
+            McpEnableToggleSwitch.Toggled += OnMcpEnableToggled;
+            McpEnableToggleSwitch.IsOn = Settings.EnableMcpServer;
+            Settings.PropertyChanged += (_, args) =>
+            {
+                if (string.IsNullOrEmpty(args.PropertyName) ||
+                    string.Equals(args.PropertyName, nameof(OhMyLockScreen.Models.Settings.EnableMcpServer), StringComparison.Ordinal))
+                {
+                    McpEnableToggleSwitch.IsOn = Settings.EnableMcpServer;
+                }
+            };
+        }
+
+        public void ClickCopyMcpEndpoint() => OnCopyMcpEndpointClick(this, new());
     }
 
     public sealed partial class AboutSettingsPage

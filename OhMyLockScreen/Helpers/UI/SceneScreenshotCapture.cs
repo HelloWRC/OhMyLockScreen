@@ -7,6 +7,7 @@ using OhMyLockScreen.Shared.Models.Scene;
 using Windows.Foundation;
 using Windows.Graphics.DirectX;
 using Windows.Graphics.Imaging;
+using Windows.Storage;
 using Windows.Storage.Streams;
 using Windows.UI;
 using Windows.UI.Xaml;
@@ -104,7 +105,7 @@ internal static class SceneScreenshotCapture
         {
             capturePresenter.UpdateLayout();
             await WaitRenderFramesAsync(2, cancellationToken);
-            await WaitPendingBitmapsAsync(capturePresenter, cancellationToken);
+            await MaterializeAndWaitBitmapsAsync(capturePresenter, cancellationToken);
             capturePresenter.UpdateLayout();
             await WaitRenderFramesAsync(2, cancellationToken);
 
@@ -273,17 +274,99 @@ internal static class SceneScreenshotCapture
         }
     }
 
-    private static async Task WaitPendingBitmapsAsync(DependencyObject root, CancellationToken cancellationToken)
+    private readonly record struct BitmapTarget(BitmapImage Bitmap, Uri Uri, Action<BitmapImage> Apply);
+
+    private static async Task MaterializeAndWaitBitmapsAsync(DependencyObject root, CancellationToken cancellationToken)
     {
-        var pendingBitmaps = CollectPendingBitmaps(root).ToArray();
-        if (pendingBitmaps.Length == 0)
+        var targets = CollectBitmapTargets(root).ToArray();
+        if (targets.Length == 0)
         {
             return;
         }
 
-        var waiters = new List<Task>(pendingBitmaps.Length);
-        var cleanups = new List<Action>(pendingBitmaps.Length);
-        foreach (var bitmap in pendingBitmaps)
+        Dictionary<Uri, Task<BitmapImage?>>? localLoads = null;
+        var fallbackBitmaps = new List<BitmapImage>();
+
+        foreach (var target in targets)
+        {
+            if (IsLocalPackageUri(target.Uri))
+            {
+                localLoads ??= new Dictionary<Uri, Task<BitmapImage?>>();
+                if (!localLoads.TryGetValue(target.Uri, out var loadTask))
+                {
+                    loadTask = TryLoadLocalBitmapAsync(target.Uri, cancellationToken);
+                    localLoads[target.Uri] = loadTask;
+                }
+            }
+            else
+            {
+                fallbackBitmaps.Add(target.Bitmap);
+            }
+        }
+
+        if (localLoads != null)
+        {
+            var decodedByUri = new Dictionary<Uri, BitmapImage?>(localLoads.Count);
+            foreach (var (uri, loadTask) in localLoads)
+            {
+                decodedByUri[uri] = await loadTask;
+            }
+
+            foreach (var target in targets)
+            {
+                if (!IsLocalPackageUri(target.Uri))
+                {
+                    continue;
+                }
+
+                if (decodedByUri.TryGetValue(target.Uri, out var decoded) && decoded != null)
+                {
+                    target.Apply(decoded);
+                }
+                else
+                {
+                    fallbackBitmaps.Add(target.Bitmap);
+                }
+            }
+        }
+
+        await WaitFallbackBitmapsAsync(fallbackBitmaps, cancellationToken);
+    }
+
+    private static bool IsLocalPackageUri(Uri uri) =>
+        string.Equals(uri.Scheme, "ms-appdata", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(uri.Scheme, "ms-appx", StringComparison.OrdinalIgnoreCase);
+
+    private static async Task<BitmapImage?> TryLoadLocalBitmapAsync(Uri uri, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var file = await StorageFile.GetFileFromApplicationUriAsync(uri).AsTask(cancellationToken);
+            using var stream = await file.OpenReadAsync().AsTask(cancellationToken);
+            var decoded = new BitmapImage();
+            await decoded.SetSourceAsync(stream).AsTask(cancellationToken);
+            return decoded;
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
+    private static async Task WaitFallbackBitmapsAsync(IReadOnlyList<BitmapImage> bitmaps, CancellationToken cancellationToken)
+    {
+        if (bitmaps.Count == 0)
+        {
+            return;
+        }
+
+        var waiters = new List<Task>(bitmaps.Count);
+        var cleanups = new List<Action>(bitmaps.Count);
+        foreach (var bitmap in bitmaps)
         {
             if (bitmap.PixelWidth > 0)
             {
@@ -325,28 +408,76 @@ internal static class SceneScreenshotCapture
         }
     }
 
-    private static IEnumerable<BitmapImage> CollectPendingBitmaps(DependencyObject parent)
+    private static IEnumerable<BitmapTarget> CollectBitmapTargets(DependencyObject parent)
     {
         switch (parent)
         {
-            case Image { Source: BitmapImage imageBitmap } when imageBitmap.UriSource != null:
-                yield return imageBitmap;
+            case Image image when image.Source is BitmapImage { UriSource: { } uri }:
+                yield return new BitmapTarget(
+                    (BitmapImage)image.Source,
+                    uri,
+                    b => image.Source = b);
                 break;
-            case Border { Background: ImageBrush { ImageSource: BitmapImage borderBitmap } } when borderBitmap.UriSource != null:
-                yield return borderBitmap;
+            case Border border:
+                if (border.Background is ImageBrush bgBrush && bgBrush.ImageSource is BitmapImage { UriSource: { } bgUri })
+                {
+                    yield return new BitmapTarget(
+                        (BitmapImage)bgBrush.ImageSource,
+                        bgUri,
+                        b => bgBrush.ImageSource = b);
+                }
+
+                if (border.BorderBrush is ImageBrush borderBrush && borderBrush.ImageSource is BitmapImage { UriSource: { } borderUri })
+                {
+                    yield return new BitmapTarget(
+                        (BitmapImage)borderBrush.ImageSource,
+                        borderUri,
+                        b => borderBrush.ImageSource = b);
+                }
+
                 break;
-            case Panel { Background: ImageBrush { ImageSource: BitmapImage panelBitmap } } when panelBitmap.UriSource != null:
-                yield return panelBitmap;
+            case Panel panel when panel.Background is ImageBrush panelBrush && panelBrush.ImageSource is BitmapImage { UriSource: { } panelUri }:
+                yield return new BitmapTarget(
+                    (BitmapImage)panelBrush.ImageSource,
+                    panelUri,
+                    b => panelBrush.ImageSource = b);
                 break;
-            case Shape { Fill: ImageBrush { ImageSource: BitmapImage shapeBitmap } } when shapeBitmap.UriSource != null:
-                yield return shapeBitmap;
+            case Shape shape:
+                if (shape.Fill is ImageBrush fillBrush && fillBrush.ImageSource is BitmapImage { UriSource: { } fillUri })
+                {
+                    yield return new BitmapTarget(
+                        (BitmapImage)fillBrush.ImageSource,
+                        fillUri,
+                        b => fillBrush.ImageSource = b);
+                }
+
+                if (shape.Stroke is ImageBrush strokeBrush && strokeBrush.ImageSource is BitmapImage { UriSource: { } strokeUri })
+                {
+                    yield return new BitmapTarget(
+                        (BitmapImage)strokeBrush.ImageSource,
+                        strokeUri,
+                        b => strokeBrush.ImageSource = b);
+                }
+
+                break;
+            case TextBlock textBlock when textBlock.Foreground is ImageBrush textBrush && textBrush.ImageSource is BitmapImage { UriSource: { } textUri }:
+                yield return new BitmapTarget(
+                    (BitmapImage)textBrush.ImageSource,
+                    textUri,
+                    b => textBrush.ImageSource = b);
+                break;
+            case Control control when control.Foreground is ImageBrush controlBrush && controlBrush.ImageSource is BitmapImage { UriSource: { } controlUri }:
+                yield return new BitmapTarget(
+                    (BitmapImage)controlBrush.ImageSource,
+                    controlUri,
+                    b => controlBrush.ImageSource = b);
                 break;
         }
 
         var childrenCount = VisualTreeHelper.GetChildrenCount(parent);
         for (var index = 0; index < childrenCount; index++)
         {
-            foreach (var nested in CollectPendingBitmaps(VisualTreeHelper.GetChild(parent, index)))
+            foreach (var nested in CollectBitmapTargets(VisualTreeHelper.GetChild(parent, index)))
             {
                 yield return nested;
             }

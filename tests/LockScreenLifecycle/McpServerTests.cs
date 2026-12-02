@@ -11,6 +11,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.UI.Xaml.Controls;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 using OhMyLockScreen;
@@ -22,12 +23,15 @@ using OhMyLockScreen.Services;
 using OhMyLockScreen.Services.Mcp;
 using OhMyLockScreen.Services.Mcp.Tools;
 using OhMyLockScreen.Shared;
+using OhMyLockScreen.Shared.Controls.UI;
 using OhMyLockScreen.Shared.Models.Mcp;
 using OhMyLockScreen.Views.SettingsPages;
 using Windows.ApplicationModel;
 using Windows.ApplicationModel.Activation;
+using Windows.ApplicationModel.DataTransfer;
 using Windows.Storage;
 using Windows.UI.Xaml;
+using Windows.UI.Xaml.Controls;
 
 internal static class McpServerTests
 {
@@ -588,6 +592,133 @@ internal static class McpServerTests
             await app.ExitAsync();
             Check(mcpService.State == McpServerState.Stopped, "App exit must stop MCP service.");
             Check(activeLease.Disposed, "App exit must dispose active MCP queue lease.");
+        });
+
+        await runAsync("GeneralSettingsPage requires warning confirmation to enable MCP and copies endpoint URL", async () =>
+        {
+            var editorWindow = Window.Current;
+            using var queueController = new RealHttpSysTestQueueController();
+            var port = await queueController.ReserveFreePortAsync();
+            Window.Current = editorWindow;
+            var expectedUrl = $"http://localhost:{port}/omls/mcp";
+            var app = new App(() => BuildMcpTestHost(queueController, new McpServerEndpointOptions { Port = port }, enableByDefault: false));
+            LockScreenHosting.IsHosted = () => false;
+
+            app.Launch(new LaunchActivatedEventArgs());
+
+            var mcpService = IAppHost.GetRequiredService<McpServerService>();
+            var settings = IAppHost.GetRequiredService<SettingsService>().Settings;
+            await mcpService.WaitForPendingWorkAsync();
+            Window.Current = editorWindow;
+
+            var toastHost = new WindowToastHost(editorWindow, new Frame());
+            editorWindow.Content = toastHost;
+            var xamlRoot = new XamlRoot { Content = toastHost };
+
+            var settingsPage = new GeneralSettingsPage
+            {
+                VisualParent = toastHost.Frame,
+                XamlRoot = xamlRoot
+            };
+            settingsPage.PageRoot.XamlRoot = xamlRoot;
+            settingsPage.Load();
+
+            Check(settingsPage.McpEndpointUrl == expectedUrl, $"Unexpected McpEndpointUrl: {settingsPage.McpEndpointUrl}");
+            Check(settingsPage.McpEndpointDisplayText == "未启用 MCP",
+                $"Expected disabled endpoint text '未启用 MCP', got '{settingsPage.McpEndpointDisplayText}'.");
+            Check(!settingsPage.McpServiceDescription.Contains(expectedUrl, StringComparison.Ordinal),
+                "McpServiceDescription should not duplicate the endpoint URL.");
+            Check(!settingsPage.McpEnableToggleSwitch.IsOn, "Toggle should start off.");
+
+            settingsPage.ClickCopyMcpEndpoint();
+            Check(Clipboard.LastText is null && Clipboard.FlushCalls == 0 && toastHost.Toasts.Messages.Count == 0,
+                "Copying while MCP is disabled must not write to clipboard or show a toast.");
+
+            // Canceling the confirmation dialog must keep MCP disabled and revert the toggle.
+            settingsPage.EnableMcpDialog.DeferShow = true;
+            settingsPage.McpEnableToggleSwitch.IsOn = true;
+            Check(settingsPage.EnableMcpDialog.ShowCalls == 1, "Expected confirmation dialog when enabling MCP.");
+            Check(ReferenceEquals(settingsPage.EnableMcpDialog.XamlRoot, xamlRoot), "Expected dialog XamlRoot from PageRoot.");
+            Check(!settings.EnableMcpServer && queueController.OpenCalls == 0,
+                "EnableMcpServer must remain false while confirmation dialog is open.");
+            Check(settingsPage.McpEndpointDisplayText == "未启用 MCP",
+                $"Endpoint display must remain '未启用 MCP' while pending, got '{settingsPage.McpEndpointDisplayText}'.");
+
+            settingsPage.EnableMcpDialog.Complete(ContentDialogResult.None);
+            await mcpService.WaitForPendingWorkAsync();
+            Window.Current = editorWindow;
+            Check(!settings.EnableMcpServer && !settingsPage.McpEnableToggleSwitch.IsOn && queueController.OpenCalls == 0,
+                "Canceling dialog must revert toggle and keep MCP disabled.");
+            Check(settingsPage.McpEndpointDisplayText == "未启用 MCP",
+                $"Expected '未启用 MCP' after canceling dialog, got '{settingsPage.McpEndpointDisplayText}'.");
+
+            // Confirming the dialog enables MCP and starts the server.
+            settingsPage.McpEnableToggleSwitch.IsOn = true;
+            Check(settingsPage.EnableMcpDialog.ShowCalls == 2, "Expected confirmation dialog on second enable attempt.");
+            settingsPage.EnableMcpDialog.Complete(ContentDialogResult.Primary);
+            await mcpService.WaitForPendingWorkAsync();
+            Window.Current = editorWindow;
+            editorWindow.Dispatcher.Drain();
+            Check(settings.EnableMcpServer && settingsPage.McpEnableToggleSwitch.IsOn,
+                "Confirming dialog must enable MCP and keep toggle on.");
+            Check(settingsPage.McpEndpointDisplayText == expectedUrl,
+                $"Expected endpoint URL '{expectedUrl}' after confirmation, got '{settingsPage.McpEndpointDisplayText}'.");
+            Check(mcpService.State == McpServerState.Running && queueController.OpenCalls == 1,
+                $"Expected MCP Running after confirmation, got {mcpService.State}.");
+
+            // Disabling must not open the confirmation dialog.
+            settingsPage.McpEnableToggleSwitch.IsOn = false;
+            await mcpService.WaitForPendingWorkAsync();
+            Window.Current = editorWindow;
+            editorWindow.Dispatcher.Drain();
+            Check(settingsPage.EnableMcpDialog.ShowCalls == 2, "Disabling MCP must not show warning dialog.");
+            Check(!settings.EnableMcpServer && mcpService.State == McpServerState.Stopped,
+                "Disabling MCP via toggle must stop MCP server.");
+            Check(settingsPage.McpEndpointDisplayText == "未启用 MCP",
+                $"Expected '未启用 MCP' after disabling, got '{settingsPage.McpEndpointDisplayText}'.");
+
+            // Unloading while the confirmation dialog is open must hide the dialog and leave MCP disabled.
+            settingsPage.McpEnableToggleSwitch.IsOn = true;
+            Check(settingsPage.EnableMcpDialog.ShowCalls == 3, "Expected confirmation dialog before unload.");
+            settingsPage.Unload();
+            await mcpService.WaitForPendingWorkAsync();
+            Window.Current = editorWindow;
+            Check(settingsPage.EnableMcpDialog.HideCalls == 1, "Unloading page while confirming must hide the dialog.");
+            Check(!settings.EnableMcpServer && !settingsPage.McpEnableToggleSwitch.IsOn && queueController.OpenCalls == 1,
+                "Unloading while confirming must keep MCP disabled and revert toggle.");
+
+            // Loading a fresh page when already enabled must not show the confirmation dialog.
+            settings.EnableMcpServer = true;
+            await mcpService.WaitForPendingWorkAsync();
+            Window.Current = editorWindow;
+            var enabledPage = new GeneralSettingsPage
+            {
+                VisualParent = toastHost.Frame,
+                XamlRoot = xamlRoot
+            };
+            enabledPage.PageRoot.XamlRoot = xamlRoot;
+            enabledPage.Load();
+            Check(enabledPage.McpEnableToggleSwitch.IsOn && enabledPage.EnableMcpDialog.ShowCalls == 0,
+                "Initializing an already-enabled page must not open the confirmation dialog.");
+            Check(enabledPage.McpEndpointDisplayText == expectedUrl,
+                $"Expected enabled page endpoint display '{expectedUrl}', got '{enabledPage.McpEndpointDisplayText}'.");
+
+            // Copying the MCP endpoint sets clipboard content, flushes it, and shows a success toast.
+            enabledPage.ClickCopyMcpEndpoint();
+            Check(Clipboard.LastText == expectedUrl && Clipboard.FlushCalls == 1,
+                $"Expected clipboard text '{expectedUrl}' and Flush(), got '{Clipboard.LastText}' ({Clipboard.FlushCalls}).");
+            Check(toastHost.Toasts.Messages.Count == 1 && toastHost.Toasts.Messages[0].Severity == InfoBarSeverity.Success,
+                "Expected success toast after copying MCP endpoint.");
+
+            Clipboard.NextError = new InvalidOperationException("clipboard unavailable");
+            enabledPage.ClickCopyMcpEndpoint();
+            Check(toastHost.Toasts.Messages.Count == 2 && toastHost.Toasts.Messages[0].Severity == InfoBarSeverity.Error,
+                "Expected error toast when clipboard copy fails.");
+            Clipboard.NextError = null;
+
+            enabledPage.Unload();
+            toastHost.Clear();
+            await app.ExitAsync();
         });
     }
 
