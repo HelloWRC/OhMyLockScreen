@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Microsoft.Extensions.Logging;
+using OhMyLockScreen.Shared.Abstractions.Models.Ruleset;
 using OhMyLockScreen.Shared.Abstractions.Services;
 
 using OhMyLockScreen.Shared.Models.Ruleset;
@@ -45,7 +46,10 @@ public class RulesetService : IRulesetService
         {
             try
             {
-                return rule.Handle(rule.ResolveSettings(i.Settings));
+                var settings = rule.SettingsType == null || rule.SettingsType.IsInstanceOfType(i.Settings)
+                    ? i.Settings
+                    : (IRuleSettings?)Activator.CreateInstance(rule.SettingsType);
+                return rule.Handle(settings);
             }
             catch (Exception exception)
             {

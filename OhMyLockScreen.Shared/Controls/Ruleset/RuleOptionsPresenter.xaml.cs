@@ -53,9 +53,8 @@ public sealed partial class RuleOptionsPresenter : UserControl
             TypePicker.SelectedItem = info;
             if (info?.SettingsControlType is not { } controlType) return;
             var control = (RuleSettingsControlBase)IAppHost.Host!.Services.GetRequiredService(controlType);
-            var settings = info.ResolveSettings(_rule.Settings);
+            var settings = info.SettingsType != null ? _rule.GetSettingsOrCreate(info.SettingsType) : null;
             control.SetSettings(settings);
-            _rule.Settings = settings;
             SettingsPresenter.Content = control;
         }
         finally { _updating = false; }

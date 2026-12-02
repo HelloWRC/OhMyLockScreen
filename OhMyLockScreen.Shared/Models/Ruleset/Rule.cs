@@ -1,60 +1,21 @@
 // Adapted from ClassIsland.Core, GPL-3.0.
 using System.Text.Json.Serialization;
 using CommunityToolkit.Mvvm.ComponentModel;
+using OhMyLockScreen.Shared.Abstractions.Models;
+using OhMyLockScreen.Shared.Abstractions.Models.Ruleset;
+using OhMyLockScreen.Shared.Helpers.Serialization;
 
 namespace OhMyLockScreen.Shared.Models.Ruleset;
 
 /// <summary>
 /// 代表一个规则条目。
 /// </summary>
-public class Rule : ObservableObject, IRuleState
+[JsonConverter(typeof(RuleJsonConverter))]
+public partial class Rule : SettingsWithClientSettingsBase<IRuleSettings>, IRuleState
 {
-    private bool _isReversed = false;
-    private string _id = "";
-    private object? _settings;
-    private int _state = 0;
-
-    /// <summary>
-    /// 是否反转判断。
-    /// </summary>
-    public bool IsReversed
-    {
-        get => _isReversed;
-        set
-        {
-            if (value == _isReversed) return;
-            _isReversed = value;
-            OnPropertyChanged();
-        }
-    }
-
-    /// <summary>
-    /// 规则 ID。
-    /// </summary>
-    public string Id
-    {
-        get => _id;
-        set
-        {
-            if (value == _id) return;
-            _id = value;
-            OnPropertyChanged();
-        }
-    }
-
-    /// <summary>
-    /// 规则集设置。
-    /// </summary>
-    public object? Settings
-    {
-        get => _settings;
-        set
-        {
-            if (Equals(value, _settings)) return;
-            _settings = value;
-            OnPropertyChanged();
-        }
-    }
+    [ObservableProperty] private bool _isReversed;
+    [ObservableProperty] private string _id = "";
+    private int _state;
 
     /// <summary>
     /// 满足状态
@@ -63,11 +24,6 @@ public class Rule : ObservableObject, IRuleState
     public int State
     {
         get => _state;
-        set
-        {
-            if (value == _state) return;
-            _state = value;
-            OnPropertyChanged();
-        }
+        set => SetProperty(ref _state, value);
     }
 }

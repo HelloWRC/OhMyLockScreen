@@ -165,7 +165,7 @@ public sealed partial class App
             var group = settings.Ruleset.Groups[0];
             InvokeRuleButton(Descendants(editor).OfType<Button>().Single(b => Equals(ToolTipService.GetToolTip(b), "复制")));
             await Task.Delay(150);
-            Check(settings.Ruleset.Groups.Count == 2 && !ReferenceEquals(group.Rules[0].Settings, settings.Ruleset.Groups[1].Rules[0].Settings), "Copy group creates independent rule settings");
+            Check(settings.Ruleset.Groups.Count == 2 && settings.Ruleset.Groups[1].Rules[0].Settings is RainTimeRuleSettings && !ReferenceEquals(group.Rules[0].Settings, settings.Ruleset.Groups[1].Rules[0].Settings), "Copy group creates independent rule settings");
             InvokeRuleButton(Descendants(editor).OfType<Button>().Single(b => b.DataContext == settings.Ruleset.Groups[1] && Equals(ToolTipService.GetToolTip(b), "删除")));
             await Task.Delay(150);
             Check(settings.Ruleset.Groups.Count == 1, "Delete removes only the selected group");
@@ -178,7 +178,7 @@ public sealed partial class App
             await Task.Delay(150);
             scenes.FlushPending();
             var saved = scenes.Load(scene.SceneId).Layers[0].Children[0].Features[0].GetSettings<HideByRulesSettings>();
-            var restored = System.Text.Json.JsonSerializer.Deserialize<MediaFieldRuleSettings>(((System.Text.Json.JsonElement)saved.Ruleset.Groups[0].Rules[0].Settings!).GetRawText());
+            var restored = saved.Ruleset.Groups[0].Rules[0].GetSettings<MediaFieldRuleSettings>();
             Check(restored is { Field: MediaTextField.Artist, UseRegex: true, Text: "^Artist$" }, "Inline field, regex and typed value persisted through scene storage");
             var settingsRow = (StackPanel)fieldEditor.Content;
             var regexBox = settingsRow.Children.OfType<CheckBox>().Single();

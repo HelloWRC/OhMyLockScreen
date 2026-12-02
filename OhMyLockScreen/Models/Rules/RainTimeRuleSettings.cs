@@ -1,8 +1,11 @@
 using CommunityToolkit.Mvvm.ComponentModel;
+using OhMyLockScreen.Shared.Abstractions.Models.Ruleset;
+using OhMyLockScreen.Shared.Attributes.Serialization;
 
 namespace OhMyLockScreen.Models.Rules;
 
-public partial class RainTimeRuleSettings : ObservableObject
+[AutoJsonTypeName("classisland.weather.rainTime")]
+public partial class RainTimeRuleSettings : ObservableObject, IRuleSettings
 {
     [ObservableProperty] private double _rainTimeMinutes = 60;
 

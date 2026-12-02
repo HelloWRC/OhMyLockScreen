@@ -1,10 +1,13 @@
 using System.Text.RegularExpressions;
 using CommunityToolkit.Mvvm.ComponentModel;
+using OhMyLockScreen.Shared.Abstractions.Models.Ruleset;
+using OhMyLockScreen.Shared.Attributes.Serialization;
 using OhMyLockScreen.Shared.Models.Media;
 
 namespace OhMyLockScreen.Models.Rules;
 
-public partial class MediaFieldRuleSettings : ObservableObject
+[AutoJsonTypeName("omls.media.field")]
+public partial class MediaFieldRuleSettings : ObservableObject, IRuleSettings
 {
     [ObservableProperty] private MediaTextField _field;
     [ObservableProperty] private string _text = "";
