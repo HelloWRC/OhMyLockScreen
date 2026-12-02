@@ -26,12 +26,26 @@
     <HoursBetweenUpdateChecks>0</HoursBetweenUpdateChecks>
     <ImplicitUsings>enable</ImplicitUsings>
     <GenerateTemporaryStoreCertificate>True</GenerateTemporaryStoreCertificate>
+    <DebugSymbols>true</DebugSymbols>
+    <DebugType>embedded</DebugType>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+    <PublishRepositoryUrl>true</PublishRepositoryUrl>
+    <EmbedUntrackedSources>true</EmbedUntrackedSources>
+    <EnableSourceLink>true</EnableSourceLink>
+    <ContinuousIntegrationBuild Condition="'$(CI)' == 'true' or '$(GITHUB_ACTIONS)' == 'true'">true</ContinuousIntegrationBuild>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)' == 'Release' and '$(SENTRY_AUTH_TOKEN)' != ''">
+    <SentryOrg>hellowrc-dev</SentryOrg>
+    <SentryProject>ohmylockscreen</SentryProject>
+    <SentryUploadSources>true</SentryUploadSources>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="CommunityToolkit.Uwp.Controls.SettingsControls" Version="8.2.251219" />
     <PackageReference Include="MathNet.Numerics" Version="5.0.0" />
     <PackageReference Include="LibVLC.UWP" Version="3.0.23-2608082208" />
     <PackageReference Include="ModelContextProtocol" Version="2.4.0" />
+    <PackageReference Include="Sentry.Extensions.Hosting" Version="7.1.0" />
     <PackageReference Include="Microsoft.Windows.CsWin32" Version="0.3.298" PrivateAssets="all" />
     <AdditionalFiles Include="Services/Mcp/NativeMethods.txt;Services/Mcp/NativeMethods.json" />
     <ProjectReference Include="..\OhMyLockScreen.Shared\OhMyLockScreen.Shared.csproj" />

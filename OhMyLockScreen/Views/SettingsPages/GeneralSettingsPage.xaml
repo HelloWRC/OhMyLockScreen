@@ -31,6 +31,13 @@
                         IsOpen="{x:Bind HasMcpError, Mode=OneWay}"
                         Message="{x:Bind McpErrorMessage, Mode=OneWay}"
                         Visibility="{x:Bind HasMcpError, Mode=OneWay, Converter={StaticResource BooleanVisibilityConverter}}" />
+                    <toolkit:SettingsCard
+                        Header="启用 Sentry 遥测"
+                        Description="启用后，应用将向 Sentry 实例发送诊断数据，以助于改进此应用。关于遥测的更多信息，请参见隐私政策。此设置项将在重启应用后生效。">
+                        <ToggleSwitch
+                            AutomationProperties.Name="启用 Sentry 遥测"
+                            IsOn="{x:Bind Settings.EnableSentryTelemetry, Mode=TwoWay}" />
+                    </toolkit:SettingsCard>
                 </StackPanel>
             </Grid>
         </ScrollViewer>

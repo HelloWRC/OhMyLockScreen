@@ -20,6 +20,7 @@ using OhMyLockScreen.Services.Mcp;
 using OhMyLockScreen.Services.Scene;
 using OhMyLockScreen.Shared.Abstractions.Services.Scene;
 using OhMyLockScreen.Views;
+using Sentry;
 using Windows.Storage;
 
 namespace OhMyLockScreen;
@@ -191,6 +192,7 @@ public sealed partial class App : Application
             return state;
         });
         activation.Kind = activationKind;
+        UpdateSentryLifetimeTag(IsLockScreenActivation(activationKind));
         if (pendingImportFiles is { Count: > 0 })
         {
             activation.PendingFileImports.Enqueue(pendingImportFiles);
@@ -246,9 +248,14 @@ public sealed partial class App : Application
         }
     }
 
+    private static bool IsLockScreenActivation(ActivationKind? activationKind) =>
+        activationKind is ActivationKind.LockScreen or ActivationKind.LockScreenComponent ||
+        LockScreenHosting.IsWindowHostedByLockScreen();
+
     private void ShowMainPage(Window window, ViewActivation activation)
     {
-        var isLockScreen = activation.Kind is ActivationKind.LockScreen or ActivationKind.LockScreenComponent || LockScreenHosting.IsWindowHostedByLockScreen();
+        var isLockScreen = IsLockScreenActivation(activation.Kind);
+        UpdateSentryLifetimeTag(isLockScreen);
         activation.IsDesktop = !isLockScreen;
         if (isLockScreen)
         {
@@ -387,6 +394,10 @@ public sealed partial class App : Application
             if (!_isExiting)
             {
                 SaveSettingsSafely("应用挂起");
+                if (SentrySdk.IsEnabled)
+                {
+                    SentrySdk.Flush(TimeSpan.FromSeconds(1));
+                }
             }
         }
         catch (Exception exception)

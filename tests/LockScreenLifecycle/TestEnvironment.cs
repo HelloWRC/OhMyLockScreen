@@ -23,6 +23,8 @@ internal sealed class TestEnvironment : IDisposable
 
     internal TestEnvironment()
     {
+        App.SentryDsnOverride = string.Empty;
+        App.CurrentSentryLifetime = null;
         Application.Current = null;
         IAppHost.Host = null;
         ApplicationData.Current.LocalFolder.Path = directory.FullName;
@@ -54,6 +56,8 @@ internal sealed class TestEnvironment : IDisposable
 
     public void Dispose()
     {
+        App.SentryDsnOverride = null;
+        App.CurrentSentryLifetime = null;
         var host = IAppHost.Host;
         IAppHost.Host = null;
         Application.Current = null;

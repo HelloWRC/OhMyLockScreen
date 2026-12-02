@@ -29,4 +29,6 @@ public partial class Settings : ObservableObject
     private string? _editorCanvasResolution;
     [ObservableProperty]
     private bool _enableMcpServer;
+    [ObservableProperty]
+    private bool _enableSentryTelemetry = true;
 }

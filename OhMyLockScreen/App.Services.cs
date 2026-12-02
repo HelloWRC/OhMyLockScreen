@@ -46,11 +46,15 @@ namespace OhMyLockScreen;
 
 public sealed partial class App
 {
+    private static string GetSettingsPath() =>
+        Path.Combine(ApplicationData.Current.LocalFolder.Path, "Settings.json");
+
     private static IHost CreateHost()
     {
         AutoJsonPolymorphicRegistrationHelper.DiscoverAndRegisterForAssembly(typeof(IAppHost).Assembly);
         AutoJsonPolymorphicRegistrationHelper.DiscoverAndRegisterForAssembly(typeof(App).Assembly);
-        return new HostBuilder()
+        var settingsPath = GetSettingsPath();
+        var builder = new HostBuilder()
             .ConfigureLogging(logging =>
             {
                 logging.AddDebug();
@@ -62,8 +66,9 @@ public sealed partial class App
                 logging.Services.AddSingleton<ILoggerProvider>(provider => new FileLoggerProvider(
                     Path.Combine(ApplicationData.Current.LocalFolder.Path, "Logs"), provider.GetRequiredService<TimeProvider>()));
             })
-            .ConfigureServices(ConfigureServices)
-            .Build();
+            .ConfigureServices(ConfigureServices);
+        ConfigureSentryHost(builder, settingsPath);
+        return builder.Build();
     }
 
     private static void ConfigureServices(HostBuilderContext context, IServiceCollection services)
@@ -75,7 +80,7 @@ public sealed partial class App
         services.AddSingleton<ILockScreenHelperClient, LockScreenHelperClient>();
         services.AddSingleton<ILockScreenUnlockService, LockScreenUnlockService>();
         services.AddSingleton<LockScreenReplacementService>();
-        services.AddSingleton(provider => new SettingsService(provider.GetRequiredService<ILogger<SettingsService>>(), Path.Combine(ApplicationData.Current.LocalFolder.Path, "Settings.json")));
+        services.AddSingleton(provider => new SettingsService(provider.GetRequiredService<ILogger<SettingsService>>(), GetSettingsPath()));
         services.AddSingleton(provider => new SceneService(provider.GetRequiredService<SettingsService>(), provider.GetRequiredService<ILogger<SceneService>>(), ApplicationData.Current.LocalFolder.Path));
         services.AddSingleton<ISceneService>(provider => provider.GetRequiredService<SceneService>());
         services.AddSingleton<ISceneBlobStorageService, SceneBlobStorageService>();

@@ -55,6 +55,7 @@ internal static class InfrastructureTests
             LockScreenHosting.IsHosted = () => ReferenceEquals(Window.Current, lockWindow);
 
             app.Launch(new LaunchActivatedEventArgs());
+            Check(App.CurrentSentryLifetime == App.SentryEditorLifetime, "Ordinary launch did not set editor lifetime tag.");
             var editorFrame = ((WindowToastHost)editorWindow.Content!).Frame;
             Check(editorFrame.Content is SceneManagerPage, "Ordinary launch did not open the scene manager.");
             Check(editorFrame.Navigate(typeof(ApplicationSettingsPage)), "Could not navigate to settings.");
@@ -62,6 +63,7 @@ internal static class InfrastructureTests
 
             Window.Current = lockWindow;
             app.Launch(new LaunchActivatedEventArgs());
+            Check(App.CurrentSentryLifetime == App.SentryLockScreenLifetime, "Hosted launch did not set lockscreen lifetime tag.");
             var lockFrame = ((WindowToastHost)lockWindow.Content!).Frame;
             Check(lockFrame.Content is MainPage, "Hosted launch did not open the lock-screen page.");
             var firstLockPage = (MainPage)lockFrame.Content!;
@@ -69,6 +71,7 @@ internal static class InfrastructureTests
             LockScreenHosting.IsHosted = () => false;
             app.Activate(new ActivatedEventArgs(ActivationKind.LockScreen));
             app.Activate(new ActivatedEventArgs(ActivationKind.LockScreenComponent));
+            Check(App.CurrentSentryLifetime == App.SentryLockScreenLifetime, "Lock-screen activation did not keep lockscreen lifetime tag.");
             Check(ReferenceEquals(lockFrame.Content, firstLockPage), "Explicit lock-screen activation did not retain the active page.");
 
             firstLockPage.RootScenePresenter.ActualHeight = 720;
@@ -81,6 +84,7 @@ internal static class InfrastructureTests
 
             Window.Current = editorWindow;
             app.Launch(new LaunchActivatedEventArgs());
+            Check(App.CurrentSentryLifetime == App.SentryEditorLifetime, "Desktop relaunch did not restore editor lifetime tag.");
             Check(ReferenceEquals(editorFrame.Content, settingsPage), "Desktop relaunch lost the current settings page.");
             Storyboard.LastCreated!.Advance(TimeSpan.FromMilliseconds(300));
             await app.ExitAsync();
@@ -866,6 +870,191 @@ internal static class InfrastructureTests
             await app.ExitAsync();
             Check(CoreApplication.ExitCalls == 1, "Failed startup blocked Exit.");
         });
+
+        run("Sentry configuration enforces privacy, release/environment defaults, and coordinate scrubbing", () =>
+        {
+            var previousEnv = Environment.GetEnvironmentVariable("SENTRY_ENVIRONMENT");
+            var previousRelease = Environment.GetEnvironmentVariable("SENTRY_RELEASE");
+            try
+            {
+                Environment.SetEnvironmentVariable("SENTRY_ENVIRONMENT", null);
+                Environment.SetEnvironmentVariable("SENTRY_RELEASE", null);
+
+                var options = new Sentry.Extensions.Hosting.SentryGenericHostOptions();
+                App.ConfigureSentry(options, "https://public@example.ingest.sentry.io/1");
+
+                Check(!options.SendDefaultPii, "Sentry must not enable SendDefaultPii by default.");
+                Check(options.IsGlobalModeEnabled, "Sentry must enable global mode for a client app.");
+                Check(options.AutoSessionTracking, "Sentry must enable auto session tracking.");
+                Check(options.EnableLogs, "Sentry must enable structured logs.");
+                Check(options.AttachStacktrace, "Sentry must attach stack traces.");
+                Check(options.InitCacheFlushTimeout == TimeSpan.Zero, "Sentry startup must not block on cache flush.");
+#if DEBUG
+                Check(options.TracesSampleRate == 1.0 && options.Environment == "development",
+                    "Debug Sentry options did not use full sampling and development environment.");
+#else
+                Check(options.TracesSampleRate == 0.1 && options.Environment == "production",
+                    "Release Sentry options did not use production sampling and environment.");
+#endif
+                Check(options.Release is { } release && release.StartsWith("ohmylockscreen@", StringComparison.Ordinal),
+                    "Sentry release did not use the app prefix.");
+                Check(options.CacheDirectoryPath == Path.Combine(ApplicationData.Current.LocalFolder.Path, "SentryCache"),
+                    "Sentry cache path did not target LocalFolder/SentryCache.");
+
+                var cleanBreadcrumb = new Sentry.Breadcrumb(
+                    "plain-message",
+                    "log",
+                    new Dictionary<string, string> { ["city"] = "Beijing" },
+                    "Test",
+                    Sentry.BreadcrumbLevel.Info);
+                Check(ReferenceEquals(cleanBreadcrumb, App.ScrubSentryBreadcrumb(cleanBreadcrumb)),
+                    "Breadcrumb without coordinates was needlessly reallocated.");
+
+                var dirtyBreadcrumb = new Sentry.Breadcrumb(
+                    "weather latitude=39.9&longitude=116.4",
+                    "http",
+                    new Dictionary<string, string>
+                    {
+                        ["url"] = "https://weather.example/?latitude=-1.5&longitude=+2.5",
+                        ["safe"] = "ok"
+                    },
+                    "Http",
+                    Sentry.BreadcrumbLevel.Warning);
+                var scope = new Sentry.Scope(options);
+                scope.AddBreadcrumb(dirtyBreadcrumb);
+                var recordedBreadcrumb = scope.Breadcrumbs.Single();
+                Check(recordedBreadcrumb.Message == "weather latitude=***&longitude=***" &&
+                    recordedBreadcrumb.Data!["url"] == "https://weather.example/?latitude=***&longitude=***" &&
+                    recordedBreadcrumb.Data["safe"] == "ok",
+                    "BeforeBreadcrumb did not redact coordinates while preserving safe metadata.");
+
+                var transport = new RecordingSentryTransport();
+                options.Transport = transport;
+                options.CacheDirectoryPath = null;
+                using var client = new Sentry.SentryClient(options);
+                var dirtyEvent = new Sentry.SentryEvent
+                {
+                    Message = new Sentry.SentryMessage
+                    {
+                        Message = "raw latitude=39.9",
+                        Formatted = "formatted longitude=116.4"
+                    },
+                    SentryExceptions =
+                    [
+                        new Sentry.Protocol.SentryException
+                        {
+                            Type = "TestException",
+                            Value = "failed at latitude=-12.3&longitude=+45.6"
+                        }
+                    ]
+                };
+                App.UpdateSentryLifetimeTag(isLockScreen: false);
+                client.CaptureEvent(dirtyEvent, scope);
+                client.FlushAsync(TimeSpan.FromSeconds(2)).GetAwaiter().GetResult();
+
+                var payload = transport.Payloads.FirstOrDefault(p => p.Contains("TestException", StringComparison.Ordinal));
+                Check(payload is not null &&
+                    !payload.Contains("39.9", StringComparison.Ordinal) &&
+                    !payload.Contains("116.4", StringComparison.Ordinal) &&
+                    !payload.Contains("-12.3", StringComparison.Ordinal) &&
+                    !payload.Contains("+45.6", StringComparison.Ordinal) &&
+                    payload.Contains("latitude=***", StringComparison.Ordinal) &&
+                    payload.Contains("longitude=***", StringComparison.Ordinal) &&
+                    payload.Contains("\"lifetime\":\"editor\"", StringComparison.Ordinal),
+                    "BeforeSend did not redact coordinates or attach editor lifetime tag in event payload.");
+
+                var unhandledEx = new InvalidOperationException("SimulatedUnhandledError");
+                App.MarkUnhandledExceptionForSentry(unhandledEx);
+                Check(App.IsMarkedUnhandledException(unhandledEx),
+                    "MarkUnhandledExceptionForSentry did not mark the exception.");
+                Check(App.ShouldFilterSentryLogEntry("OhMyLockScreen.App", LogLevel.Critical, default, unhandledEx),
+                    "Sentry logger filter did not suppress duplicate capture for marked unhandled exceptions.");
+                var normalEx = new InvalidOperationException("NormalLoggedError");
+                Check(!App.ShouldFilterSentryLogEntry("OhMyLockScreen.App", LogLevel.Error, default, normalEx),
+                    "Sentry logger filter suppressed an ordinary logged exception.");
+
+                App.UpdateSentryLifetimeTag(isLockScreen: true);
+                client.CaptureException(unhandledEx);
+                client.FlushAsync(TimeSpan.FromSeconds(2)).GetAwaiter().GetResult();
+
+                var unhandledPayload = transport.Payloads.LastOrDefault(
+                    p => p.Contains("SimulatedUnhandledError", StringComparison.Ordinal));
+                Check(unhandledPayload is not null &&
+                    unhandledPayload.Contains("\"type\":\"Application.UnhandledException\"", StringComparison.Ordinal) &&
+                    unhandledPayload.Contains("\"handled\":false", StringComparison.Ordinal) &&
+                    unhandledPayload.Contains("\"lifetime\":\"lockscreen\"", StringComparison.Ordinal),
+                    "Direct unhandled exception capture did not preserve Application.UnhandledException, handled=false, and lockscreen lifetime tag.");
+            }
+            finally
+            {
+                App.CurrentSentryLifetime = null;
+                Environment.SetEnvironmentVariable("SENTRY_ENVIRONMENT", previousEnv);
+                Environment.SetEnvironmentVariable("SENTRY_RELEASE", previousRelease);
+            }
+        });
+
+        await runAsync("Sentry telemetry setting defaults to enabled and skips Sentry initialization on next launch when disabled", async () =>
+        {
+            Check(new Settings().EnableSentryTelemetry, "EnableSentryTelemetry must default to true.");
+            Check(App.ReadPersistedSentryTelemetryEnabled(SettingsPath),
+                "Missing Settings.json must default Sentry telemetry to enabled.");
+
+            File.WriteAllText(SettingsPath, """{"TestValue":1}""");
+            Check(App.ReadPersistedSentryTelemetryEnabled(SettingsPath),
+                "Settings.json without EnableSentryTelemetry must default Sentry telemetry to enabled.");
+
+            File.WriteAllText(SettingsPath, """{"EnableSentryTelemetry":false}""");
+            Check(!App.ReadPersistedSentryTelemetryEnabled(SettingsPath),
+                "Persisted EnableSentryTelemetry=false was not read.");
+            Check(!File.Exists(SettingsPath + ".bak") && ConfigureFileHelper.Errors.Count == 0,
+                "Pre-host Sentry probe modified backup state or recorded errors.");
+
+            File.WriteAllText(SettingsPath, "corrupt json");
+            File.WriteAllText(SettingsPath + ".bak", """{"EnableSentryTelemetry":false}""");
+            Check(!App.ReadPersistedSentryTelemetryEnabled(SettingsPath),
+                "Pre-host Sentry probe did not fall back to valid backup.");
+
+            File.Delete(SettingsPath + ".bak");
+            File.WriteAllText(SettingsPath, """{"EnableSentryTelemetry":false}""");
+
+            var previousDsnOverride = App.SentryDsnOverride;
+            App.SentryDsnOverride = "https://public@example.ingest.sentry.io/1";
+            App? app = null;
+            try
+            {
+                app = new App();
+                var view = new ViewContext();
+                LockScreenHosting.IsHosted = () => false;
+                view.Invoke(() => app.Launch(new LaunchActivatedEventArgs()));
+                var stopwatch = Stopwatch.StartNew();
+                while (view.Window.Content == null)
+                {
+                    Check(stopwatch.Elapsed < TimeSpan.FromSeconds(5), "App startup timed out with Sentry disabled.");
+                    view.Drain();
+                    await Task.Delay(5);
+                }
+
+                Check(IAppHost.TryGetService<Sentry.IHub>() is null &&
+                    IAppHost.TryGetService<Sentry.ISentryClient>() is null &&
+                    !Sentry.SentrySdk.IsEnabled,
+                    "Sentry initialized even though EnableSentryTelemetry was persisted as false.");
+
+                var settingsPage = new GeneralSettingsPage();
+                Check(!settingsPage.Settings.EnableSentryTelemetry,
+                    "GeneralSettingsPage did not reflect persisted EnableSentryTelemetry=false.");
+                settingsPage.Settings.EnableSentryTelemetry = true;
+                Check(App.ReadPersistedSentryTelemetryEnabled(SettingsPath),
+                    "Toggling EnableSentryTelemetry did not persist the updated setting.");
+            }
+            finally
+            {
+                App.SentryDsnOverride = previousDsnOverride;
+                if (app != null)
+                {
+                    await app.ExitAsync();
+                }
+            }
+        });
     }
 
     private static int ReadTestValue() => ConfigureFileHelper.LoadConfigUnWrapped<Settings>(SettingsPath, false).TestValue;
@@ -972,6 +1161,20 @@ internal static class InfrastructureTests
                 while (callbacks.TryDequeue(out var work)) work.Callback(work.State);
                 Window.Dispatcher.Drain();
             });
+        }
+    }
+
+    private sealed class RecordingSentryTransport : Sentry.Extensibility.ITransport
+    {
+        internal List<string> Payloads { get; } = [];
+
+        public async Task SendEnvelopeAsync(
+            Sentry.Protocol.Envelopes.Envelope envelope,
+            CancellationToken cancellationToken = default)
+        {
+            using var stream = new MemoryStream();
+            await envelope.SerializeAsync(stream, null, cancellationToken).ConfigureAwait(false);
+            Payloads.Add(Encoding.UTF8.GetString(stream.ToArray()));
         }
     }
 }

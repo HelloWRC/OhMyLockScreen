@@ -161,6 +161,12 @@ internal sealed partial class FileLoggerProvider : ILoggerProvider, ISupportExte
     [GeneratedRegex(@"(\b(?:latitude|longitude)=)[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex Coordinates();
 
+    internal static bool ContainsCoordinates(string? value) =>
+        !string.IsNullOrEmpty(value) && Coordinates().IsMatch(value);
+
+    internal static string RedactCoordinates(string value) =>
+        Coordinates().Replace(value, "$1***");
+
     private sealed class FileLogger(FileLoggerProvider provider, string category) : ILogger
     {
         public bool IsEnabled(LogLevel level) => level is >= LogLevel.Trace and < LogLevel.None && provider._writer != null;
@@ -174,7 +180,7 @@ internal sealed partial class FileLoggerProvider : ILoggerProvider, ISupportExte
             provider._scopes.ForEachScope(static (scope, stack) => stack.Push($"{scope}=>"), scopes);
             var message = string.Concat(scopes) + formatter(state, exception);
             if (exception != null) message += Environment.NewLine + exception;
-            provider.WriteLine($"{DateTime.Now}|{level}|{category}|{Coordinates().Replace(message, "$1***")}");
+            provider.WriteLine($"{DateTime.Now}|{level}|{category}|{RedactCoordinates(message)}");
         }
     }
 }

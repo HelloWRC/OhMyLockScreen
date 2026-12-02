@@ -6,6 +6,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using OhMyLockScreen.Services;
+using Sentry;
 using Windows.ApplicationModel.Core;
 using OhMyLockScreen.Shared;
 using OhMyLockScreen.Shared.Abstractions.Services.Scene;
@@ -24,21 +25,26 @@ public sealed partial class App
     {
         _host = hostFactory();
         IAppHost.Host = _host;
+        var startupTransaction = SentrySdk.StartTransaction("app.host.start", "app.lifecycle");
         try
         {
             lock (_earlyUnhandledExceptions)
             {
                 while (_earlyUnhandledExceptions.TryDequeue(out var exception))
                 {
+                    MarkUnhandledExceptionForSentry(exception);
                     _host.Services.GetService<ILogger<App>>()?.LogCritical(exception, UnhandledExceptionToastTitle);
+                    CaptureUnhandledExceptionForSentry(exception);
                 }
             }
             await _host.Services.GetRequiredService<SettingsService>().LoadSettingsAsync();
             _host.Services.GetService<ISceneService>()?.Initialize();
             await _host.StartAsync();
+            startupTransaction.Finish(SpanStatus.Ok);
         }
-        catch
+        catch (Exception ex)
         {
+            startupTransaction.Finish(ex);
             DisposeHost();
             throw;
         }
@@ -123,6 +129,7 @@ public sealed partial class App
 
     private void LogUnhandledException(Exception exception)
     {
+        MarkUnhandledExceptionForSentry(exception);
         ILogger<App>? logger;
         lock (_earlyUnhandledExceptions)
         {
@@ -137,6 +144,7 @@ public sealed partial class App
         }
 
         logger?.LogCritical(exception, UnhandledExceptionToastTitle);
+        CaptureUnhandledExceptionForSentry(exception);
     }
 
     private void LogLifecycleError(Exception exception, string message)
