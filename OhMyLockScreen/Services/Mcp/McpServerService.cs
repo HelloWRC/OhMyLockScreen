@@ -456,6 +456,7 @@ public sealed class McpServerService : IMcpServerService, IHostedService, IDispo
         mcpServices.AddSingleton(_endpointOptions);
         mcpServices.AddSingleton(new McpMainApplicationServices(_applicationServices));
         mcpServices.AddSingleton<McpLoopbackGuard>();
+        mcpServices.AddSingleton<McpToolSentryTelemetry>();
         mcpServices.AddSingleton<McpStreamableHttpHandler>();
 
         var mcpBuilder = mcpServices.AddMcpServer(options =>
@@ -465,6 +466,17 @@ public sealed class McpServerService : IMcpServerService, IHostedService, IDispo
                 Name = "OhMyLockScreen",
                 Version = IAppHost.AppVersion
             };
+        });
+
+        mcpBuilder.WithRequestFilters(filters =>
+        {
+            filters.AddCallToolFilter(next => (context, cancellationToken) =>
+            {
+                var telemetry = context.Services?.GetService<McpToolSentryTelemetry>();
+                return telemetry is not null
+                    ? telemetry.InvokeAsync(context, next, cancellationToken)
+                    : next(context, cancellationToken);
+            });
         });
 
         foreach (var configurator in _configurators)

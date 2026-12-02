@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.ComponentModel;
 using System.Globalization;
 using System.Net;
@@ -12,8 +13,10 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.UI.Xaml.Controls;
+using ModelContextProtocol;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
+using ModelContextProtocol.Server;
 using OhMyLockScreen;
 using OhMyLockScreen.Abstractions.Services.Mcp;
 using OhMyLockScreen.Hosting;
@@ -26,6 +29,10 @@ using OhMyLockScreen.Shared;
 using OhMyLockScreen.Shared.Controls.UI;
 using OhMyLockScreen.Shared.Models.Mcp;
 using OhMyLockScreen.Views.SettingsPages;
+using Sentry;
+using Sentry.Extensibility;
+using Sentry.Extensions.Hosting;
+using Sentry.Protocol.Envelopes;
 using Windows.ApplicationModel;
 using Windows.ApplicationModel.Activation;
 using Windows.ApplicationModel.DataTransfer;
@@ -720,6 +727,318 @@ internal static class McpServerTests
             toastHost.Clear();
             await app.ExitAsync();
         });
+
+        await runAsync("MCP tools/call emits Sentry metrics, mcp.server transactions, and breadcrumbs without leaking arguments or secrets", async () =>
+        {
+            var previousDsnOverride = App.SentryDsnOverride;
+            var transport = new RecordingSentryTransport();
+            using var queueController = new RealHttpSysTestQueueController();
+            var port = await queueController.ReserveFreePortAsync();
+            var endpointOptions = new McpServerEndpointOptions { Port = port };
+
+            IHost? host = null;
+            try
+            {
+                App.SentryDsnOverride = "https://public@example.ingest.sentry.io/1";
+                host = new HostBuilder()
+                    .ConfigureServices(services =>
+                    {
+                        services.AddSingleton<IHostLifetime, UwpHostLifetime>();
+                        services.AddSingleton(provider => new SettingsService(
+                            provider.GetRequiredService<ILogger<SettingsService>>(),
+                            SettingsPath));
+                        services.AddSingleton(endpointOptions);
+                        services.AddSingleton<IMcpHttpQueueController>(queueController);
+                        services.AddMcpServerFoundation(mcp => mcp
+                            .WithTools<AppInfoMcpTools>()
+                            .WithTools<TelemetryTestMcpTools>());
+                    })
+                    .UseSentry(options =>
+                    {
+                        App.ConfigureSentry(options, "https://public@example.ingest.sentry.io/1");
+                        options.Transport = transport;
+                        options.CacheDirectoryPath = null;
+                        options.TracesSampleRate = 1.0;
+                    })
+                    .Build();
+
+                IAppHost.Host = host;
+                var settingsService = host.Services.GetRequiredService<SettingsService>();
+                await settingsService.LoadSettingsAsync();
+                await host.StartAsync();
+
+                var mcpService = host.Services.GetRequiredService<McpServerService>();
+                settingsService.Settings.EnableMcpServer = true;
+                mcpService.NotifyDesktopActivated();
+                await mcpService.WaitForPendingWorkAsync();
+                Check(mcpService.State == McpServerState.Running, $"Expected Running state, got {mcpService.State}: {mcpService.LastError}");
+
+                using var handler = new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false };
+                using var httpClient = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(10) };
+                var clientTransport = new HttpClientTransport(
+                    new HttpClientTransportOptions
+                    {
+                        Endpoint = new Uri(mcpService.EndpointUrl),
+                        TransportMode = HttpTransportMode.StreamableHttp
+                    },
+                    httpClient,
+                    ownsHttpClient: false);
+                await using var sdkClient = await McpClient.CreateAsync(clientTransport);
+
+                var okResult = await sdkClient.CallToolAsync("get_app_version");
+                Check(okResult.IsError != true, "get_app_version should succeed.");
+
+                var errorResult = await sdkClient.CallToolAsync("test_error_tool");
+                Check(errorResult.IsError == true, "test_error_tool should return IsError=true.");
+
+                var throwResult = await sdkClient.CallToolAsync("test_throwing_tool");
+                Check(throwResult.IsError == true, "test_throwing_tool must return IsError=true to the MCP client.");
+
+                var threwOnUnknownTool = false;
+                try
+                {
+                    var unknownResult = await sdkClient.CallToolAsync("secret_unknown_tool_xyz");
+                    Check(unknownResult.IsError == true, "Unknown tool must fail when not throwing.");
+                }
+                catch (McpException)
+                {
+                    threwOnUnknownTool = true;
+                }
+
+                Check(threwOnUnknownTool, "Calling an unknown tool should raise McpException.");
+
+                await SentrySdk.FlushAsync(TimeSpan.FromSeconds(3));
+                var items = ParseSentryEnvelopeItems(transport.Payloads);
+                var metrics = ExtractSentryMetrics(items);
+
+                bool HasMetric(string name, string toolName, string status, string? errorType = null) =>
+                    metrics.Any(m =>
+                        m.Name == name &&
+                        m.ToolName == toolName &&
+                        m.Status == status &&
+                        m.ErrorType == errorType);
+
+                Check(HasMetric("mcp.tool.calls", "get_app_version", "ok"),
+                    $"Missing ok call counter for get_app_version. Metrics: {FormatMetricsSummary(metrics)}");
+                Check(HasMetric("mcp.tool.duration", "get_app_version", "ok"),
+                    "Missing ok duration metric for get_app_version.");
+
+                Check(HasMetric("mcp.tool.calls", "test_error_tool", "error", "tool_error"),
+                    $"Missing tool_error call counter for test_error_tool. Metrics: {FormatMetricsSummary(metrics)}");
+                Check(HasMetric("mcp.tool.duration", "test_error_tool", "error", "tool_error"),
+                    "Missing tool_error duration metric for test_error_tool.");
+
+                Check(HasMetric("mcp.tool.calls", "test_throwing_tool", "error", "exception"),
+                    $"Missing exception call counter for test_throwing_tool. Metrics: {FormatMetricsSummary(metrics)}");
+                Check(HasMetric("mcp.tool.duration", "test_throwing_tool", "error", "exception"),
+                    "Missing exception duration metric for test_throwing_tool.");
+
+                Check(HasMetric("mcp.tool.calls", "unknown", "error", "unknown_tool"),
+                    $"Missing unknown_tool call counter for unmatched tool. Metrics: {FormatMetricsSummary(metrics)}");
+                Check(HasMetric("mcp.tool.duration", "unknown", "error", "unknown_tool"),
+                    "Missing unknown_tool duration metric for unmatched tool.");
+
+                var transactions = items
+                    .Where(item => item.Type == "transaction")
+                    .Select(item => item.Payload)
+                    .ToList();
+                Check(transactions.Any(tx =>
+                        tx["transaction"]?.GetValue<string>() == "tools/call get_app_version" &&
+                        tx["contexts"]?["trace"]?["op"]?.GetValue<string>() == "mcp.server" &&
+                        tx["contexts"]?["trace"]?["data"]?["mcp.method.name"]?.GetValue<string>() == "tools/call" &&
+                        tx["contexts"]?["trace"]?["data"]?["mcp.tool.name"]?.GetValue<string>() == "get_app_version" &&
+                        tx["contexts"]?["trace"]?["data"]?["mcp.tool.result.is_error"]?.GetValue<bool>() == false),
+                    "Missing mcp.server transaction metadata for get_app_version.");
+                Check(transactions.Any(tx =>
+                        tx["transaction"]?.GetValue<string>() == "tools/call test_error_tool" &&
+                        tx["contexts"]?["trace"]?["op"]?.GetValue<string>() == "mcp.server" &&
+                        tx["contexts"]?["trace"]?["data"]?["mcp.tool.result.is_error"]?.GetValue<bool>() == true &&
+                        tx["tags"]?["mcp.tool.status"]?.GetValue<string>() == "error" &&
+                        tx["tags"]?["mcp.tool.error_type"]?.GetValue<string>() == "tool_error"),
+                    "Missing mcp.server transaction error tags/data for test_error_tool.");
+                Check(transactions.Any(tx =>
+                        tx["transaction"]?.GetValue<string>() == "tools/call test_throwing_tool" &&
+                        tx["contexts"]?["trace"]?["op"]?.GetValue<string>() == "mcp.server" &&
+                        tx["contexts"]?["trace"]?["data"]?["mcp.tool.result.is_error"]?.GetValue<bool>() == true &&
+                        tx["tags"]?["mcp.tool.status"]?.GetValue<string>() == "error" &&
+                        tx["tags"]?["mcp.tool.error_type"]?.GetValue<string>() == "exception"),
+                    "Missing mcp.server transaction error tags/data for test_throwing_tool.");
+                Check(transactions.Any(tx =>
+                        tx["transaction"]?.GetValue<string>() == "tools/call unknown" &&
+                        tx["tags"]?["mcp.tool.error_type"]?.GetValue<string>() == "unknown_tool"),
+                    "Missing mcp.server transaction for unknown tool.");
+
+                var allPayloads = string.Join('\n', transport.Payloads);
+                Check(!allPayloads.Contains("sensitive-error-arg-42", StringComparison.Ordinal),
+                    "Tool error message from CallToolResult(IsError=true) leaked into Sentry payloads.");
+
+                string[] sensitiveTokens = ["sensitive-error-arg-42", "sensitive-exception-99", "secret_unknown_tool_xyz"];
+                bool HasSensitiveToken(string? json) =>
+                    json is not null && sensitiveTokens.Any(token => json.Contains(token, StringComparison.Ordinal));
+
+                foreach (var metricPayload in items.Where(i => i.Type == "trace_metric"))
+                {
+                    Check(!HasSensitiveToken(metricPayload.Payload.ToJsonString()),
+                        "Sensitive token leaked into trace_metric payload.");
+                }
+
+                var mcpTransactions = transactions
+                    .Where(tx => tx["contexts"]?["trace"]?["op"]?.GetValue<string>() == "mcp.server")
+                    .ToList();
+                Check(mcpTransactions.Count >= 4, $"Expected at least 4 mcp.server transactions, got {mcpTransactions.Count}.");
+                foreach (var tx in mcpTransactions)
+                {
+                    Check(!HasSensitiveToken(tx["transaction"]?.ToJsonString()) &&
+                          !HasSensitiveToken(tx["tags"]?.ToJsonString()) &&
+                          !HasSensitiveToken(tx["contexts"]?["trace"]?["data"]?.ToJsonString()),
+                        "Sensitive token leaked into mcp.server transaction metadata.");
+                }
+
+                var mcpBreadcrumbs = items
+                    .Where(i => i.Type is "transaction" or "event")
+                    .SelectMany(i => ExtractBreadcrumbs(i.Payload))
+                    .Where(b => b["category"]?.GetValue<string>() == "mcp.tool")
+                    .ToList();
+                Check(mcpBreadcrumbs.Count > 0, "Expected mcp.tool breadcrumbs in captured Sentry payloads.");
+                foreach (var breadcrumb in mcpBreadcrumbs)
+                {
+                    Check(!HasSensitiveToken(breadcrumb.ToJsonString()),
+                        "Sensitive token leaked into mcp.tool breadcrumb.");
+                }
+            }
+            finally
+            {
+                IAppHost.Host = null;
+                if (host is not null)
+                {
+                    await host.StopAsync();
+                    host.Dispose();
+                }
+
+                SentrySdk.Close();
+                App.SentryDsnOverride = previousDsnOverride;
+            }
+
+            Check(!SentrySdk.IsEnabled, "SentrySdk must remain disabled after MCP telemetry test cleanup.");
+        });
+
+        await runAsync("McpToolSentryTelemetry handles cancellations, protocol errors, exceptions, and disabled Sentry", async () =>
+        {
+            var emptyServices = new ServiceCollection().BuildServiceProvider();
+            var disabledTelemetry = new McpToolSentryTelemetry(emptyServices);
+
+            await using var serverTransport = new StreamableHttpServerTransport();
+            await using var server = McpServer.Create(serverTransport, new McpServerOptions());
+            var matchedPrimitive = new StubMcpPrimitive("unit_matched_tool");
+
+            var passthroughContext = CreateToolCallContext(server, matchedPrimitive, "unit_matched_tool", 1);
+            var passthroughResult = await disabledTelemetry.InvokeAsync(
+                passthroughContext,
+                (_, _) => ValueTask.FromResult(McpToolResultHelper.JsonResult(new { ok = true })),
+                CancellationToken.None);
+            Check(passthroughResult.IsError != true, "Disabled Sentry should pass through tool call result cleanly.");
+
+            var transport = new RecordingSentryTransport();
+            var sentryOptions = new SentryGenericHostOptions();
+            App.ConfigureSentry(sentryOptions, "https://public@example.ingest.sentry.io/1");
+            sentryOptions.Transport = transport;
+            sentryOptions.CacheDirectoryPath = null;
+            sentryOptions.TracesSampleRate = 1.0;
+            using (SentrySdk.Init(sentryOptions))
+            {
+                var telemetry = new McpToolSentryTelemetry(emptyServices);
+
+                // 1. Cancelled call
+                using var cts = new CancellationTokenSource();
+                cts.Cancel();
+                var cancelContext = CreateToolCallContext(server, matchedPrimitive, "unit_matched_tool", 2);
+                var cancelledThrew = false;
+                try
+                {
+                    _ = await telemetry.InvokeAsync(
+                        cancelContext,
+                        (_, token) => ValueTask.FromCanceled<CallToolResult>(token),
+                        cts.Token);
+                }
+                catch (OperationCanceledException)
+                {
+                    cancelledThrew = true;
+                }
+
+                Check(cancelledThrew, "OperationCanceledException should be rethrown.");
+
+                // 2. Protocol error on matched primitive
+                var protocolContext = CreateToolCallContext(server, matchedPrimitive, "unit_matched_tool", 3);
+                var protocolThrew = false;
+                try
+                {
+                    _ = await telemetry.InvokeAsync(
+                        protocolContext,
+                        (_, _) => throw new McpProtocolException("secret-invalid-params", McpErrorCode.InvalidParams),
+                        CancellationToken.None);
+                }
+                catch (McpProtocolException)
+                {
+                    protocolThrew = true;
+                }
+
+                Check(protocolThrew, "McpProtocolException should be rethrown.");
+
+                // 3. Unhandled exception escaping next
+                var exceptionContext = CreateToolCallContext(server, matchedPrimitive, "unit_matched_tool", 4);
+                var exceptionThrew = false;
+                try
+                {
+                    _ = await telemetry.InvokeAsync(
+                        exceptionContext,
+                        (_, _) => throw new InvalidOperationException("secret-direct-exception"),
+                        CancellationToken.None);
+                }
+                catch (InvalidOperationException)
+                {
+                    exceptionThrew = true;
+                }
+
+                Check(exceptionThrew, "Unhandled exception should be rethrown.");
+
+                await SentrySdk.FlushAsync(TimeSpan.FromSeconds(3));
+            }
+
+            SentrySdk.Close();
+            Check(!SentrySdk.IsEnabled, "SentrySdk must close cleanly after unit test.");
+
+            var items = ParseSentryEnvelopeItems(transport.Payloads);
+            var metrics = ExtractSentryMetrics(items);
+            var transactions = items
+                .Where(item => item.Type == "transaction")
+                .Select(item => item.Payload)
+                .ToList();
+
+            Check(metrics.Any(m => m.Name == "mcp.tool.calls" && m.ToolName == "unit_matched_tool" && m.Status == "error" && m.ErrorType == "cancelled"),
+                $"Missing cancelled metric. Metrics: {FormatMetricsSummary(metrics)}");
+            Check(metrics.Any(m => m.Name == "mcp.tool.calls" && m.ToolName == "unit_matched_tool" && m.Status == "error" && m.ErrorType == "protocol_error"),
+                $"Missing protocol_error metric. Metrics: {FormatMetricsSummary(metrics)}");
+            Check(metrics.Any(m => m.Name == "mcp.tool.calls" && m.ToolName == "unit_matched_tool" && m.Status == "error" && m.ErrorType == "exception"),
+                $"Missing exception metric. Metrics: {FormatMetricsSummary(metrics)}");
+
+            Check(transactions.Any(tx =>
+                    tx["tags"]?["mcp.tool.error_type"]?.GetValue<string>() == "cancelled" &&
+                    tx["contexts"]?["trace"]?["status"]?.GetValue<string>() == "cancelled"),
+                "Missing cancelled transaction status.");
+            Check(transactions.Any(tx =>
+                    tx["tags"]?["mcp.tool.error_type"]?.GetValue<string>() == "protocol_error" &&
+                    tx["contexts"]?["trace"]?["status"]?.GetValue<string>() == "invalid_argument"),
+                "Missing invalid_argument transaction status for InvalidParams protocol error.");
+            Check(transactions.Any(tx =>
+                    tx["tags"]?["mcp.tool.error_type"]?.GetValue<string>() == "exception" &&
+                    tx["contexts"]?["trace"]?["status"]?.GetValue<string>() == "internal_error"),
+                "Missing internal_error transaction status for unhandled exception.");
+
+            var allPayloads = string.Join('\n', transport.Payloads);
+            Check(!allPayloads.Contains("secret-invalid-params", StringComparison.Ordinal) &&
+                !allPayloads.Contains("secret-direct-exception", StringComparison.Ordinal),
+                "Exception messages must never appear in Sentry payloads.");
+        });
     }
 
     private static IHost BuildMcpTestHost(
@@ -919,4 +1238,138 @@ internal static class McpServerTests
             return ValueTask.CompletedTask;
         }
     }
+
+    [McpServerToolType]
+    internal sealed class TelemetryTestMcpTools
+    {
+        [McpServerTool(Name = "test_error_tool")]
+        public static CallToolResult ReturnError() =>
+            McpToolResultHelper.Error("sensitive-error-arg-42");
+
+        [McpServerTool(Name = "test_throwing_tool")]
+        public static string ThrowError() =>
+            throw new InvalidOperationException("sensitive-exception-99");
+    }
+
+    private sealed class StubMcpPrimitive(string id) : IMcpServerPrimitive
+    {
+        public string Id => id;
+
+        public IReadOnlyList<object> Metadata { get; } = [];
+    }
+
+    private sealed class RecordingSentryTransport : Sentry.Extensibility.ITransport
+    {
+        private readonly ConcurrentQueue<string> _payloads = new();
+
+        internal IReadOnlyCollection<string> Payloads => _payloads.ToArray();
+
+        public async Task SendEnvelopeAsync(
+            Envelope envelope,
+            CancellationToken cancellationToken = default)
+        {
+            using var stream = new MemoryStream();
+            await envelope.SerializeAsync(stream, null, cancellationToken).ConfigureAwait(false);
+            _payloads.Enqueue(Encoding.UTF8.GetString(stream.ToArray()));
+        }
+    }
+
+    private sealed record ParsedEnvelopeItem(string Type, JsonNode Payload);
+
+    private sealed record RecordedToolMetric(string Name, string? ToolName, string? Status, string? ErrorType);
+
+    private static List<ParsedEnvelopeItem> ParseSentryEnvelopeItems(IEnumerable<string> rawEnvelopes)
+    {
+        var items = new List<ParsedEnvelopeItem>();
+        foreach (var raw in rawEnvelopes)
+        {
+            var lines = raw.Split('\n', StringSplitOptions.RemoveEmptyEntries);
+            // Line 0 is the envelope header; subsequent lines alternate item header and item payload.
+            for (var i = 1; i + 1 < lines.Length; i += 2)
+            {
+                var header = JsonNode.Parse(lines[i]);
+                var itemType = header?["type"]?.GetValue<string>();
+                if (itemType is null)
+                {
+                    continue;
+                }
+
+                var payload = JsonNode.Parse(lines[i + 1]);
+                if (payload is not null)
+                {
+                    items.Add(new ParsedEnvelopeItem(itemType, payload));
+                }
+            }
+        }
+
+        return items;
+    }
+
+    private static List<RecordedToolMetric> ExtractSentryMetrics(IEnumerable<ParsedEnvelopeItem> items)
+    {
+        var metrics = new List<RecordedToolMetric>();
+        foreach (var item in items)
+        {
+            if (item.Type != "trace_metric")
+            {
+                continue;
+            }
+
+            var metricItems = item.Payload["items"]?.AsArray();
+            if (metricItems is null)
+            {
+                continue;
+            }
+
+            foreach (var entry in metricItems)
+            {
+                var name = entry?["name"]?.GetValue<string>();
+                if (name is null)
+                {
+                    continue;
+                }
+
+                var attrs = entry?["attributes"];
+                metrics.Add(new RecordedToolMetric(
+                    name,
+                    attrs?["mcp.tool.name"]?["value"]?.GetValue<string>(),
+                    attrs?["mcp.tool.status"]?["value"]?.GetValue<string>(),
+                    attrs?["mcp.tool.error_type"]?["value"]?.GetValue<string>()));
+            }
+        }
+
+        return metrics;
+    }
+
+    private static string FormatMetricsSummary(IEnumerable<RecordedToolMetric> metrics) =>
+        string.Join(", ", metrics.Select(m => $"{m.Name}[tool={m.ToolName},status={m.Status},err={m.ErrorType}]"));
+
+    private static IEnumerable<JsonNode> ExtractBreadcrumbs(JsonNode payload)
+    {
+        var raw = payload["breadcrumbs"];
+        if (raw is JsonArray array)
+        {
+            return array.OfType<JsonNode>();
+        }
+
+        if (raw is JsonObject obj && obj["values"] is JsonArray values)
+        {
+            return values.OfType<JsonNode>();
+        }
+
+        return [];
+    }
+
+    private static RequestContext<CallToolRequestParams> CreateToolCallContext(
+        McpServer server,
+        IMcpServerPrimitive matchedPrimitive,
+        string toolName,
+        long requestId) =>
+        new(
+            server,
+            new JsonRpcRequest { Id = new RequestId(requestId), Method = "tools/call" },
+            new CallToolRequestParams { Name = toolName })
+        {
+            MatchedPrimitive = matchedPrimitive
+        };
 }
