@@ -3,6 +3,7 @@ using System.Text.Json.Serialization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using OhMyLockScreen.Shared.Abstractions.Models.FeatureHost;
 using OhMyLockScreen.Shared.Abstractions.Models.Scene;
+using OhMyLockScreen.Shared.Attributes.Schema;
 using OhMyLockScreen.Shared.Models.FeatureHost;
 
 namespace OhMyLockScreen.Shared.Models.Scene;
@@ -28,6 +29,7 @@ public partial class SceneSettings : ObservableObject, IFeatureContainer, INode
     [ObservableProperty]
     private string _license = "";
     [ObservableProperty]
+    [property: SchemaAnnotation("场景卡片缩略图的 64 位小写 SHA-256 Blob ID，为空时无预览图。", Pattern = "^[0-9a-f]{64}$")]
     private string? _previewImageBlobId;
     [ObservableProperty]
     private BackgroundSettings _background = new();

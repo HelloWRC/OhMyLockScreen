@@ -17,13 +17,15 @@ using Windows.UI.Xaml.Shapes;
 
 namespace OhMyLockScreen.Helpers.UI;
 
-/// <summary>以 16:9 标准比例截取场景真实渲染画面并存入场景 Blob 存储。</summary>
+/// <summary>按指定逻辑分辨率截取场景真实渲染画面并编码为 PNG，或保存为 16:9 场景预览图。</summary>
 internal static class SceneScreenshotCapture
 {
-    private const double CaptureLayoutWidth = 1920;
-    private const double CaptureLayoutHeight = 1080;
-    private const int OutputWidth = 1280;
-    private const int OutputHeight = 720;
+    internal const double DefaultLogicalWidth = 1920;
+    internal const double DefaultLogicalHeight = 1080;
+    internal const int PreviewOutputWidth = 1280;
+    internal const int PreviewOutputHeight = 720;
+
+    internal readonly record struct CapturedPngResult(byte[] PngBytes, int PixelWidth, int PixelHeight);
 
     internal static async Task<string> Capture16By9Async(
         SceneSettings scene,
@@ -32,22 +34,53 @@ internal static class SceneScreenshotCapture
         ISceneBlobStorageService blobs,
         CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(scene);
         ArgumentNullException.ThrowIfNull(livePresenter);
-        ArgumentNullException.ThrowIfNull(captureHost);
         ArgumentNullException.ThrowIfNull(blobs);
+
+        var captured = await CapturePngBytesAsync(
+            scene,
+            livePresenter,
+            captureHost,
+            (int)DefaultLogicalWidth,
+            (int)DefaultLogicalHeight,
+            PreviewOutputWidth,
+            PreviewOutputHeight,
+            cancellationToken);
+
+        using var pngStream = new MemoryStream(captured.PngBytes, writable: false);
+        return await blobs.ImportAsync(scene.SceneId, pngStream, cancellationToken);
+    }
+
+    internal static async Task<CapturedPngResult> CapturePngBytesAsync(
+        SceneSettings scene,
+        ScenePresenter? livePresenter,
+        Panel captureHost,
+        int logicalWidth,
+        int logicalHeight,
+        int outputWidth,
+        int outputHeight,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(scene);
+        ArgumentNullException.ThrowIfNull(captureHost);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(logicalWidth);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(logicalHeight);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(outputWidth);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(outputHeight);
 
         var snapshot = ConfigureFileHelper.CopyObject(scene);
         SoftwareBitmap? videoFrame = null;
-        if (snapshot.Background.Mode == BackgroundMode.Video)
+        if (snapshot.Background.Mode == BackgroundMode.Video
+            && livePresenter != null
+            && livePresenter.Scene?.SceneId == scene.SceneId)
         {
             videoFrame = await livePresenter.TryCaptureVideoFrameAsync(cancellationToken);
         }
 
         var capturePresenter = new ScenePresenter
         {
-            Width = CaptureLayoutWidth,
-            Height = CaptureLayoutHeight,
+            Width = logicalWidth,
+            Height = logicalHeight,
             IsEditing = false,
             SkipVideoPlayback = true,
             ShowSystemBackgroundPreview = snapshot.Background.Mode == BackgroundMode.None
@@ -55,8 +88,9 @@ internal static class SceneScreenshotCapture
             IsHitTestVisible = false
         };
 
-        if (capturePresenter.ShowSystemBackgroundPreview
-            || (snapshot.Background.Mode == BackgroundMode.Image && string.IsNullOrWhiteSpace(snapshot.Background.ImageBlobId)))
+        if (livePresenter != null
+            && (capturePresenter.ShowSystemBackgroundPreview
+                || (snapshot.Background.Mode == BackgroundMode.Image && string.IsNullOrWhiteSpace(snapshot.Background.ImageBlobId))))
         {
             capturePresenter.SetPreloadedSystemWallpaper(livePresenter.CurrentSystemWallpaper);
         }
@@ -75,7 +109,7 @@ internal static class SceneScreenshotCapture
             await WaitRenderFramesAsync(2, cancellationToken);
 
             var rtb = new RenderTargetBitmap();
-            await rtb.RenderAsync(capturePresenter, OutputWidth, OutputHeight);
+            await rtb.RenderAsync(capturePresenter, outputWidth, outputHeight);
             if (rtb.PixelWidth <= 0 || rtb.PixelHeight <= 0)
             {
                 throw new InvalidOperationException("场景渲染输出尺寸为空，无法生成预览图。");
@@ -87,15 +121,27 @@ internal static class SceneScreenshotCapture
             using var pngStream = new MemoryStream();
             if (videoFrame != null)
             {
-                await EncodeVideoCompositePngAsync(videoFrame, xamlBytes, rtb.PixelWidth, rtb.PixelHeight, pngStream);
-            }
-            else
-            {
-                await EncodeXamlPngAsync(xamlBytes, rtb.PixelWidth, rtb.PixelHeight, pngStream);
+                await EncodeVideoCompositePngAsync(
+                    videoFrame,
+                    xamlBytes,
+                    rtb.PixelWidth,
+                    rtb.PixelHeight,
+                    outputWidth,
+                    outputHeight,
+                    pngStream);
+                pngStream.Position = 0;
+                return new CapturedPngResult(pngStream.ToArray(), outputWidth, outputHeight);
             }
 
+            await EncodeXamlPngAsync(
+                xamlBytes,
+                rtb.PixelWidth,
+                rtb.PixelHeight,
+                outputWidth,
+                outputHeight,
+                pngStream);
             pngStream.Position = 0;
-            return await blobs.ImportAsync(scene.SceneId, pngStream, cancellationToken);
+            return new CapturedPngResult(pngStream.ToArray(), outputWidth, outputHeight);
         }
         finally
         {
@@ -109,15 +155,17 @@ internal static class SceneScreenshotCapture
         byte[] xamlBytes,
         int xamlWidth,
         int xamlHeight,
+        int outputWidth,
+        int outputHeight,
         Stream destination)
     {
         var device = CanvasDevice.GetSharedDevice();
-        using var target = new CanvasRenderTarget(device, OutputWidth, OutputHeight, 96);
+        using var target = new CanvasRenderTarget(device, outputWidth, outputHeight, 96);
         using (var session = target.CreateDrawingSession())
         {
             session.Clear(Colors.Black);
             using var videoBitmap = CanvasBitmap.CreateFromSoftwareBitmap(device, videoFrame);
-            DrawUniformToFill(session, videoBitmap, OutputWidth, OutputHeight);
+            DrawUniformToFill(session, videoBitmap, outputWidth, outputHeight);
 
             using var xamlBitmap = CanvasBitmap.CreateFromBytes(
                 device,
@@ -127,7 +175,7 @@ internal static class SceneScreenshotCapture
                 DirectXPixelFormat.B8G8R8A8UIntNormalized);
             session.DrawImage(
                 xamlBitmap,
-                new Rect(0, 0, OutputWidth, OutputHeight),
+                new Rect(0, 0, outputWidth, outputHeight),
                 new Rect(0, 0, xamlWidth, xamlHeight));
         }
 
@@ -163,7 +211,13 @@ internal static class SceneScreenshotCapture
             new Rect(cropX, cropY, cropWidth, cropHeight));
     }
 
-    private static async Task EncodeXamlPngAsync(byte[] xamlBytes, int width, int height, Stream destination)
+    private static async Task EncodeXamlPngAsync(
+        byte[] xamlBytes,
+        int width,
+        int height,
+        int outputWidth,
+        int outputHeight,
+        Stream destination)
     {
         using var raStream = new InMemoryRandomAccessStream();
         var encoder = await BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, raStream);
@@ -176,10 +230,10 @@ internal static class SceneScreenshotCapture
             96,
             xamlBytes);
 
-        if (width != OutputWidth || height != OutputHeight)
+        if (width != outputWidth || height != outputHeight)
         {
-            encoder.BitmapTransform.ScaledWidth = (uint)OutputWidth;
-            encoder.BitmapTransform.ScaledHeight = (uint)OutputHeight;
+            encoder.BitmapTransform.ScaledWidth = (uint)outputWidth;
+            encoder.BitmapTransform.ScaledHeight = (uint)outputHeight;
             encoder.BitmapTransform.InterpolationMode = BitmapInterpolationMode.Fant;
         }
 

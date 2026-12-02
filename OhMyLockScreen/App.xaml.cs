@@ -15,6 +15,7 @@ using Windows.UI.Core;
 using OhMyLockScreen.Shared.Controls.UI;
 using OhMyLockScreen.Shared.Helpers.UI;
 using OhMyLockScreen.Shared;
+using OhMyLockScreen.Abstractions.Services.Mcp;
 using OhMyLockScreen.Services;
 using OhMyLockScreen.Services.Mcp;
 using OhMyLockScreen.Services.Scene;
@@ -51,6 +52,7 @@ public sealed partial class App : Application
         internal bool WeatherForegroundPending { get; set; }
         internal DispatcherTimer? EditorWindowProbe { get; set; }
         internal Queue<IReadOnlyList<IStorageItem>> PendingFileImports { get; } = new();
+        internal IDisposable? DesktopMcpWindowRegistration { get; set; }
     }
 
     private sealed class PendingUnhandledException
@@ -186,6 +188,8 @@ public sealed partial class App : Application
             {
                 state.IsClosed = true;
                 state.PendingFileImports.Clear();
+                state.DesktopMcpWindowRegistration?.Dispose();
+                state.DesktopMcpWindowRegistration = null;
                 IAppHost.TryGetService<ScenePackageImportQueue>()?.Clear(currentWindow);
                 StopEditorWindowProbe(state);
             };
@@ -330,6 +334,8 @@ public sealed partial class App : Application
         }
         if (!isLockScreen && !_isExiting && !activation.IsClosed)
         {
+            activation.DesktopMcpWindowRegistration ??=
+                IAppHost.TryGetService<ISceneEditorSessionService>()?.RegisterDesktopWindow(window, rootFrame);
             StartEditorWindowProbe(window, activation);
             StartDesktopWeatherLocation(window, activation);
             IAppHost.TryGetService<McpServerService>()?.NotifyDesktopActivated();

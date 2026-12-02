@@ -4,6 +4,7 @@ using System.Text.Json.Serialization;
 using OhMyLockScreen.Shared.Abstractions.Services;
 
 using CommunityToolkit.Mvvm.ComponentModel;
+using OhMyLockScreen.Shared.Attributes.Schema;
 
 namespace OhMyLockScreen.Shared.Models.Ruleset;
 
@@ -34,6 +35,7 @@ public class Ruleset : ObservableObject, IRuleState
     /// <summary>
     /// 是否反转判断。
     /// </summary>
+    [SchemaAnnotation("为 true 时对整套规则集的逻辑判定结果执行逻辑非（NOT）取反。")]
     public bool IsReversed
     {
         get => _isReversed;

@@ -79,6 +79,7 @@
     <PackageReference Include="Microsoft.Extensions.Hosting" Version="10.0.15" />
     <PackageReference Include="Sentry.Extensions.Hosting" Version="7.1.0" />
     <PackageReference Include="ModelContextProtocol" Version="2.4.0" />
+    <PackageReference Include="Jint" Version="4.18.2" />
     <PackageReference Include="Microsoft.Windows.CsWin32" Version="0.3.298" PrivateAssets="all" />
     <AdditionalFiles Include="../../OhMyLockScreen/Services/Mcp/NativeMethods.txt;../../OhMyLockScreen/Services/Mcp/NativeMethods.json" />
     <PackageReference Include="MathNet.Numerics" Version="5.0.0" />

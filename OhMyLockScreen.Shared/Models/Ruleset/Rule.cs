@@ -3,6 +3,7 @@ using System.Text.Json.Serialization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using OhMyLockScreen.Shared.Abstractions.Models;
 using OhMyLockScreen.Shared.Abstractions.Models.Ruleset;
+using OhMyLockScreen.Shared.Attributes.Schema;
 using OhMyLockScreen.Shared.Helpers.Serialization;
 
 namespace OhMyLockScreen.Shared.Models.Ruleset;
@@ -13,7 +14,9 @@ namespace OhMyLockScreen.Shared.Models.Ruleset;
 [JsonConverter(typeof(RuleJsonConverter))]
 public partial class Rule : SettingsWithClientSettingsBase<IRuleSettings>, IRuleState
 {
-    [ObservableProperty] private bool _isReversed;
+    [ObservableProperty]
+    [property: SchemaAnnotation("为 true 时对该单条规则的判定结果执行逻辑非（NOT）取反。")]
+    private bool _isReversed;
     [ObservableProperty] private string _id = "";
     private int _state;
 

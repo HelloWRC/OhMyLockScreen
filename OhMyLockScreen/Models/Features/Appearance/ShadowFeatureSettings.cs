@@ -1,6 +1,7 @@
 using System.Text.Json.Serialization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using OhMyLockScreen.Shared.Abstractions.Models.FeatureHost;
+using OhMyLockScreen.Shared.Attributes.Schema;
 using OhMyLockScreen.Shared.Attributes.Serialization;
 using OhMyLockScreen.Shared.Helpers.Serialization;
 using Windows.UI;
@@ -32,24 +33,28 @@ public partial class ShadowFeatureSettings : ObservableObject, IFeatureSettings
         set => SetProperty(ref _color, value);
     }
 
+    [SchemaAnnotation("投影不透明度。", Minimum = 0, Maximum = 1)]
     public double Opacity
     {
         get => _opacity;
         set => SetProperty(ref _opacity, Sanitize(value, 0, 1, DefaultOpacity));
     }
 
+    [SchemaAnnotation("投影高斯模糊半径。", Minimum = 0, Maximum = MaxBlurRadius, Unit = "DIP")]
     public double BlurRadius
     {
         get => _blurRadius;
         set => SetProperty(ref _blurRadius, Sanitize(value, 0, MaxBlurRadius, DefaultBlurRadius));
     }
 
+    [SchemaAnnotation("投影水平偏移。", Minimum = -MaxOffset, Maximum = MaxOffset, Unit = "DIP")]
     public double OffsetX
     {
         get => _offsetX;
         set => SetProperty(ref _offsetX, Sanitize(value, -MaxOffset, MaxOffset, DefaultOffsetX));
     }
 
+    [SchemaAnnotation("投影垂直偏移。", Minimum = -MaxOffset, Maximum = MaxOffset, Unit = "DIP")]
     public double OffsetY
     {
         get => _offsetY;

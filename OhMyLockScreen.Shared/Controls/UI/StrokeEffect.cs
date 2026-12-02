@@ -1,12 +1,16 @@
 using Windows.UI.Xaml.Media;
+using OhMyLockScreen.Shared.Attributes.Schema;
 
 namespace OhMyLockScreen.Shared.Controls.UI;
 
 /// <summary>描边相对于原始轮廓的位置。</summary>
 public enum StrokePosition
 {
+    [SchemaAnnotation("描边向轮廓内侧收缩。")]
     Inside,
+    [SchemaAnnotation("描边以原始轮廓边缘为中心，内外各占一半粗细。")]
     Center,
+    [SchemaAnnotation("描边向轮廓外侧扩张。")]
     Outside
 }
 

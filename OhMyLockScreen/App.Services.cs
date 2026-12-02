@@ -35,7 +35,10 @@ using OhMyLockScreen.Services.Audio;
 using OhMyLockScreen.Services.LockScreenProvider;
 using OhMyLockScreen.Services.Mcp;
 using OhMyLockScreen.Services.Mcp.Tools;
+using OhMyLockScreen.Services.Scripting;
+using OhMyLockScreen.Abstractions.Services.Mcp;
 using OhMyLockScreen.Shared.Abstractions.Services.Audio;
+using OhMyLockScreen.Shared.Abstractions.Services.Scripting;
 using OhMyLockScreen.Shared.Extensions.Registry;
 using OhMyLockScreen.Shared.Abstractions.Services.Weather;
 using OhMyLockScreen.Shared.Models.Weather;
@@ -107,7 +110,18 @@ public sealed partial class App
         services.AddSingleton<IHostedService>(provider => provider.GetRequiredService<MediaStateService>());
         services.AddSingleton<FontCatalogService>();
         services.AddSingleton<IPrimaryDisplayService, WindowsPrimaryDisplayService>();
-        services.AddMcpServerFoundation(mcp => mcp.WithTools<AppInfoMcpTools>());
+        services.AddSingleton<SceneEditorSessionService>();
+        services.AddSingleton<ISceneEditorSessionService>(provider => provider.GetRequiredService<SceneEditorSessionService>());
+        services.AddSingleton<McpSchemaExporter>();
+        services.AddSingleton<ScriptService>();
+        services.AddSingleton<IScriptService>(provider => provider.GetRequiredService<ScriptService>());
+        services.AddMcpServerFoundation(mcp => mcp
+            .WithTools<AppInfoMcpTools>()
+            .WithTools<SceneRegistryMcpTools>()
+            .WithTools<SceneSchemaMcpTools>()
+            .WithTools<SceneScriptMcpTools>()
+            .WithTools<SceneBlobMcpTools>()
+            .WithTools<SceneScreenshotMcpTools>());
         services.AddTransient<SceneManagerViewModel>();
         services.AddTransient<SceneEditorViewModel>();
         services.AddSingleton<ComponentRegistryService>();

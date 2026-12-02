@@ -1,3 +1,7 @@
+#if !AUDIO_HOST
+using OhMyLockScreen.Shared.Attributes.Schema;
+#endif
+
 namespace OhMyLockScreen.Shared.Models.Audio;
 
 public enum SpectrumDock
@@ -10,7 +14,13 @@ public enum SpectrumDock
 
 public enum SpectrumColorSource
 {
+#if !AUDIO_HOST
+    [SchemaAnnotation("从当前播放媒体的封面提取主题色；无有效媒体时回退至默认主题色。")]
+#endif
     MediaCover,
+#if !AUDIO_HOST
+    [SchemaAnnotation("直接使用组件的前景（Foreground）画刷着色。")]
+#endif
     Foreground
 }
 

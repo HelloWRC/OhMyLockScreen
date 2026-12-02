@@ -25,6 +25,7 @@ internal sealed class TestEnvironment : IDisposable
     {
         App.SentryDsnOverride = string.Empty;
         App.CurrentSentryLifetime = null;
+        OhMyLockScreen.SceneEditorPage.OnNavigatedToHook = null;
         Application.Current = null;
         IAppHost.Host = null;
         ApplicationData.Current.LocalFolder.Path = directory.FullName;
@@ -58,6 +59,7 @@ internal sealed class TestEnvironment : IDisposable
     {
         App.SentryDsnOverride = null;
         App.CurrentSentryLifetime = null;
+        OhMyLockScreen.SceneEditorPage.OnNavigatedToHook = null;
         var host = IAppHost.Host;
         IAppHost.Host = null;
         Application.Current = null;

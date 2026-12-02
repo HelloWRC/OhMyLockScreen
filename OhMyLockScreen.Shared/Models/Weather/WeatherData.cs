@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using OhMyLockScreen.Shared.Attributes.Schema;
 
 namespace OhMyLockScreen.Shared.Models.Weather;
 
@@ -16,8 +17,11 @@ public enum WeatherIconStyle
 
 public enum WeatherAlertTextMode
 {
+    [SchemaAnnotation("始终只显示预警图标，不显示预警文字。")]
     Never,
+    [SchemaAnnotation("仅当预警类型缺少专属图标时附带显示预警文字。")]
     WithoutSpecificIcon,
+    [SchemaAnnotation("始终同时显示预警图标与文字。")]
     Always
 }
 

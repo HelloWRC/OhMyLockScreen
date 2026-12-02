@@ -1,5 +1,6 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using OhMyLockScreen.Shared.Abstractions.Models.FeatureHost;
+using OhMyLockScreen.Shared.Attributes.Schema;
 using OhMyLockScreen.Shared.Attributes.Serialization;
 using OhMyLockScreen.Shared.Controls.UI;
 using Windows.UI;
@@ -22,16 +23,19 @@ public partial class StrokeFeatureSettings : ObservableObject, IFeatureSettings
     private double _thickness = DefaultThickness;
 
     [ObservableProperty]
+    [property: SchemaAnnotation("为 true 时仅渲染描边外环并镂空节点自身原内容。")]
     private bool _isHollow = DefaultIsHollow;
 
     private StrokePosition _position = DefaultPosition;
 
+    [SchemaAnnotation("描边粗细。", Minimum = 0, Maximum = MaxThickness, Unit = "DIP")]
     public double Thickness
     {
         get => _thickness;
         set => SetProperty(ref _thickness, Sanitize(value, 0, MaxThickness, DefaultThickness));
     }
 
+    [SchemaAnnotation("描边相对于原始轮廓边缘的位置。")]
     public StrokePosition Position
     {
         get => _position;

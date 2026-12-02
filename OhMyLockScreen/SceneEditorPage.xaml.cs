@@ -1,9 +1,11 @@
 using Microsoft.UI.Xaml.Controls;
 using System.ComponentModel;
 using System.Diagnostics;
+using OhMyLockScreen.Abstractions.Services.Mcp;
 using OhMyLockScreen.Controls.Editor;
 using OhMyLockScreen.Models.Features.Layout;
 using OhMyLockScreen.Models.Scene;
+using OhMyLockScreen.Services.Mcp;
 using OhMyLockScreen.Services.Scene;
 using OhMyLockScreen.Services.Features.Appearance;
 using OhMyLockScreen.Shared.Abstractions.Models.Scene;
@@ -124,6 +126,8 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
     private bool _restoringEditor;
     private Guid? _requestedSceneId;
     private CancellationTokenSource? _captureCts;
+    private readonly SemaphoreSlim _captureGate = new(1, 1);
+    private IDisposable? _mcpEditorSession;
     private Uri? _loadedMetadataPreviewUri;
     private readonly HashSet<ToastMessage> _pageToasts = [];
     private readonly SceneSaveToastTracker _saveToasts = new();
@@ -304,6 +308,9 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
             _restoringEditor = false;
             SettingsButton.Focus(FocusState.Programmatic);
         }
+
+        _mcpEditorSession?.Dispose();
+        _mcpEditorSession = IAppHost.TryGetService<ISceneEditorSessionService>()?.RegisterEditor(new EditorSessionHandle(this));
     }
 
     private void OnUnloaded(object sender, RoutedEventArgs args)
@@ -313,6 +320,8 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
             return;
         }
 
+        _mcpEditorSession?.Dispose();
+        _mcpEditorSession = null;
         CancelPreviewCapture();
         DetachViewportLifecycle();
         EndDrag();
@@ -642,8 +651,11 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
         _captureCts = cts;
         var targetSceneId = scene.SceneId;
         ViewModel.IsCapturingPreview = true;
+        var gateAcquired = false;
         try
         {
+            await _captureGate.WaitAsync(cts.Token);
+            gateAcquired = true;
             var blobId = await SceneScreenshotCapture.Capture16By9Async(
                 scene,
                 EditorPresenter,
@@ -671,6 +683,11 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
         }
         finally
         {
+            if (gateAcquired)
+            {
+                _captureGate.Release();
+            }
+
             if (ReferenceEquals(_captureCts, cts))
             {
                 _captureCts = null;
@@ -679,6 +696,142 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
             cts.Dispose();
             ViewModel.IsCapturingPreview = false;
         }
+    }
+
+    private SceneCanvasResolutionInfo GetCurrentLogicalResolution()
+    {
+        var mode = ViewModel.ResolutionMode switch
+        {
+            EditorCanvasResolutionMode.Fit => "fit",
+            EditorCanvasResolutionMode.Preset => "preset",
+            _ => "screen"
+        };
+
+        if (ViewModel.LogicalCanvasSize is { Width: > 0, Height: > 0 } logical)
+        {
+            return new SceneCanvasResolutionInfo(
+                ClampScreenshotDimension(logical.Width),
+                ClampScreenshotDimension(logical.Height),
+                mode);
+        }
+
+        if (EditorPresenter.ActualWidth > 0 && EditorPresenter.ActualHeight > 0)
+        {
+            return new SceneCanvasResolutionInfo(
+                ClampScreenshotDimension(EditorPresenter.ActualWidth),
+                ClampScreenshotDimension(EditorPresenter.ActualHeight),
+                mode);
+        }
+
+        if (SceneViewport.ActualWidth > 0 && SceneViewport.ActualHeight > 0)
+        {
+            return new SceneCanvasResolutionInfo(
+                ClampScreenshotDimension(SceneViewport.ActualWidth),
+                ClampScreenshotDimension(SceneViewport.ActualHeight),
+                mode);
+        }
+
+        if (MainContent.ActualWidth > 0 && MainContent.ActualHeight > 0)
+        {
+            return new SceneCanvasResolutionInfo(
+                ClampScreenshotDimension(MainContent.ActualWidth),
+                ClampScreenshotDimension(MainContent.ActualHeight),
+                mode);
+        }
+
+        var fallback = IAppHost.TryGetService<IPrimaryDisplayService>()?.GetPrimaryLogicalResolution()
+            ?? (EditorCanvasViewport.DefaultPrimaryWidth, EditorCanvasViewport.DefaultPrimaryHeight);
+        return new SceneCanvasResolutionInfo(
+            ClampScreenshotDimension(fallback.Width > 0 ? fallback.Width : EditorCanvasViewport.DefaultPrimaryWidth),
+            ClampScreenshotDimension(fallback.Height > 0 ? fallback.Height : EditorCanvasViewport.DefaultPrimaryHeight),
+            mode);
+    }
+
+    private static int ClampScreenshotDimension(double value)
+    {
+        var rounded = (int)Math.Round(value, MidpointRounding.AwayFromZero);
+        return Math.Clamp(rounded, SceneEditorSessionService.MinScreenshotDimension, SceneEditorSessionService.MaxScreenshotDimension);
+    }
+
+    private async Task<SceneScreenshotData> CaptureScreenshotForMcpAsync(
+        Guid? sceneId,
+        int? logicalWidth,
+        int? logicalHeight,
+        CancellationToken cancellationToken)
+    {
+        if (!_loaded || _window == null)
+        {
+            throw new InvalidOperationException("场景编辑器尚未就绪，无法截图。");
+        }
+
+        var targetScene = sceneId is { } requestedId && requestedId != Guid.Empty && requestedId != ViewModel.Scene?.SceneId
+            ? _scenes.Load(requestedId)
+            : ViewModel.Scene ?? throw new InvalidOperationException("当前场景编辑器没有打开任何场景。");
+
+        int resolvedWidth;
+        int resolvedHeight;
+        if (logicalWidth.HasValue && logicalHeight.HasValue)
+        {
+            SceneEditorSessionService.ValidateLogicalDimensions(logicalWidth.Value, logicalHeight.Value);
+            resolvedWidth = logicalWidth.Value;
+            resolvedHeight = logicalHeight.Value;
+        }
+        else
+        {
+            var current = GetCurrentLogicalResolution();
+            resolvedWidth = current.Width;
+            resolvedHeight = current.Height;
+        }
+
+        var (outputWidth, outputHeight) = SceneEditorSessionService.ComputeScreenshotOutputDimensions(resolvedWidth, resolvedHeight);
+
+        await _captureGate.WaitAsync(cancellationToken);
+        try
+        {
+            if (!_loaded || _window == null)
+            {
+                throw new InvalidOperationException("场景编辑器已关闭，无法完成截图。");
+            }
+
+            var captured = await SceneScreenshotCapture.CapturePngBytesAsync(
+                targetScene,
+                EditorPresenter,
+                CaptureHost,
+                resolvedWidth,
+                resolvedHeight,
+                outputWidth,
+                outputHeight,
+                cancellationToken);
+
+            return new SceneScreenshotData(
+                targetScene.SceneId,
+                captured.PngBytes,
+                resolvedWidth,
+                resolvedHeight,
+                captured.PixelWidth,
+                captured.PixelHeight);
+        }
+        finally
+        {
+            _captureGate.Release();
+        }
+    }
+
+    private sealed class EditorSessionHandle(SceneEditorPage page) : ISceneEditorSessionHandle
+    {
+        public SceneEditorViewModel ViewModel => page.ViewModel;
+
+        public CoreDispatcher Dispatcher => page._window?.Dispatcher
+            ?? throw new InvalidOperationException("场景编辑器窗口已关闭。");
+
+        public SceneCanvasResolutionInfo GetCurrentLogicalResolution() => page.GetCurrentLogicalResolution();
+
+        public Task<SceneScreenshotData> CaptureScreenshotAsync(
+            Guid? sceneId,
+            int? logicalWidth,
+            int? logicalHeight,
+            CancellationToken cancellationToken) =>
+            page.CaptureScreenshotForMcpAsync(sceneId, logicalWidth, logicalHeight, cancellationToken);
     }
 
     private void CancelPreviewCapture()

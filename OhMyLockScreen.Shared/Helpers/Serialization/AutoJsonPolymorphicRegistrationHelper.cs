@@ -9,6 +9,9 @@ namespace OhMyLockScreen.Shared.Helpers.Serialization;
 public static class AutoJsonPolymorphicRegistrationHelper
 {
     private static readonly object Sync = new();
+    private static int _registrationVersion;
+
+    public static int RegistrationVersion => Volatile.Read(ref _registrationVersion);
 
     private static HashSet<Type> DiscoveredBaseTypes { get; } = [];
 
@@ -27,12 +30,128 @@ public static class AutoJsonPolymorphicRegistrationHelper
         return result;
     }
 
-    internal static DefaultJsonTypeInfoResolver CreateJsonTypeInfoResolver()
+    public static DefaultJsonTypeInfoResolver CreateJsonTypeInfoResolver()
     {
         return new DefaultJsonTypeInfoResolver()
         {
             Modifiers = { JsonTypeInfoResolverModifier }
         };
+    }
+
+    public static IReadOnlyCollection<Type> GetRegisteredBaseTypes()
+    {
+        lock (Sync)
+        {
+            return DiscoveredBaseTypes.ToArray();
+        }
+    }
+
+    public static IReadOnlyDictionary<string, Type> GetDerivedTypes(Type baseType)
+    {
+        ArgumentNullException.ThrowIfNull(baseType);
+        return TypeAlias.TryGetValue(baseType, out var aliases)
+            ? new Dictionary<string, Type>(aliases, StringComparer.Ordinal)
+            : new Dictionary<string, Type>(StringComparer.Ordinal);
+    }
+
+    public static bool TryResolveType(Type baseType, string typeName, out Type? resolvedType)
+    {
+        ArgumentNullException.ThrowIfNull(baseType);
+        resolvedType = null;
+        if (string.IsNullOrWhiteSpace(typeName) || !TypeAlias.TryGetValue(baseType, out var aliases))
+        {
+            return false;
+        }
+
+        var trimmed = typeName.Trim();
+        if (aliases.TryGetValue(trimmed, out resolvedType))
+        {
+            return true;
+        }
+
+        foreach (var (alias, candidate) in aliases)
+        {
+            if (string.Equals(alias, trimmed, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(candidate.Name, trimmed, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(candidate.FullName, trimmed, StringComparison.OrdinalIgnoreCase))
+            {
+                resolvedType = candidate;
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    public static bool TryResolveAnyPolymorphicType(string typeName, out Type? resolvedType)
+    {
+        resolvedType = null;
+        if (string.IsNullOrWhiteSpace(typeName))
+        {
+            return false;
+        }
+
+        var trimmed = typeName.Trim();
+        foreach (var aliases in TypeAlias.Values)
+        {
+            if (aliases.TryGetValue(trimmed, out resolvedType))
+            {
+                return true;
+            }
+        }
+
+        foreach (var aliases in TypeAlias.Values)
+        {
+            foreach (var (alias, candidate) in aliases)
+            {
+                if (string.Equals(alias, trimmed, StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(candidate.Name, trimmed, StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(candidate.FullName, trimmed, StringComparison.OrdinalIgnoreCase))
+                {
+                    resolvedType = candidate;
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    public static string? GetTypeDiscriminator(Type baseType, Type concreteType)
+    {
+        ArgumentNullException.ThrowIfNull(baseType);
+        ArgumentNullException.ThrowIfNull(concreteType);
+        if (!TypeAlias.TryGetValue(baseType, out var aliases))
+        {
+            return null;
+        }
+
+        foreach (var (alias, candidate) in aliases)
+        {
+            if (candidate == concreteType)
+            {
+                return alias;
+            }
+        }
+
+        return null;
+    }
+
+    public static string? GetTypeDiscriminator(Type concreteType)
+    {
+        ArgumentNullException.ThrowIfNull(concreteType);
+        foreach (var aliases in TypeAlias.Values)
+        {
+            foreach (var (alias, candidate) in aliases)
+            {
+                if (candidate == concreteType)
+                {
+                    return alias;
+                }
+            }
+        }
+
+        return concreteType.GetCustomAttribute<AutoJsonTypeNameAttribute>()?.Name;
     }
 
     private static void JsonTypeInfoResolverModifier(JsonTypeInfo info)
@@ -81,6 +200,7 @@ public static class AutoJsonPolymorphicRegistrationHelper
                 }
             }
 
+            Interlocked.Increment(ref _registrationVersion);
             ConfigureFileHelper.InvalidatesSerializerOptions();
         }
     }

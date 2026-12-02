@@ -681,7 +681,7 @@ internal static class McpServerTests
         }
     }
 
-    private sealed class RealHttpSysTestQueueController : IMcpHttpQueueController, IDisposable
+    internal sealed class RealHttpSysTestQueueController : IMcpHttpQueueController, IDisposable
     {
         private HttpSysQueueController? _preReservedController;
         private string? _preReservedQueueName;
@@ -773,7 +773,7 @@ internal static class McpServerTests
         }
     }
 
-    private sealed class FakeLease(string queueName, string urlPrefix, IDisposable? inner = null) : IMcpHttpQueueLease
+    internal sealed class FakeLease(string queueName, string urlPrefix, IDisposable? inner = null) : IMcpHttpQueueLease
     {
         public string QueueName => queueName;
 

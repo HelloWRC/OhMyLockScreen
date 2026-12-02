@@ -44,6 +44,7 @@
     <PackageReference Include="CommunityToolkit.Uwp.Controls.SettingsControls" Version="8.2.251219" />
     <PackageReference Include="MathNet.Numerics" Version="5.0.0" />
     <PackageReference Include="LibVLC.UWP" Version="3.0.23-2608082208" />
+    <PackageReference Include="Jint" Version="4.18.2" />
     <PackageReference Include="ModelContextProtocol" Version="2.4.0" />
     <PackageReference Include="Sentry.Extensions.Hosting" Version="7.1.0" />
     <PackageReference Include="Microsoft.Windows.CsWin32" Version="0.3.298" PrivateAssets="all" />

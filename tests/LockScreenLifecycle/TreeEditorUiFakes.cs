@@ -75,6 +75,7 @@ namespace OhMyLockScreen
 {
     public sealed partial class SceneEditorPage
     {
+        internal static Action<SceneEditorPage, Windows.UI.Xaml.Navigation.NavigationEventArgs>? OnNavigatedToHook { get; set; }
         public SceneEditorViewModel ViewModel { get; private set; } = null!;
         internal Microsoft.UI.Xaml.Controls.TreeView SceneTree { get; } = new();
         private Window? _window;
@@ -82,6 +83,12 @@ namespace OhMyLockScreen
         private SceneTreeItem? _draggedTreeItem;
         private static T? FindParent<T>(DependencyObject? child) where T : DependencyObject => child as T;
         private static void TryAction(Action action) => action();
+
+        protected override void OnNavigatedTo(Windows.UI.Xaml.Navigation.NavigationEventArgs args)
+        {
+            base.OnNavigatedTo(args);
+            OnNavigatedToHook?.Invoke(this, args);
+        }
 
         internal void LoadTree(SceneEditorViewModel editor)
         {

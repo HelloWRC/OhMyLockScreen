@@ -92,6 +92,7 @@ if (args.Contains("--lock-screen-provider-only"))
 if (args.Contains("--mcp-only"))
 {
     await McpServerTests.RunAsync(Run, RunAsync);
+    await McpSceneToolsTests.RunAsync(Run, RunAsync);
     Console.WriteLine($"All {passed} MCP server checks passed using real HTTP.sys Split-Queue and loopback guards.");
     return;
 }
@@ -290,4 +291,5 @@ BackgroundParallaxTests.Run(Run);
 LayerParallaxTests.Run(Run);
 await SystemBackgroundTests.RunAsync(Run, RunAsync);
 await McpServerTests.RunAsync(Run, RunAsync);
+await McpSceneToolsTests.RunAsync(Run, RunAsync);
 Console.WriteLine($"All {passed} checks passed using temporary settings and simulated UWP views and animations.");
