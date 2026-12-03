@@ -264,6 +264,7 @@ namespace Windows.UI.Core
     public sealed class CoreDispatcher(Windows.UI.Xaml.Window? owner = null)
     {
         private readonly global::System.Collections.Concurrent.ConcurrentQueue<(Action Callback, TaskCompletionSource Completion)> _callbacks = new();
+        public Exception? RunAsyncException { get; set; }
         public int PendingCallbacks => _callbacks.Count;
         public bool HasThreadAccess => owner == null || ReferenceEquals(owner, Windows.UI.Xaml.Window.Current);
 
@@ -275,6 +276,11 @@ namespace Windows.UI.Core
 
         public Task RunAsync(CoreDispatcherPriority priority, Action callback)
         {
+            if (RunAsyncException != null)
+            {
+                return Task.FromException(RunAsyncException);
+            }
+
             var completion = new TaskCompletionSource();
             _callbacks.Enqueue((callback, completion));
             return completion.Task;
@@ -302,9 +308,11 @@ namespace Windows.UI.Core
 
     public sealed partial class CoreWindow
     {
+        public CoreWindow(CoreDispatcher? dispatcher = null) => Dispatcher = dispatcher ?? new();
+
         public static CoreWindow GetForCurrentThread() => Windows.UI.Xaml.Window.Current.CoreWindow;
         public CoreWindowActivationMode ActivationMode { get; internal set; }
-        public CoreDispatcher Dispatcher { get; } = new();
+        public CoreDispatcher Dispatcher { get; }
 
         public event UwpTypedEventHandler<CoreWindow, KeyEventArgs>? KeyDown;
         public event UwpTypedEventHandler<CoreWindow, PointerEventArgs>? PointerPressed;
@@ -740,10 +748,14 @@ namespace Windows.UI.Xaml
                 _content = value;
             }
         }
-        public CoreWindow CoreWindow { get; } = new();
+        public CoreWindow CoreWindow { get; }
         public CoreDispatcher Dispatcher { get; }
 
-        public Window() => Dispatcher = new CoreDispatcher(this);
+        public Window()
+        {
+            Dispatcher = new CoreDispatcher(this);
+            CoreWindow = new CoreWindow(Dispatcher);
+        }
 
         private void VerifyContentAccess()
         {
@@ -787,6 +799,10 @@ namespace Windows.UI.Xaml
 
     public sealed class DispatcherTimer
     {
+        private static int _wrongThreadAccesses;
+        public static int WrongThreadAccesses => Volatile.Read(ref _wrongThreadAccesses);
+        public static void ResetWrongThreadAccesses() => Interlocked.Exchange(ref _wrongThreadAccesses, 0);
+
         public static List<DispatcherTimer> Created { get; } = [];
         public static DispatcherTimer? LastCreated
         {
@@ -816,8 +832,28 @@ namespace Windows.UI.Xaml
         public event UwpEventHandler<object>? Tick;
         public int TickSubscribers => Tick?.GetInvocationList().Length ?? 0;
 
-        public void Start() => IsEnabled = true;
-        public void Stop() => IsEnabled = false;
+        public void Start()
+        {
+            VerifyThreadAccess();
+            IsEnabled = true;
+        }
+
+        public void Stop()
+        {
+            VerifyThreadAccess();
+            IsEnabled = false;
+        }
+
+        private void VerifyThreadAccess()
+        {
+            if (Owner.EnforceThreadAccess && !Owner.Dispatcher.HasThreadAccess)
+            {
+                Interlocked.Increment(ref _wrongThreadAccesses);
+                throw new global::System.Runtime.InteropServices.COMException(
+                    "应用程序调用一个已为另一线程整理的接口。 (0x8001010E)",
+                    unchecked((int)0x8001010E));
+            }
+        }
         public void Advance()
         {
             if (!IsEnabled)

@@ -17,6 +17,7 @@ public sealed partial class ScenePreviewPage : Page
     private readonly ISceneService? _scenes;
     private readonly LockScreenDismissalController _dismissal;
     private SystemNavigationManager? _systemNavigation;
+    private CoreDispatcher? _viewDispatcher;
     private Guid _sceneId;
     private bool _isLoaded;
     private bool _enteredFullScreen;
@@ -80,8 +81,9 @@ public sealed partial class ScenePreviewPage : Page
         var view = ApplicationView.GetForCurrentView();
         _enteredFullScreen = !view.IsFullScreenMode && view.TryEnterFullScreenMode();
 
+        _viewDispatcher = Window.Current.CoreWindow.Dispatcher;
         AttachNavigation();
-        _dismissal.Attach(Window.Current.CoreWindow.Dispatcher);
+        _dismissal.Attach(_viewDispatcher);
         Focus(FocusState.Programmatic);
     }
 
@@ -128,6 +130,11 @@ public sealed partial class ScenePreviewPage : Page
 
     private Task CompletePreviewDismissalAsync()
     {
+        if (!_isLoaded || _viewDispatcher is { HasThreadAccess: false })
+        {
+            return Task.CompletedTask;
+        }
+
         ExitPreview();
         return Task.CompletedTask;
     }

@@ -50,6 +50,7 @@ internal sealed class TestEnvironment : IDisposable
         OhMyLockScreen.Shared.Controls.Scene.VideoSwapChain.FailOnCreate = false;
         Windows.Graphics.Display.DisplayInformation.Reset();
         DispatcherTimer.Created.Clear();
+        DispatcherTimer.ResetWrongThreadAccesses();
         Windows.UI.Xaml.Hosting.ElementCompositionPreview.Reset();
         Windows.UI.Composition.Compositor.Reset();
         ConfigureFileHelper.Errors.Clear();

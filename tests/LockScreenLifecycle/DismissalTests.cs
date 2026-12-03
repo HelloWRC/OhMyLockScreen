@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -400,6 +401,112 @@ internal static class DismissalTests
             Check(CoreApplication.ExitCalls == 1,
                 "Interrupted unlock animation exited more than once.");
         });
+
+        await RunCrossThreadCompletionChecksAsync(runAsync);
+    }
+
+    private static async Task RunCrossThreadCompletionChecksAsync(Func<string, Func<Task>, Task> runAsync)
+    {
+        await runAsync("Unlock completion without SynchronizationContext marshals timer cleanup to the owning view", async () =>
+        {
+            var unlock = new FakeUnlockService(true);
+            var view = new InfrastructureTests.ViewContext(useSynchronizationContext: false);
+            view.Window.EnforceThreadAccess = true;
+
+            MainPage page = null!;
+            DispatcherTimer signalTimer = null!;
+            Storyboard storyboard = null!;
+            view.Invoke(() =>
+            {
+                page = new MainPage(unlock);
+                page.RootScenePresenter.ActualHeight = 720;
+                page.Load();
+                page.ReleasePointer(page.PressPointer(PointerDeviceType.Mouse).Pointer);
+                storyboard = Storyboard.LastCreated!;
+                signalTimer = DispatcherTimer.LastCreated!;
+                Check(signalTimer.IsEnabled, "The unlock signal timer did not start.");
+            });
+
+            // Completing the animation without firing the 220 ms timer leaves unlockSignalTimer active,
+            // matching the Sentry 0x8001010E crash when continuation resumed on a threadpool thread.
+            view.Invoke(() => storyboard.Advance(TimeSpan.FromMilliseconds(300)));
+            await WaitUntilAsync(() => view.Window.CoreWindow.Dispatcher.PendingCallbacks > 0);
+            Check(DispatcherTimer.WrongThreadAccesses == 0 && signalTimer.IsEnabled && CoreApplication.ExitCalls == 0,
+                "Completion touched the unlock signal timer or exited before returning to the UI dispatcher.");
+
+            view.Drain();
+            await WaitUntilAsync(() => unlock.Calls == 1 && CoreApplication.ExitCalls == 1);
+            Check(!signalTimer.IsEnabled && signalTimer.TickSubscribers == 0 && DispatcherTimer.WrongThreadAccesses == 0,
+                "Unlock completion did not cleanly stop the signal timer on the owning UI thread.");
+            view.Invoke(page.Unload);
+        });
+
+        await runAsync("ScenePreviewPage dismissal without SynchronizationContext returns to the owning view dispatcher", async () =>
+        {
+            var unlock = new FakeUnlockService(true);
+            var (_, scenes) = ConfigurePreviewHost(unlock);
+            var view = new InfrastructureTests.ViewContext(useSynchronizationContext: false);
+            view.Window.EnforceThreadAccess = true;
+
+            Frame frame = null!;
+            ScenePreviewPage previewPage = null!;
+            Storyboard storyboard = null!;
+            ApplicationView appView = null!;
+            view.Invoke(() =>
+            {
+                frame = new Frame();
+                Check(frame.Navigate(typeof(SceneManagerPage)), "Failed to navigate to manager page.");
+                Check(frame.Navigate(typeof(ScenePreviewPage), scenes.ActiveSceneId), "Failed to navigate to ScenePreviewPage.");
+                previewPage = (ScenePreviewPage)frame.Content!;
+                previewPage.RootScenePresenter.ActualHeight = 720;
+                previewPage.Load();
+                appView = ApplicationView.GetForCurrentView();
+                Check(appView.IsFullScreenMode, "ScenePreviewPage did not enter fullscreen.");
+
+                previewPage.ReleasePointer(previewPage.PressPointer(PointerDeviceType.Touch).Pointer);
+                storyboard = Storyboard.LastCreated!;
+            });
+
+            view.Invoke(() => storyboard.Advance(TimeSpan.FromMilliseconds(300)));
+            await WaitUntilAsync(() => view.Window.CoreWindow.Dispatcher.PendingCallbacks > 0);
+            Check(appView.IsFullScreenMode && ReferenceEquals(frame.Content, previewPage),
+                "ScenePreviewPage exited before returning to the owning UI dispatcher.");
+
+            view.Drain();
+            Check(!appView.IsFullScreenMode && frame.Content is SceneManagerPage && CoreApplication.ExitCalls == 0,
+                "ScenePreviewPage did not exit fullscreen and navigate back cleanly on the UI dispatcher.");
+            view.Invoke(previewPage.Unload);
+        });
+
+        await runAsync("Closed-dispatcher fallback skips off-thread DispatcherTimer.Stop and still unlocks and exits once", async () =>
+        {
+            var unlock = new FakeUnlockService(true);
+            var view = new InfrastructureTests.ViewContext(useSynchronizationContext: false);
+            view.Window.EnforceThreadAccess = true;
+
+            MainPage page = null!;
+            Storyboard storyboard = null!;
+            view.Invoke(() =>
+            {
+                page = new MainPage(unlock);
+                page.RootScenePresenter.ActualHeight = 720;
+                page.Load();
+                page.ReleasePointer(page.PressPointer(PointerDeviceType.Mouse).Pointer);
+                storyboard = Storyboard.LastCreated!;
+                Check(DispatcherTimer.LastCreated!.IsEnabled, "The unlock signal timer did not start.");
+                view.Window.CoreWindow.Dispatcher.RunAsyncException =
+                    new COMException("Closed", unchecked((int)0x800706BA));
+            });
+
+            view.Invoke(() => storyboard.Advance(TimeSpan.FromMilliseconds(300)));
+            await WaitUntilAsync(() => unlock.Calls == 1 && CoreApplication.ExitCalls == 1);
+            Check(DispatcherTimer.WrongThreadAccesses == 0,
+                "Closed-dispatcher fallback accessed DispatcherTimer from a worker thread.");
+
+            view.Invoke(page.Unload);
+            Check(unlock.Calls == 1 && CoreApplication.ExitCalls == 1 && DispatcherTimer.WrongThreadAccesses == 0,
+                "Unloading after closed-dispatcher fallback duplicated unlock/exit or touched DispatcherTimer off-thread.");
+        });
     }
 
     private static async Task RunGestureChecksAsync(
@@ -763,11 +870,22 @@ internal static class DismissalTests
 
     private static async Task WaitUntilAsync(Func<bool> condition)
     {
+        var ownerWindow = Window.Current;
         for (int attempt = 0; attempt < 100; attempt++)
         {
-            if (condition())
+            var previousWindow = Window.Current;
+            Window.Current = ownerWindow;
+            try
             {
-                return;
+                ownerWindow.CoreWindow.Dispatcher.Drain();
+                if (condition())
+                {
+                    return;
+                }
+            }
+            finally
+            {
+                Window.Current = previousWindow;
             }
 
             await Task.Delay(10);

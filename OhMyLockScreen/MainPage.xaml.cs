@@ -6,6 +6,7 @@ using OhMyLockScreen.Shared.Controls.Scene;
 using OhMyLockScreen.Shared.Models.Scene;
 using System;
 using System.Diagnostics;
+using System.Threading;
 using System.Threading.Tasks;
 using Windows.ApplicationModel.Core;
 using Windows.UI.Core;
@@ -26,6 +27,8 @@ public sealed partial class MainPage : Page
     private DispatcherTimer? unlockSignalTimer;
     private Task? unlockRequestTask;
     private CoreDispatcher? viewDispatcher;
+    private CoreDispatcher? unlockSignalDispatcher;
+    private App? dismissalApp;
     private bool isPageLoaded;
 
     internal bool IsDismissalStarted => _dismissal.IsDismissalStarted;
@@ -142,6 +145,8 @@ public sealed partial class MainPage : Page
 
     private void OnPreparingDismissal()
     {
+        dismissalApp = Application.Current as App;
+        unlockSignalDispatcher = viewDispatcher;
         requestUnlock = _lockScreenUnlockService?.PrepareUnlock();
         DetachSceneSubscriptions();
     }
@@ -167,19 +172,31 @@ public sealed partial class MainPage : Page
 
     private void StopUnlockSignalTimer()
     {
-        if (unlockSignalTimer is { } timer)
+        if (Interlocked.Exchange(ref unlockSignalTimer, null) is not { } timer)
         {
-            unlockSignalTimer = null;
+            return;
+        }
+
+        if (unlockSignalDispatcher is { HasThreadAccess: false })
+        {
+            return;
+        }
+
+        try
+        {
             timer.Stop();
             timer.Tick -= OnUnlockSignalTimerTick;
+        }
+        catch (Exception exception)
+        {
+            Debug.WriteLine($"无法停止锁屏解锁信号计时器：{exception}");
         }
     }
 
     private async Task SendUnlockRequestAsync()
     {
-        if (requestUnlock is { } send)
+        if (Interlocked.Exchange(ref requestUnlock, null) is { } send)
         {
-            requestUnlock = null;
             try
             {
                 await send();
@@ -195,10 +212,11 @@ public sealed partial class MainPage : Page
     {
         StopUnlockSignalTimer();
         DetachSceneSubscriptions();
+        var app = dismissalApp ?? (unlockSignalDispatcher is { HasThreadAccess: false } ? null : Application.Current as App);
         await (unlockRequestTask ??= SendUnlockRequestAsync());
 
         // End this UWP process after either unlock path so the next lock creates a fresh view.
-        if (Application.Current is App app)
+        if (app != null)
         {
             await app.ExitAsync();
         }

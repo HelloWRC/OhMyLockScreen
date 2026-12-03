@@ -37,7 +37,7 @@
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)' == 'Release' and '$(SENTRY_AUTH_TOKEN)' != ''">
     <SentryOrg>hellowrc-dev</SentryOrg>
-    <SentryProject>ohmylockscreen</SentryProject>
+    <SentryProject>omls</SentryProject>
     <SentryUploadSources>true</SentryUploadSources>
   </PropertyGroup>
   <ItemGroup>

@@ -32,10 +32,10 @@ internal sealed class LockScreenDismissalController
     private CoreDispatcher? _viewDispatcher;
     private bool _isAttached;
     private bool _isDismissing;
-    private bool _hasCompletedDismissal;
+    private int _hasCompletedDismissal;
     private int _inputGeneration;
 
-    internal bool IsDismissalStarted => _isDismissing || _hasCompletedDismissal;
+    internal bool IsDismissalStarted => _isDismissing || Volatile.Read(ref _hasCompletedDismissal) != 0;
 
     internal LockScreenDismissalController(
         FrameworkElement host,
@@ -72,15 +72,20 @@ internal sealed class LockScreenDismissalController
 
     internal void Detach()
     {
+        var wasAttached = _isAttached;
         _isAttached = false;
         ++_inputGeneration;
-        _host.PointerPressed -= OnPointerPressed;
-        _host.PointerMoved -= OnPointerMoved;
-        _host.PointerReleased -= OnPointerReleased;
-        _host.PointerCanceled -= OnPointerCanceled;
-        _host.PointerCaptureLost -= OnPointerCanceled;
-        _host.KeyDown -= OnKeyDown;
-        ReleaseDismissalPointer();
+        if (wasAttached)
+        {
+            _host.PointerPressed -= OnPointerPressed;
+            _host.PointerMoved -= OnPointerMoved;
+            _host.PointerReleased -= OnPointerReleased;
+            _host.PointerCanceled -= OnPointerCanceled;
+            _host.PointerCaptureLost -= OnPointerCanceled;
+            _host.KeyDown -= OnKeyDown;
+            ReleaseDismissalPointer();
+        }
+
         _viewDispatcher = null;
     }
 
@@ -260,6 +265,7 @@ internal sealed class LockScreenDismissalController
 
         _isDismissing = true;
         _onPreparingDismissal?.Invoke();
+        var dispatcher = _viewDispatcher;
         Detach();
         try
         {
@@ -272,17 +278,46 @@ internal sealed class LockScreenDismissalController
             Debug.WriteLine($"无法启动锁屏退出动画: {exception}");
         }
 
-        await CompleteDismissalAsync();
+        await CompleteDismissalOnDispatcherAsync(dispatcher);
+    }
+
+    private async Task CompleteDismissalOnDispatcherAsync(CoreDispatcher? dispatcher)
+    {
+        if (dispatcher == null || dispatcher.HasThreadAccess)
+        {
+            await CompleteDismissalAsync();
+            return;
+        }
+
+        Task? completion = null;
+        try
+        {
+            // 锁屏视图可能没有 SynchronizationContext，收尾前显式回到所属 UI 线程。
+            await dispatcher.RunAsync(CoreDispatcherPriority.Normal, () =>
+            {
+                completion = CompleteDismissalAsync();
+            });
+        }
+        catch (Exception exception)
+        {
+            Debug.WriteLine($"无法调度锁屏退场完成：{exception}");
+            await CompleteDismissalAsync();
+            return;
+        }
+
+        if (completion != null)
+        {
+            await completion;
+        }
     }
 
     private async Task CompleteDismissalAsync()
     {
-        if (_hasCompletedDismissal)
+        if (Interlocked.Exchange(ref _hasCompletedDismissal, 1) != 0)
         {
             return;
         }
 
-        _hasCompletedDismissal = true;
         Detach();
         if (_onCompleteDismissalAsync != null)
         {
