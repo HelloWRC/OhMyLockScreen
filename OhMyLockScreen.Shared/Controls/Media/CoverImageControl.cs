@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Runtime.InteropServices;
 using Microsoft.Graphics.Canvas;
 using Microsoft.Graphics.Canvas.Effects;
 using Microsoft.Graphics.Canvas.Svg;
@@ -16,6 +17,9 @@ namespace OhMyLockScreen.Shared.Controls.MediaControls;
 /// <summary>封面按控件大小居中裁剪，原始 SVG 遮罩控制边缘的主题色模糊。</summary>
 public sealed class CoverImageControl : MediaPartControl
 {
+    private const float MaxEffectTargetDimension = 1024f;
+    private const float DefaultBlurAmount = 8f;
+
     public static readonly DependencyProperty ShowSideDimProperty = DependencyProperty.Register(
         nameof(ShowSideDim), typeof(bool), typeof(CoverImageControl),
         new PropertyMetadata(true, (sender, _) => ((CoverImageControl)sender)._canvas?.Invalidate()));
@@ -234,31 +238,106 @@ public sealed class CoverImageControl : MediaPartControl
             return;
         }
 
-        var scale = Math.Max(width / (float)_bitmap.Size.Width, height / (float)_bitmap.Size.Height);
-        var imageWidth = (float)_bitmap.Size.Width * scale;
-        var imageHeight = (float)_bitmap.Size.Height * scale;
-        using var image = new Transform2DEffect
+        var bitmapWidth = (float)_bitmap.Size.Width;
+        var bitmapHeight = (float)_bitmap.Size.Height;
+        if (bitmapWidth <= 0 || bitmapHeight <= 0)
         {
-            Source = _bitmap,
-            TransformMatrix = Matrix3x2.CreateScale(scale) * Matrix3x2.CreateTranslation((width - imageWidth) / 2, (height - imageHeight) / 2)
-        };
-        args.DrawingSession.DrawImage(image, new Rect(0, 0, width, height), new Rect(0, 0, width, height));
-
-        using var blur = new GaussianBlurEffect { Source = image, BlurAmount = 8, BorderMode = EffectBorderMode.Hard };
-        using var tint = new ColorSourceEffect { Color = Color.FromArgb(180, dark.R, dark.G, dark.B) };
-        using var themedBlur = new CompositeEffect { Sources = { blur, tint } };
-        if (_edgeMask != null)
-        {
-            // The edge mask belongs to the centered image square in the design.
-            var size = Math.Max(width, height);
-            DrawMasked(args.DrawingSession, themedBlur, _edgeMask,
-                Matrix3x2.CreateScale(size / 509) * Matrix3x2.CreateTranslation((width - size) / 2, (height - size) / 2), width, height);
+            return;
         }
 
-        if (ShowSideDim && _sideMask != null)
+        var destRect = new Rect(0, 0, width, height);
+        var sourceRect = ComputeSourceCropRect(bitmapWidth, bitmapHeight, width, height);
+        args.DrawingSession.DrawImage(_bitmap, destRect, sourceRect);
+
+        var hasEdgeMask = _edgeMask != null;
+        var hasSideMask = ShowSideDim && _sideMask != null;
+        if (!hasEdgeMask && !hasSideMask)
         {
-            DrawMasked(args.DrawingSession, themedBlur, _sideMask,
-                Matrix3x2.CreateScale(width / 509, height / 165), width, height);
+            return;
+        }
+
+        DrawMaskedBlurOverlay(sender, args.DrawingSession, _bitmap, sourceRect, destRect, dark, hasEdgeMask, hasSideMask);
+    }
+
+    internal static Rect ComputeSourceCropRect(float bitmapWidth, float bitmapHeight, float destWidth, float destHeight)
+    {
+        var scale = Math.Max(destWidth / bitmapWidth, destHeight / bitmapHeight);
+        var sourceWidth = Math.Min(bitmapWidth, destWidth / scale);
+        var sourceHeight = Math.Min(bitmapHeight, destHeight / scale);
+        var sourceX = Math.Max(0f, (bitmapWidth - sourceWidth) * 0.5f);
+        var sourceY = Math.Max(0f, (bitmapHeight - sourceHeight) * 0.5f);
+        return new Rect(sourceX, sourceY, sourceWidth, sourceHeight);
+    }
+
+    internal static (int Width, int Height, float BlurAmount) ComputeEffectTarget(
+        float destWidth, float destHeight, float dpi, int maxBitmapPixels)
+    {
+        var dpiScale = dpi > 0 ? dpi / 96f : 1f;
+        var desiredWidth = Math.Max(1f, destWidth * dpiScale);
+        var desiredHeight = Math.Max(1f, destHeight * dpiScale);
+        var maxDimension = maxBitmapPixels > 0
+            ? Math.Min(MaxEffectTargetDimension, maxBitmapPixels)
+            : MaxEffectTargetDimension;
+        var downscale = Math.Min(1f, maxDimension / Math.Max(desiredWidth, desiredHeight));
+        var targetWidth = Math.Max(1, (int)MathF.Ceiling(desiredWidth * downscale));
+        var targetHeight = Math.Max(1, (int)MathF.Ceiling(desiredHeight * downscale));
+        var blurAmount = Math.Clamp(DefaultBlurAmount * dpiScale * downscale, 0.5f, 24f);
+        return (targetWidth, targetHeight, blurAmount);
+    }
+
+    private void DrawMaskedBlurOverlay(CanvasControl sender, CanvasDrawingSession targetSession, CanvasBitmap bitmap,
+        Rect sourceRect, Rect destRect, Color dark, bool hasEdgeMask, bool hasSideMask)
+    {
+        var (targetWidth, targetHeight, blurAmount) = ComputeEffectTarget(
+            (float)destRect.Width, (float)destRect.Height, sender.Dpi, sender.Device.MaximumBitmapSizeInPixels);
+        try
+        {
+            // Render the blur + mask graph on a bounded offscreen target so oversized or high-DPI
+            // controls never exceed Direct2D's tiling/intermediate surface limits (D2DERR_INTERMEDIATE_TOO_LARGE).
+            using var sourceTarget = new CanvasRenderTarget(sender.Device, targetWidth, targetHeight, 96);
+            using (var sourceSession = sourceTarget.CreateDrawingSession())
+            {
+                sourceSession.Clear(Colors.Transparent);
+                sourceSession.DrawImage(bitmap, new Rect(0, 0, targetWidth, targetHeight), sourceRect);
+            }
+
+            using var blur = new GaussianBlurEffect
+            {
+                Source = sourceTarget,
+                BlurAmount = blurAmount,
+                BorderMode = EffectBorderMode.Hard
+            };
+            using var tint = new ColorSourceEffect { Color = Color.FromArgb(180, dark.R, dark.G, dark.B) };
+            using var themedBlur = new CompositeEffect { Sources = { blur, tint } };
+            using var overlayTarget = new CanvasRenderTarget(sender.Device, targetWidth, targetHeight, 96);
+            using (var overlaySession = overlayTarget.CreateDrawingSession())
+            {
+                overlaySession.Clear(Colors.Transparent);
+                if (hasEdgeMask && _edgeMask != null)
+                {
+                    // The edge mask belongs to the centered image square in the design.
+                    var size = Math.Max((float)targetWidth, targetHeight);
+                    DrawMasked(overlaySession, themedBlur, _edgeMask,
+                        Matrix3x2.CreateScale(size / 509f) * Matrix3x2.CreateTranslation((targetWidth - size) * 0.5f, (targetHeight - size) * 0.5f),
+                        targetWidth, targetHeight);
+                }
+
+                if (hasSideMask && _sideMask != null)
+                {
+                    DrawMasked(overlaySession, themedBlur, _sideMask,
+                        Matrix3x2.CreateScale(targetWidth / 509f, targetHeight / 165f),
+                        targetWidth, targetHeight);
+                }
+            }
+
+            targetSession.DrawImage(overlayTarget, destRect, new Rect(0, 0, targetWidth, targetHeight));
+            targetSession.Flush();
+        }
+        catch (COMException exception) when (!sender.Device.IsDeviceLost(exception.HResult))
+        {
+            IAppHost.TryGetService<ILogger<CoverImageControl>>()?.LogWarning(exception,
+                "媒体封面模糊遮罩渲染失败 (HResult=0x{HResult:X8}, Control={Width}x{Height}, Dpi={Dpi}, Target={TargetWidth}x{TargetHeight})",
+                exception.HResult, destRect.Width, destRect.Height, sender.Dpi, targetWidth, targetHeight);
         }
     }
 
