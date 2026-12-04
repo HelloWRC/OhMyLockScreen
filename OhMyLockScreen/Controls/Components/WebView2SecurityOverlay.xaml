@@ -1,0 +1,136 @@
+<UserControl
+    x:Class="OhMyLockScreen.Controls.Components.WebView2SecurityOverlay"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    xmlns:muxc="using:Microsoft.UI.Xaml.Controls"
+    xmlns:ui="using:OhMyLockScreen.Shared.Controls.UI"
+    mc:Ignorable="d"
+    RequestedTheme="Dark"
+    FontFamily="Microsoft YaHei UI"
+    Foreground="{ThemeResource TextFillColorPrimaryBrush}">
+    <Canvas x:Name="OverlayCanvas">
+        <!-- Frame 32: 鼠标移入或触摸点击进入可交互区域时淡入显示的警告遮罩 -->
+        <Canvas
+            x:Name="InteractionWarningLayer"
+            Visibility="Collapsed"
+            Opacity="0"
+            IsHitTestVisible="False">
+            <Border
+                x:Name="WarningScrim"
+                Background="{ThemeResource SmokeFillColorDefaultBrush}"
+                PointerPressed="OnBlockingSurfacePointerPressed" />
+            <Border
+                x:Name="WarningCard"
+                Padding="16"
+                PointerPressed="OnBlockingSurfacePointerPressed">
+                <Border.Background>
+                    <AcrylicBrush
+                        BackgroundSource="Backdrop"
+                        TintColor="{ThemeResource SystemFillColorCriticalBackground}"
+                        TintOpacity="0.85"
+                        FallbackColor="{ThemeResource SystemFillColorCriticalBackground}" />
+                </Border.Background>
+                <StackPanel
+                    Spacing="8"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center">
+                    <ui:ViewFluentIcon
+                        x:Name="WarningIcon"
+                        Icon="Warning"
+                        FontSize="56"
+                        HorizontalAlignment="Center"
+                        Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
+                    <TextBlock
+                        Text="这不是系统或OhMyLockScreen的界面"
+                        FontSize="32"
+                        FontWeight="Bold"
+                        TextWrapping="Wrap"
+                        TextAlignment="Center"
+                        Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
+                    <TextBlock
+                        FontSize="14"
+                        TextWrapping="Wrap"
+                        TextAlignment="Center"
+                        Foreground="{ThemeResource TextFillColorPrimaryBrush}">
+                        <Run Text="你正在查看第三方网页 " /><Run x:Name="WarningHostRun" FontFamily="Consolas" /><Run Text="，请不要在上面输入密码、PIN 或其它敏感内容。" /><LineBreak /><Run Text="按下 Ctrl+Alt+Del 可以切换至 Windows 安全界面。" />
+                    </TextBlock>
+                    <StackPanel
+                        Orientation="Horizontal"
+                        Spacing="6"
+                        Padding="0,4,0,4"
+                        HorizontalAlignment="Center">
+                        <Button
+                            x:Name="AcknowledgeButton"
+                            Content="好"
+                            MinWidth="120"
+                            Height="32"
+                            Click="OnAcknowledgeClick" />
+                        <Button
+                            x:Name="ExitLockScreenButton"
+                            Content="退出锁屏"
+                            MinWidth="120"
+                            Height="32"
+                            Click="OnExitLockScreenClick" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+        </Canvas>
+
+        <!-- Frame 33: 网页处于输入状态或收到键盘输入时的警告横幅 -->
+        <Grid
+            x:Name="InputWarningHost"
+            Visibility="Collapsed"
+            PointerPressed="OnBlockingSurfacePointerPressed">
+            <muxc:InfoBar
+                x:Name="InputWarningBar"
+                Severity="Error"
+                IsOpen="True"
+                IsClosable="True"
+                Title="你正在向第三方网页输入内容"
+                Message="请勿输入 Windows 密码、PIN 或其他敏感凭据。按下 Ctrl+Alt+Del 可返回系统安全界面。"
+                CloseButtonClick="OnInputWarningCloseButtonClick"
+                Closing="OnInputWarningClosing" />
+        </Grid>
+
+        <!-- Frame 36: 可交互 WebView2 顶部叠加地址栏 -->
+        <Grid
+            x:Name="AddressBar"
+            Background="{ThemeResource SolidBackgroundFillColorBaseBrush}"
+            Padding="8"
+            MinHeight="36"
+            ColumnSpacing="12"
+            PointerPressed="OnBlockingSurfacePointerPressed">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <ui:ViewFluentIcon
+                x:Name="AddressGlobeIcon"
+                Grid.Column="0"
+                Icon="Globe"
+                FontSize="20"
+                Opacity="0.8"
+                VerticalAlignment="Center"
+                Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
+            <TextBlock
+                Grid.Column="1"
+                Text="第三方网页"
+                FontSize="14"
+                Opacity="0.8"
+                VerticalAlignment="Center"
+                Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
+            <TextBlock
+                x:Name="AddressHostText"
+                Grid.Column="2"
+                FontFamily="Consolas"
+                FontSize="14"
+                Opacity="0.8"
+                VerticalAlignment="Center"
+                TextTrimming="CharacterEllipsis"
+                Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
+        </Grid>
+    </Canvas>
+</UserControl>

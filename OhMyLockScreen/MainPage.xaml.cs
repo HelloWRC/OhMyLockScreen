@@ -49,6 +49,7 @@ public sealed partial class MainPage : Page
             OnPreparingDismissal,
             OnDismissalAnimationStarted,
             CompleteDismissalAsync);
+        RootScenePresenter.DismissalRequested += (_, _) => _dismissal.RequestDismissal();
         Loaded += OnLoaded;
         Unloaded += OnUnloaded;
     }

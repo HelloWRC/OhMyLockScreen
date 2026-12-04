@@ -37,6 +37,8 @@ internal sealed class LockScreenDismissalController
 
     internal bool IsDismissalStarted => _isDismissing || Volatile.Read(ref _hasCompletedDismissal) != 0;
 
+    internal void RequestDismissal() => BeginDismissal();
+
     internal LockScreenDismissalController(
         FrameworkElement host,
         ScenePresenter presenter,

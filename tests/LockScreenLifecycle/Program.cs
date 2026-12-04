@@ -147,6 +147,13 @@ if (args.Contains("--scene-only"))
     return;
 }
 
+if (args.Contains("--webview-security-only"))
+{
+    WebView2SecurityTests.Run(Run);
+    Console.WriteLine($"All {passed} WebView2 security checks passed.");
+    return;
+}
+
 if (args.Contains("--dismissal-only"))
 {
     await DismissalTests.RunAsync(Run, RunAsync);
@@ -294,6 +301,7 @@ await SceneTests.RunAsync(Run, RunAsync);
 await SceneMediaImportTests.RunAsync(RunAsync);
 await SceneBlobStorageTests.RunAsync(RunAsync);
 await DismissalTests.RunAsync(Run, RunAsync);
+WebView2SecurityTests.Run(Run);
 VideoBackgroundTests.Run(Run);
 BackgroundParallaxTests.Run(Run);
 LayerParallaxTests.Run(Run);

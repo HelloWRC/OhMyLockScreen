@@ -34,6 +34,8 @@
     <Compile Include="../../OhMyLockScreen/Helpers/UI/ScenePreviewCardInteractionState.cs" Link="Helpers/UI/ScenePreviewCardInteractionState.cs" />
     <Compile Include="../../OhMyLockScreen/Helpers/UI/ScenePreviewCardMotion.cs" Link="Helpers/UI/ScenePreviewCardMotion.cs" />
     <Compile Include="../../OhMyLockScreen/Helpers/UI/SceneSaveToastTracker.cs" Link="Helpers/UI/SceneSaveToastTracker.cs" />
+    <Compile Include="../../OhMyLockScreen/Helpers/UI/WebView2SecurityState.cs" Link="Helpers/UI/WebView2SecurityState.cs" />
+    <Compile Include="../../OhMyLockScreen/Helpers/UI/WebView2SecurityOverlayLayout.cs" Link="Helpers/UI/WebView2SecurityOverlayLayout.cs" />
   </ItemGroup>
   <ItemGroup>
     <Compile Remove="../../OhMyLockScreen/Controls/SceneManager/**/*.cs" />
@@ -46,6 +48,7 @@
     <Compile Remove="../../OhMyLockScreen/Services/Audio/WindowsAudioSpectrumSource.cs" />
     <Compile Remove="../../OhMyLockScreen/Controls/Components/AudioSpectrum*.cs" />
     <Compile Remove="../../OhMyLockScreen/Controls/Components/WebView2Component.cs" />
+    <Compile Remove="../../OhMyLockScreen/Controls/Components/WebView2SecurityOverlay.xaml.cs" />
     <Compile Remove="../../OhMyLockScreen/Controls/Components/WebView2SettingsControl.cs" />
     <Compile Remove="../../OhMyLockScreen.Shared/Controls/Scene/ComponentPresenter.Stripes.cs" />
     <Compile Remove="../../OhMyLockScreen.Shared/Controls/Media/**/*.cs" />

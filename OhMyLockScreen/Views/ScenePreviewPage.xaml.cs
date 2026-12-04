@@ -34,6 +34,7 @@ public sealed partial class ScenePreviewPage : Page
             this,
             RootScenePresenter,
             onCompleteDismissalAsync: CompletePreviewDismissalAsync);
+        RootScenePresenter.DismissalRequested += (_, _) => _dismissal.RequestDismissal();
         Loaded += OnLoaded;
         Unloaded += OnUnloaded;
     }

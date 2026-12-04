@@ -73,6 +73,16 @@ public sealed partial class ScenePresenter : UserControl, ISceneBlobContext, IDe
 
     public event EventHandler<string>? BackgroundFailed;
 
+    /// <summary>子组件请求退出当前锁屏或预览视图时触发。</summary>
+    public event EventHandler? DismissalRequested;
+
+    /// <summary>场景开始播放解锁退场动画时触发。</summary>
+    public event EventHandler? DismissalStarted;
+
+    public bool IsDismissing { get; private set; }
+
+    public void RequestDismissal() => DismissalRequested?.Invoke(this, EventArgs.Empty);
+
     public ScenePresenter()
     {
         // 在 x:Bind 的 Loading 处理器填充图层前先确保默认深色主题已写入。
@@ -273,6 +283,8 @@ public sealed partial class ScenePresenter : UserControl, ISceneBlobContext, IDe
 
     private Task PlayUnlockAnimationCoreAsync()
     {
+        IsDismissing = true;
+        DismissalStarted?.Invoke(this, EventArgs.Empty);
         StopUnlockReturnAnimation();
         FreezeParallaxMotion();
 
