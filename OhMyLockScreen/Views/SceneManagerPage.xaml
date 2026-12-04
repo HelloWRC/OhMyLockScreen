@@ -19,6 +19,13 @@
                 Content="在文件资源管理器中显示"
                 Click="OnRevealExportedFileClick" />
         </DataTemplate>
+        <DataTemplate x:Key="ExportedDiscussionsLinkTemplate">
+            <HyperlinkButton
+                Margin="0,0,0,12"
+                Padding="0,4"
+                Content="打开讨论区"
+                NavigateUri="https://github.com/HelloWRC/OhMyLockScreen/discussions/categories/%E4%BD%9C%E5%93%81%E5%B1%95%E7%A4%BA" />
+        </DataTemplate>
     </Page.Resources>
     <Grid
         x:Name="PageRoot"
@@ -275,9 +282,17 @@
                 </muxc:ItemsRepeater>
             </ScrollViewer>
 
-            <ui:Empty
-                Text="没有找到匹配的场景"
-                Visibility="{x:Bind ViewModel.IsEmpty, Mode=OneWay, Converter={StaticResource BooleanVisibilityConverter}}" />
+            <StackPanel
+                HorizontalAlignment="Center"
+                VerticalAlignment="Center"
+                Spacing="12"
+                Visibility="{x:Bind ViewModel.IsEmpty, Mode=OneWay, Converter={StaticResource BooleanVisibilityConverter}}">
+                <ui:Empty Text="没有找到匹配的场景" />
+                <Button
+                    HorizontalAlignment="Center"
+                    Content="去讨论区看看"
+                    Click="OnOpenDiscussionsClick" />
+            </StackPanel>
         </Grid>
 
         <!-- 底部状态栏：左侧显示场景数量，右侧显示完整版本号 -->
