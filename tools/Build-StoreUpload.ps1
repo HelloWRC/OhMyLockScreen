@@ -55,6 +55,9 @@ if ($GenerateTestArtifacts) {
     $msbuildArgs += '-p:GenerateTestArtifacts=True'
 }
 
+$hasPreviousCertPassword = Test-Path Env:\PackageCertificatePassword
+$previousCertPassword = if ($hasPreviousCertPassword) { $env:PackageCertificatePassword } else { $null }
+
 if (-not [string]::IsNullOrWhiteSpace($CertificatePath)) {
     if (-not (Test-Path -LiteralPath $CertificatePath)) {
         throw "Signing certificate not found at '$CertificatePath'."
@@ -68,9 +71,21 @@ if (-not [string]::IsNullOrWhiteSpace($CertificatePath)) {
     )
 
     if (-not [string]::IsNullOrEmpty($CertificatePassword)) {
-        $msbuildArgs += "-p:PackageCertificatePassword=$CertificatePassword"
+        # Pass via environment variable instead of -p: so semicolons and other delimiters in the password
+        # are not split by MSBuild's CLI parser or exposed on the command line; escape '%' so '%xx' is preserved.
+        $env:PackageCertificatePassword = $CertificatePassword.Replace('%', '%25')
     }
 }
 
-& $msbuild @msbuildArgs
-exit $LASTEXITCODE
+try {
+    & $msbuild @msbuildArgs
+    exit $LASTEXITCODE
+}
+finally {
+    if ($hasPreviousCertPassword) {
+        $env:PackageCertificatePassword = $previousCertPassword
+    }
+    else {
+        Remove-Item Env:\PackageCertificatePassword -ErrorAction SilentlyContinue
+    }
+}
