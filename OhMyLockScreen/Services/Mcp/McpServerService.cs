@@ -146,6 +146,25 @@ public sealed class McpServerService : IMcpServerService, IHostedService, IDispo
         }
     }
 
+    public void NotifyDesktopDeactivated()
+    {
+        CancellationTokenSource? inFlightStartup;
+        lock (_sync)
+        {
+            if (_disposed || _isStopped || !_desktopActivated)
+            {
+                return;
+            }
+
+            _desktopActivated = false;
+            _startFailedForCurrentEnable = false;
+            inFlightStartup = _startupCts;
+            QueueReconcileLocked();
+        }
+
+        inFlightStartup?.Cancel();
+    }
+
     internal Task WaitForPendingWorkAsync()
     {
         lock (_sync)
@@ -351,7 +370,7 @@ public sealed class McpServerService : IMcpServerService, IHostedService, IDispo
         lock (_sync)
         {
             var enabled = _settingsService.Settings.EnableMcpServer;
-            if (!enabled)
+            if (!enabled || !_desktopActivated)
             {
                 _startFailedForCurrentEnable = false;
                 resetFailureState = true;
@@ -359,7 +378,7 @@ public sealed class McpServerService : IMcpServerService, IHostedService, IDispo
             }
 
             resetFailureState = false;
-            return !_disposed && !_isStopped && _desktopActivated;
+            return !_disposed && !_isStopped;
         }
     }
 

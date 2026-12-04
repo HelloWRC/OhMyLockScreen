@@ -37,6 +37,8 @@ using Windows.ApplicationModel;
 using Windows.ApplicationModel.Activation;
 using Windows.ApplicationModel.DataTransfer;
 using Windows.Storage;
+using Windows.UI.Core.Preview;
+using Windows.UI.ViewManagement;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
 
@@ -1039,6 +1041,173 @@ internal static class McpServerTests
                 !allPayloads.Contains("secret-direct-exception", StringComparison.Ordinal),
                 "Exception messages must never appear in Sentry payloads.");
         });
+
+        await runAsync("Desktop close lifecycle stops MCP on last desktop window close and restarts on reactivation", async () =>
+        {
+            using var queueController = new RealHttpSysTestQueueController();
+            var port = await queueController.ReserveFreePortAsync();
+            var endpointOptions = new McpServerEndpointOptions { Port = port };
+            var app = new App(() => BuildMcpTestHost(queueController, endpointOptions, enableByDefault: true));
+            LockScreenHosting.IsHosted = () => false;
+
+            var firstWindow = Window.Current;
+            app.Launch(new LaunchActivatedEventArgs());
+            var mcpService = IAppHost.GetRequiredService<McpServerService>();
+            await WaitUntilAsync(() => mcpService.State == McpServerState.Running);
+            var firstLease = queueController.LastLease;
+            Check(firstLease is not null && !firstLease.Disposed, "Expected active MCP lease after desktop activation.");
+
+            var secondWindow = new Window();
+            OnWindow(secondWindow, () => app.Launch(new LaunchActivatedEventArgs()));
+            await WaitUntilAsync(() => secondWindow.Content is not null);
+            await mcpService.WaitForPendingWorkAsync();
+            Check(mcpService.State == McpServerState.Running, "MCP should stay running when second desktop window opens.");
+
+            var firstCloseArgs = OnWindow(firstWindow, () => SystemNavigationManagerPreview.GetForCurrentView().RaiseCloseRequested());
+            Check(firstCloseArgs.Deferral is null, "Closing a non-last desktop window should not stop MCP or take a deferral.");
+            OnWindow(firstWindow, firstWindow.Close);
+            await mcpService.WaitForPendingWorkAsync();
+            Check(mcpService.State == McpServerState.Running && !firstLease!.Disposed,
+                "MCP must keep running while another desktop window remains open.");
+
+            var lastCloseArgs = OnWindow(secondWindow, () => SystemNavigationManagerPreview.GetForCurrentView().RaiseCloseRequested());
+            if (lastCloseArgs.Deferral is not null)
+            {
+                await WaitUntilAsync(() => lastCloseArgs.Deferral.IsComplete);
+            }
+
+            await mcpService.WaitForPendingWorkAsync();
+            Check(mcpService.State == McpServerState.Stopped, $"Expected MCP to stop on last desktop window close, got {mcpService.State}.");
+            Check(firstLease!.Disposed, "MCP queue lease must be disposed when last desktop window closes.");
+            OnWindow(secondWindow, secondWindow.Close);
+
+            var thirdWindow = new Window();
+            OnWindow(thirdWindow, () => app.Launch(new LaunchActivatedEventArgs()));
+            await WaitUntilAsync(() => mcpService.State == McpServerState.Running);
+            var secondLease = queueController.LastLease;
+            Check(secondLease is not null && !ReferenceEquals(secondLease, firstLease) && !secondLease.Disposed,
+                "MCP should restart with a fresh lease when desktop is activated again in the same process.");
+
+            OnWindow(thirdWindow, () => ApplicationView.GetForCurrentView().RaiseConsolidated());
+            await WaitUntilAsync(() => mcpService.State == McpServerState.Stopped);
+            Check(secondLease!.Disposed, "MCP lease must be disposed when last desktop view consolidates.");
+            OnWindow(thirdWindow, thirdWindow.Close);
+
+            await app.ExitAsync();
+        });
+
+        await runAsync("McpServerService NotifyDesktopDeactivated cancels in-flight startup and clears prior failure state", async () =>
+        {
+            var openStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var openCanceled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var failFirst = false;
+            var openCalls = 0;
+
+            using var realController = new RealHttpSysTestQueueController();
+            var port = await realController.ReserveFreePortAsync();
+            var endpointOptions = new McpServerEndpointOptions { Port = port };
+            var controller = new CallbackMcpHttpQueueController(async (urlPrefix, cancellationToken) =>
+            {
+                var attempt = Interlocked.Increment(ref openCalls);
+                if (attempt == 1)
+                {
+                    openStarted.TrySetResult();
+                    using var reg = cancellationToken.Register(() => openCanceled.TrySetResult());
+                    await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+                }
+
+                if (failFirst)
+                {
+                    failFirst = false;
+                    throw new McpHttpQueueException("simulated busy port", 32);
+                }
+
+                return await realController.OpenAsync(urlPrefix, cancellationToken);
+            });
+
+            using var host = BuildMcpTestHost(controller, endpointOptions, enableByDefault: true);
+            IAppHost.Host = host;
+            var settingsService = host.Services.GetRequiredService<SettingsService>();
+            await settingsService.LoadSettingsAsync();
+            await host.StartAsync();
+
+            var mcpService = host.Services.GetRequiredService<McpServerService>();
+            mcpService.NotifyDesktopActivated();
+            await openStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Check(mcpService.State == McpServerState.Starting, $"Expected Starting state, got {mcpService.State}.");
+
+            mcpService.NotifyDesktopDeactivated();
+            await openCanceled.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await mcpService.WaitForPendingWorkAsync();
+            Check(mcpService.State == McpServerState.Stopped, $"Expected Stopped after canceling startup, got {mcpService.State}.");
+
+            failFirst = true;
+            mcpService.NotifyDesktopActivated();
+            await mcpService.WaitForPendingWorkAsync();
+            Check(mcpService.State == McpServerState.Failed, $"Expected Failed state, got {mcpService.State}.");
+
+            mcpService.NotifyDesktopDeactivated();
+            await mcpService.WaitForPendingWorkAsync();
+            Check(mcpService.State == McpServerState.Stopped && mcpService.LastError is null,
+                "Deactivating desktop should clear prior startup failure state.");
+
+            mcpService.NotifyDesktopActivated();
+            await mcpService.WaitForPendingWorkAsync();
+            Check(mcpService.State == McpServerState.Running,
+                $"Expected Running after reactivating desktop, got {mcpService.State}: {mcpService.LastError}");
+
+            await host.StopAsync();
+            Check(realController.LastLease?.Disposed == true, "Lease should be disposed when host stops.");
+        });
+    }
+
+    private static T OnWindow<T>(Window window, Func<T> action)
+    {
+        var previous = Window.Current;
+        Window.Current = window;
+        try
+        {
+            return action();
+        }
+        finally
+        {
+            Window.Current = previous;
+        }
+    }
+
+    private static void OnWindow(Window window, Action action)
+    {
+        var previous = Window.Current;
+        Window.Current = window;
+        try
+        {
+            action();
+        }
+        finally
+        {
+            Window.Current = previous;
+        }
+    }
+
+    private static async Task WaitUntilAsync(Func<bool> predicate, int timeoutMs = 5000)
+    {
+        var deadline = Environment.TickCount64 + timeoutMs;
+        while (!predicate())
+        {
+            if (Environment.TickCount64 >= deadline)
+            {
+                throw new TimeoutException("Timed out waiting for MCP lifecycle condition.");
+            }
+
+            await Task.Delay(15);
+        }
+    }
+
+    private sealed class CallbackMcpHttpQueueController(
+        Func<string, CancellationToken, Task<IMcpHttpQueueLease>> openAsync) : IMcpHttpQueueController
+    {
+        public Task<IMcpHttpQueueLease> OpenAsync(string urlPrefix, CancellationToken cancellationToken) =>
+            openAsync(urlPrefix, cancellationToken);
     }
 
     private static IHost BuildMcpTestHost(

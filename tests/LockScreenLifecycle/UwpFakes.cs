@@ -916,8 +916,13 @@ namespace Windows.UI.ViewManagement
 
     public sealed class ApplicationView
     {
-        private static ApplicationView _current = new();
-        public static ApplicationView GetForCurrentView() => _current;
+        private static ApplicationView _fallback = new();
+        private static global::System.Runtime.CompilerServices.ConditionalWeakTable<Windows.UI.Xaml.Window, ApplicationView> _views = new();
+
+        public static ApplicationView GetForCurrentView() =>
+            Windows.UI.Xaml.Window.Current is { } window
+                ? _views.GetValue(window, static _ => new ApplicationView())
+                : _fallback;
 
         public bool IsFullScreenMode { get; set; }
         public bool AllowFullScreen { get; set; } = true;
@@ -955,7 +960,11 @@ namespace Windows.UI.ViewManagement
             IsFullScreenMode = false;
         }
 
-        internal static void Reset() => _current = new();
+        internal static void Reset()
+        {
+            _fallback = new();
+            _views = new();
+        }
     }
 }
 
@@ -973,8 +982,13 @@ namespace Windows.UI.Core.Preview
 
     public sealed class SystemNavigationManagerPreview
     {
-        private static SystemNavigationManagerPreview _current = new();
-        public static SystemNavigationManagerPreview GetForCurrentView() => _current;
+        private static SystemNavigationManagerPreview _fallback = new();
+        private static global::System.Runtime.CompilerServices.ConditionalWeakTable<Windows.UI.Xaml.Window, SystemNavigationManagerPreview> _managers = new();
+
+        public static SystemNavigationManagerPreview GetForCurrentView() =>
+            Windows.UI.Xaml.Window.Current is { } window
+                ? _managers.GetValue(window, static _ => new SystemNavigationManagerPreview())
+                : _fallback;
 
         public event EventHandler<SystemNavigationCloseRequestedPreviewEventArgs>? CloseRequested;
         public int CloseRequestedSubscribers => CloseRequested?.GetInvocationList().Length ?? 0;
@@ -986,7 +1000,11 @@ namespace Windows.UI.Core.Preview
             return args;
         }
 
-        internal static void Reset() => _current = new();
+        internal static void Reset()
+        {
+            _fallback = new();
+            _managers = new();
+        }
     }
 }
 

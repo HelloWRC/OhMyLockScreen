@@ -43,6 +43,8 @@ public sealed partial class App : Application
     private const string UnhandledExceptionToastTitle = "应用发生未处理异常";
     private readonly ConditionalWeakTable<Window, ViewActivation> _viewActivations = new();
     private readonly ConditionalWeakTable<Window, PendingUnhandledException> _pendingUnhandledExceptions = new();
+    private readonly object _desktopWindowSync = new();
+    private readonly HashSet<Window> _activeDesktopWindows = [];
     private volatile bool _desktopActivated;
 
     private sealed class ViewActivation
@@ -204,11 +206,13 @@ public sealed partial class App : Application
                 state.DesktopCloseHooks = null;
                 IAppHost.TryGetService<ScenePackageImportQueue>()?.Clear(currentWindow);
                 StopEditorWindowProbe(state);
-                if (state.IsDesktop &&
-                    !_isExiting &&
-                    IAppHost.TryGetService<IAppUpdateService>() is { HasPendingDeploy: true } updateService)
+                if (state.IsDesktop && !_isExiting)
                 {
-                    _ = updateService.TryRequestDeployOnEditorClosingAsync(TimeSpan.FromSeconds(4));
+                    _ = NotifyMcpIfLastDesktopWindowClosed(currentWindow);
+                    if (IAppHost.TryGetService<IAppUpdateService>() is { HasPendingDeploy: true } updateService)
+                    {
+                        _ = updateService.TryRequestDeployOnEditorClosingAsync(TimeSpan.FromSeconds(4));
+                    }
                 }
             };
             return state;
@@ -282,6 +286,9 @@ public sealed partial class App : Application
         if (isLockScreen)
         {
             activation.PendingFileImports.Clear();
+            activation.DesktopMcpWindowRegistration?.Dispose();
+            activation.DesktopMcpWindowRegistration = null;
+            _ = NotifyMcpIfLastDesktopWindowClosed(window);
             activation.DesktopUpdatePresenter?.Dispose();
             activation.DesktopUpdatePresenter = null;
             activation.DesktopCloseHooks?.Dispose();
@@ -360,13 +367,14 @@ public sealed partial class App : Application
         if (!isLockScreen && !_isExiting && !activation.IsClosed)
         {
             _desktopActivated = true;
+            MarkDesktopWindowActive(window);
             activation.DesktopMcpWindowRegistration ??=
                 IAppHost.TryGetService<ISceneEditorSessionService>()?.RegisterDesktopWindow(window, rootFrame);
+            activation.DesktopCloseHooks ??= AttachDesktopCloseLifecycle(window, activation);
             var updateService = IAppHost.TryGetService<IAppUpdateService>();
             if (updateService is not null)
             {
                 activation.DesktopUpdatePresenter ??= new AppUpdateToastPresenter(window, rootFrame, updateService);
-                activation.DesktopCloseHooks ??= AttachDesktopCloseLifecycle(activation);
                 if (!activation.HasCheckedUpdateOnOpen)
                 {
                     activation.HasCheckedUpdateOnOpen = true;
@@ -380,7 +388,7 @@ public sealed partial class App : Application
         }
     }
 
-    private IDisposable AttachDesktopCloseLifecycle(ViewActivation activation)
+    private IDisposable AttachDesktopCloseLifecycle(Window window, ViewActivation activation)
     {
         SystemNavigationManagerPreview? previewNavigation = null;
         ApplicationView? applicationView = null;
@@ -392,7 +400,12 @@ public sealed partial class App : Application
                 return;
             }
 
-            if (IAppHost.TryGetService<IAppUpdateService>() is not { HasPendingDeploy: true } updateService)
+            var mcpStopTask = NotifyMcpIfLastDesktopWindowClosed(window);
+            var updateService = IAppHost.TryGetService<IAppUpdateService>() is { HasPendingDeploy: true } pendingUpdate
+                ? pendingUpdate
+                : null;
+            var needWaitMcp = mcpStopTask is not null && !mcpStopTask.IsCompleted;
+            if (!needWaitMcp && updateService is null)
             {
                 return;
             }
@@ -400,7 +413,22 @@ public sealed partial class App : Application
             var deferral = args.GetDeferral();
             try
             {
-                await updateService.TryRequestDeployOnEditorClosingAsync(TimeSpan.FromSeconds(4));
+                if (needWaitMcp)
+                {
+                    try
+                    {
+                        await mcpStopTask!.WaitAsync(TimeSpan.FromSeconds(2));
+                    }
+                    catch (Exception exception)
+                    {
+                        LogLifecycleError(exception, "关闭编辑器时停止 MCP 服务失败");
+                    }
+                }
+
+                if (updateService is not null)
+                {
+                    await updateService.TryRequestDeployOnEditorClosingAsync(TimeSpan.FromSeconds(4));
+                }
             }
             catch (Exception exception)
             {
@@ -419,6 +447,7 @@ public sealed partial class App : Application
                 return;
             }
 
+            _ = NotifyMcpIfLastDesktopWindowClosed(window);
             if (IAppHost.TryGetService<IAppUpdateService>() is { HasPendingDeploy: true } updateService)
             {
                 _ = updateService.TryRequestDeployOnEditorClosingAsync(TimeSpan.FromSeconds(4));
@@ -459,6 +488,41 @@ public sealed partial class App : Application
                 applicationView.Consolidated -= OnConsolidated;
             }
         });
+    }
+
+    private void MarkDesktopWindowActive(Window window)
+    {
+        lock (_desktopWindowSync)
+        {
+            _activeDesktopWindows.Add(window);
+        }
+    }
+
+    private bool TryRemoveActiveDesktopWindow(Window window, out bool hasRemainingDesktopWindows)
+    {
+        lock (_desktopWindowSync)
+        {
+            var removed = _activeDesktopWindows.Remove(window);
+            hasRemainingDesktopWindows = _activeDesktopWindows.Count > 0;
+            return removed;
+        }
+    }
+
+    private Task? NotifyMcpIfLastDesktopWindowClosed(Window window)
+    {
+        if (!TryRemoveActiveDesktopWindow(window, out var hasRemainingDesktopWindows) ||
+            hasRemainingDesktopWindows)
+        {
+            return null;
+        }
+
+        if (IAppHost.TryGetService<McpServerService>() is not { } mcpService)
+        {
+            return null;
+        }
+
+        mcpService.NotifyDesktopDeactivated();
+        return mcpService.WaitForPendingWorkAsync();
     }
 
     private sealed class DesktopLifecycleHook(Action dispose) : IDisposable
