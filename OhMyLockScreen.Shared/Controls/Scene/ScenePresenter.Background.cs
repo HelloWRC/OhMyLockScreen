@@ -105,7 +105,13 @@ public sealed partial class ScenePresenter
             nameof(BackgroundSettings.Mode) when SuppressParallaxWithoutBackground => RefreshBackgroundMode,
             _ => RefreshBackgroundSettings
         };
-        if (Dispatcher.HasThreadAccess)
+        var dispatcher = TryGetBackgroundDispatcher();
+        if (dispatcher == null || !TryGetThreadAccess(dispatcher, out var hasThreadAccess))
+        {
+            return;
+        }
+
+        if (hasThreadAccess)
         {
             refresh();
         }
@@ -207,7 +213,13 @@ public sealed partial class ScenePresenter
             }
         }
 
-        if (Dispatcher.HasThreadAccess)
+        var dispatcher = TryGetBackgroundDispatcher();
+        if (dispatcher == null || !TryGetThreadAccess(dispatcher, out var hasThreadAccess))
+        {
+            return;
+        }
+
+        if (hasThreadAccess)
         {
             ApplyIfCurrent();
         }
@@ -215,7 +227,7 @@ public sealed partial class ScenePresenter
         {
             try
             {
-                await Dispatcher.RunAsync(CoreDispatcherPriority.Normal, ApplyIfCurrent);
+                await dispatcher.RunAsync(CoreDispatcherPriority.Normal, ApplyIfCurrent);
             }
             catch (Exception exception)
             {
@@ -386,32 +398,89 @@ public sealed partial class ScenePresenter
 
     private async void OnBackgroundSuspending(object sender, SuspendingEventArgs args)
     {
-        if (Dispatcher.HasThreadAccess)
+        if (!IsActive)
         {
-            PauseBackground();
+            return;
         }
-        else
+
+        var lifetime = _backgroundLifetime;
+        var dispatcher = TryGetBackgroundDispatcher();
+        if (dispatcher == null || !TryGetThreadAccess(dispatcher, out var hasThreadAccess))
         {
-            var deferral = args.SuspendingOperation.GetDeferral();
-            var lifetime = _backgroundLifetime;
+            return;
+        }
+
+        if (hasThreadAccess)
+        {
+            TryPauseBackground(lifetime);
+            return;
+        }
+
+        SuspendingDeferral? deferral = null;
+        try
+        {
+            deferral = args?.SuspendingOperation?.GetDeferral();
+            await dispatcher.RunAsync(CoreDispatcherPriority.Normal, () => TryPauseBackground(lifetime));
+        }
+        catch (Exception exception)
+        {
+            Debug.WriteLine($"无法暂停背景播放：{exception}");
+        }
+        finally
+        {
             try
             {
-                await Dispatcher.RunAsync(CoreDispatcherPriority.Normal, () =>
-                {
-                    if (IsActive && lifetime == _backgroundLifetime)
-                    {
-                        PauseBackground();
-                    }
-                });
+                deferral?.Complete();
             }
             catch (Exception exception)
             {
-                Debug.WriteLine($"无法暂停背景播放：{exception}");
+                Debug.WriteLine($"无法完成背景挂起延迟：{exception}");
             }
-            finally
-            {
-                deferral.Complete();
-            }
+        }
+    }
+
+    private CoreDispatcher? TryGetBackgroundDispatcher()
+    {
+        try
+        {
+            return Dispatcher;
+        }
+        catch (Exception exception)
+        {
+            Debug.WriteLine($"无法获取背景调度器：{exception}");
+            return null;
+        }
+    }
+
+    private static bool TryGetThreadAccess(CoreDispatcher dispatcher, out bool hasThreadAccess)
+    {
+        try
+        {
+            hasThreadAccess = dispatcher.HasThreadAccess;
+            return true;
+        }
+        catch (Exception exception)
+        {
+            Debug.WriteLine($"无法检查背景调度器线程访问权限：{exception}");
+            hasThreadAccess = false;
+            return false;
+        }
+    }
+
+    private void TryPauseBackground(int lifetime)
+    {
+        if (!IsActive || lifetime != _backgroundLifetime)
+        {
+            return;
+        }
+
+        try
+        {
+            PauseBackground();
+        }
+        catch (Exception exception)
+        {
+            Debug.WriteLine($"无法暂停背景播放：{exception}");
         }
     }
 
@@ -458,10 +527,16 @@ public sealed partial class ScenePresenter
 
     private async void DispatchBackground(Action action)
     {
+        var dispatcher = TryGetBackgroundDispatcher();
+        if (dispatcher == null)
+        {
+            return;
+        }
+
         var lifetime = _backgroundLifetime;
         try
         {
-            await Dispatcher.RunAsync(CoreDispatcherPriority.Normal, () =>
+            await dispatcher.RunAsync(CoreDispatcherPriority.Normal, () =>
             {
                 if (IsActive && lifetime == _backgroundLifetime)
                 {

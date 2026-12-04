@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using OhMyLockScreen.Abstractions.Services.Update;
 using OhMyLockScreen.Services;
 using Sentry;
 using Windows.ApplicationModel.Core;
@@ -70,6 +71,13 @@ public sealed partial class App
             }
 
             SaveSettingsSafely("应用退出");
+            if (_desktopActivated &&
+                _host?.Services.GetService<IAppUpdateService>() is { HasPendingDeploy: true } updateService)
+            {
+                await updateService.TryRequestDeployOnEditorClosingAsync(TimeSpan.FromSeconds(4))
+                    .WaitAsync(timeout.Token);
+            }
+
             if (_host != null)
             {
                 // WaitAsync also bounds hosted services that ignore cancellation.

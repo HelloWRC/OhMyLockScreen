@@ -42,6 +42,7 @@ internal sealed class TestEnvironment : IDisposable
         CoreApplication.ExitCalls = 0;
         Windows.UI.ViewManagement.ApplicationView.Reset();
         Windows.UI.Core.SystemNavigationManager.Reset();
+        Windows.UI.Core.Preview.SystemNavigationManagerPreview.Reset();
         Windows.ApplicationModel.DataTransfer.Clipboard.Reset();
         Storyboard.LastCreated = null;
         Storyboard.FailOnBegin = false;

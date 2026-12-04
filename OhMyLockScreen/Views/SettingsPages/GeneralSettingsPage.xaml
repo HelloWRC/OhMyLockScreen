@@ -33,6 +33,61 @@
                             IsOn="{x:Bind Settings.CompatibilityUnlockMode, Mode=TwoWay}" />
                     </toolkit:SettingsCard>
                     <toolkit:SettingsExpander
+                        x:Name="UpdateSettingsExpander"
+                        Header="软件更新"
+                        Description="{x:Bind UpdateSectionDescription, Mode=OneWay}"
+                        IsExpanded="True">
+                        <toolkit:SettingsExpander.Content>
+                            <Button
+                                x:Name="UpdateActionButton"
+                                Click="OnUpdateActionClick"
+                                IsEnabled="{x:Bind CanInvokeUpdateAction, Mode=OneWay}"
+                                AutomationProperties.Name="{x:Bind UpdateActionButtonText, Mode=OneWay}">
+                                <StackPanel Orientation="Horizontal">
+                                    <muxc:ProgressRing
+                                        Width="16"
+                                        Height="16"
+                                        Margin="0 0 8 0"
+                                        IsActive="{x:Bind IsUpdateBusy, Mode=OneWay}"
+                                        Visibility="{x:Bind IsUpdateBusy, Mode=OneWay, Converter={StaticResource BooleanVisibilityConverter}}" />
+                                    <TextBlock Text="{x:Bind UpdateActionButtonText, Mode=OneWay}" />
+                                </StackPanel>
+                            </Button>
+                        </toolkit:SettingsExpander.Content>
+                        <toolkit:SettingsExpander.Items>
+                            <toolkit:SettingsCard
+                                x:Name="AutoCheckUpdatesCard"
+                                Header="自动检测更新"
+                                Description="每次打开编辑器时自动检查一次更新，并在发现新版本时提示下载。"
+                                IsEnabled="{x:Bind CanAutoUpdate, Mode=OneWay}">
+                                <ToggleSwitch
+                                    x:Name="AutoCheckUpdatesToggleSwitch"
+                                    AutomationProperties.Name="自动检测更新"
+                                    IsEnabled="{x:Bind CanAutoUpdate, Mode=OneWay}"
+                                    IsOn="{x:Bind Settings.AutoCheckUpdates, Mode=TwoWay}" />
+                            </toolkit:SettingsCard>
+                            <toolkit:SettingsCard
+                                x:Name="AutoDownloadUpdatesCard"
+                                Header="自动下载更新"
+                                Description="检查到可用更新后自动下载更新，并在关闭编辑器后自动安装。请注意部分关键更新将始终自动下载并安装。"
+                                IsEnabled="{x:Bind CanAutoDownloadUpdates, Mode=OneWay}">
+                                <ToggleSwitch
+                                    x:Name="AutoDownloadUpdatesToggleSwitch"
+                                    AutomationProperties.Name="自动下载更新"
+                                    IsEnabled="{x:Bind CanAutoDownloadUpdates, Mode=OneWay}"
+                                    IsOn="{x:Bind Settings.AutoDownloadUpdates, Mode=TwoWay}" />
+                            </toolkit:SettingsCard>
+                        </toolkit:SettingsExpander.Items>
+                    </toolkit:SettingsExpander>
+                    <muxc:InfoBar
+                        x:Name="UpdateErrorInfoBar"
+                        Title="软件更新失败"
+                        Severity="Error"
+                        IsClosable="False"
+                        IsOpen="{x:Bind HasUpdateError, Mode=OneWay}"
+                        Message="{x:Bind UpdateErrorMessage, Mode=OneWay}"
+                        Visibility="{x:Bind HasUpdateError, Mode=OneWay, Converter={StaticResource BooleanVisibilityConverter}}" />
+                    <toolkit:SettingsExpander
                         x:Name="McpSettingsExpander"
                         Header="启用本地 MCP 服务"
                         Description="{x:Bind McpServiceDescription}"

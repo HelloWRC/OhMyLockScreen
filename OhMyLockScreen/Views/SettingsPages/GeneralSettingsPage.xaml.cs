@@ -1,8 +1,10 @@
 using System.ComponentModel;
 using FluentIcons.Common;
 using OhMyLockScreen.Abstractions.Services.Mcp;
+using OhMyLockScreen.Abstractions.Services.Update;
 using OhMyLockScreen.Models;
 using OhMyLockScreen.Models.Mcp;
+using OhMyLockScreen.Models.Update;
 using OhMyLockScreen.Services;
 using OhMyLockScreen.Shared;
 using OhMyLockScreen.Shared.Abstractions.Controls;
@@ -21,6 +23,9 @@ namespace OhMyLockScreen.Views.SettingsPages;
 public sealed partial class GeneralSettingsPage : SettingsPageBase
 {
     private const string McpDisabledEndpointText = "未启用 MCP";
+    private const string DefaultUpdateSectionDescription = "通过 Microsoft Store 自动检测、下载并安装应用更新。";
+    private const string AutoUpdateDisabledDescription =
+        "当前系统不允许软件自动更新（可能已在 Microsoft Store 关闭“应用更新”或正使用按流量计费网络）。点击右侧按钮可前往 Microsoft Store 手动检查更新。";
 
     public static readonly DependencyProperty HasMcpErrorProperty = DependencyProperty.Register(
         nameof(HasMcpError),
@@ -40,7 +45,57 @@ public sealed partial class GeneralSettingsPage : SettingsPageBase
         typeof(GeneralSettingsPage),
         new PropertyMetadata(McpDisabledEndpointText));
 
+    public static readonly DependencyProperty CanAutoUpdateProperty = DependencyProperty.Register(
+        nameof(CanAutoUpdate),
+        typeof(bool),
+        typeof(GeneralSettingsPage),
+        new PropertyMetadata(false));
+
+    public static readonly DependencyProperty CanAutoDownloadUpdatesProperty = DependencyProperty.Register(
+        nameof(CanAutoDownloadUpdates),
+        typeof(bool),
+        typeof(GeneralSettingsPage),
+        new PropertyMetadata(false));
+
+    public static readonly DependencyProperty CanInvokeUpdateActionProperty = DependencyProperty.Register(
+        nameof(CanInvokeUpdateAction),
+        typeof(bool),
+        typeof(GeneralSettingsPage),
+        new PropertyMetadata(false));
+
+    public static readonly DependencyProperty IsUpdateBusyProperty = DependencyProperty.Register(
+        nameof(IsUpdateBusy),
+        typeof(bool),
+        typeof(GeneralSettingsPage),
+        new PropertyMetadata(false));
+
+    public static readonly DependencyProperty UpdateActionButtonTextProperty = DependencyProperty.Register(
+        nameof(UpdateActionButtonText),
+        typeof(string),
+        typeof(GeneralSettingsPage),
+        new PropertyMetadata("检查更新"));
+
+    public static readonly DependencyProperty UpdateSectionDescriptionProperty = DependencyProperty.Register(
+        nameof(UpdateSectionDescription),
+        typeof(string),
+        typeof(GeneralSettingsPage),
+        new PropertyMetadata(DefaultUpdateSectionDescription));
+
+    public static readonly DependencyProperty HasUpdateErrorProperty = DependencyProperty.Register(
+        nameof(HasUpdateError),
+        typeof(bool),
+        typeof(GeneralSettingsPage),
+        new PropertyMetadata(false));
+
+    public static readonly DependencyProperty UpdateErrorMessageProperty = DependencyProperty.Register(
+        nameof(UpdateErrorMessage),
+        typeof(string),
+        typeof(GeneralSettingsPage),
+        new PropertyMetadata(string.Empty));
+
     private readonly IMcpServerService? _mcpServer;
+    private readonly IAppUpdateService? _updateService;
+    private Window? _window;
     private bool _isConfirmingMcpEnable;
 
     public Settings Settings { get; }
@@ -68,14 +123,64 @@ public sealed partial class GeneralSettingsPage : SettingsPageBase
         private set => SetValue(McpErrorMessageProperty, value);
     }
 
+    public bool CanAutoUpdate
+    {
+        get => (bool)(GetValue(CanAutoUpdateProperty) ?? false);
+        private set => SetValue(CanAutoUpdateProperty, value);
+    }
+
+    public bool CanAutoDownloadUpdates
+    {
+        get => (bool)(GetValue(CanAutoDownloadUpdatesProperty) ?? false);
+        private set => SetValue(CanAutoDownloadUpdatesProperty, value);
+    }
+
+    public bool CanInvokeUpdateAction
+    {
+        get => (bool)(GetValue(CanInvokeUpdateActionProperty) ?? false);
+        private set => SetValue(CanInvokeUpdateActionProperty, value);
+    }
+
+    public bool IsUpdateBusy
+    {
+        get => (bool)(GetValue(IsUpdateBusyProperty) ?? false);
+        private set => SetValue(IsUpdateBusyProperty, value);
+    }
+
+    public string UpdateActionButtonText
+    {
+        get => (string)(GetValue(UpdateActionButtonTextProperty) ?? "检查更新");
+        private set => SetValue(UpdateActionButtonTextProperty, value);
+    }
+
+    public string UpdateSectionDescription
+    {
+        get => (string)(GetValue(UpdateSectionDescriptionProperty) ?? DefaultUpdateSectionDescription);
+        private set => SetValue(UpdateSectionDescriptionProperty, value);
+    }
+
+    public bool HasUpdateError
+    {
+        get => (bool)(GetValue(HasUpdateErrorProperty) ?? false);
+        private set => SetValue(HasUpdateErrorProperty, value);
+    }
+
+    public string UpdateErrorMessage
+    {
+        get => (string)(GetValue(UpdateErrorMessageProperty) ?? string.Empty);
+        private set => SetValue(UpdateErrorMessageProperty, value);
+    }
+
     public GeneralSettingsPage()
     {
         Settings = IAppHost.GetRequiredService<SettingsService>().Settings;
         _mcpServer = IAppHost.TryGetService<IMcpServerService>();
+        _updateService = IAppHost.TryGetService<IAppUpdateService>();
         InitializeComponent();
         Loaded += OnLoaded;
         Unloaded += OnUnloaded;
         UpdateMcpState();
+        UpdateAppUpdateState();
     }
 
     private void OnLoaded(object sender, RoutedEventArgs args)
@@ -83,13 +188,28 @@ public sealed partial class GeneralSettingsPage : SettingsPageBase
         Settings.PropertyChanged -= OnSettingsPropertyChanged;
         Settings.PropertyChanged += OnSettingsPropertyChanged;
 
+        _window = Window.Current;
+        if (_window is not null)
+        {
+            _window.Activated -= OnWindowActivated;
+            _window.Activated += OnWindowActivated;
+        }
+
         if (_mcpServer is not null)
         {
             _mcpServer.StateChanged -= OnMcpStateChanged;
             _mcpServer.StateChanged += OnMcpStateChanged;
         }
 
+        if (_updateService is not null)
+        {
+            _updateService.StateChanged -= OnUpdateStateChanged;
+            _updateService.StateChanged += OnUpdateStateChanged;
+            _updateService.RefreshSystemCapability();
+        }
+
         UpdateMcpState();
+        UpdateAppUpdateState();
     }
 
     private void OnUnloaded(object sender, RoutedEventArgs args)
@@ -101,17 +221,26 @@ public sealed partial class GeneralSettingsPage : SettingsPageBase
 
         Settings.PropertyChanged -= OnSettingsPropertyChanged;
 
+        if (_window is not null)
+        {
+            _window.Activated -= OnWindowActivated;
+            _window = null;
+        }
+
         if (_isConfirmingMcpEnable)
         {
             EnableMcpDialog.Hide();
         }
 
-        if (_mcpServer is null)
+        if (_mcpServer is not null)
         {
-            return;
+            _mcpServer.StateChanged -= OnMcpStateChanged;
         }
 
-        _mcpServer.StateChanged -= OnMcpStateChanged;
+        if (_updateService is not null)
+        {
+            _updateService.StateChanged -= OnUpdateStateChanged;
+        }
     }
 
     private async void OnMcpEnableToggled(object sender, RoutedEventArgs args)
@@ -198,26 +327,91 @@ public sealed partial class GeneralSettingsPage : SettingsPageBase
         }
     }
 
-    private void OnSettingsPropertyChanged(object? sender, PropertyChangedEventArgs args)
+    private async void OnUpdateActionClick(object sender, RoutedEventArgs args) =>
+        await HandleUpdateActionClickAsync();
+
+    internal async Task HandleUpdateActionClickAsync()
     {
-        if (!string.IsNullOrEmpty(args.PropertyName) &&
-            !string.Equals(args.PropertyName, nameof(Settings.EnableMcpServer), StringComparison.Ordinal))
+        if (_updateService is null)
         {
             return;
         }
 
-        DispatchUpdateMcpState();
+        var canAutoUpdate = _updateService.RefreshSystemCapability();
+        UpdateAppUpdateState();
+        if (!canAutoUpdate)
+        {
+            await _updateService.OpenStorePageAsync();
+            return;
+        }
+
+        var current = _updateService.CurrentState;
+        switch (current.Status)
+        {
+            case AppUpdateStatus.UpdateAvailable:
+                await _updateService.DownloadAvailableUpdatesAsync();
+                break;
+
+            case AppUpdateStatus.ReadyToInstall:
+                await _updateService.DeployDownloadedUpdatesAsync();
+                break;
+
+            case AppUpdateStatus.Failed when current.CanRetryDeploy:
+                await _updateService.DeployDownloadedUpdatesAsync();
+                break;
+
+            case AppUpdateStatus.Failed when current.CanRetryDownload:
+                await _updateService.DownloadAvailableUpdatesAsync();
+                break;
+
+            case AppUpdateStatus.Idle:
+            case AppUpdateStatus.UpToDate:
+            case AppUpdateStatus.Failed:
+                await _updateService.CheckForUpdatesAsync(isManual: true);
+                break;
+        }
+    }
+
+    private void OnSettingsPropertyChanged(object? sender, PropertyChangedEventArgs args)
+    {
+        var isReset = string.IsNullOrEmpty(args.PropertyName);
+        if (isReset || string.Equals(args.PropertyName, nameof(Settings.EnableMcpServer), StringComparison.Ordinal))
+        {
+            DispatchUpdateMcpState();
+        }
+
+        if (isReset || string.Equals(args.PropertyName, nameof(Settings.AutoCheckUpdates), StringComparison.Ordinal))
+        {
+            DispatchUpdateAppUpdateState();
+        }
+    }
+
+    private void OnWindowActivated(object sender, WindowActivatedEventArgs args)
+    {
+        if (args.WindowActivationState == CoreWindowActivationState.Deactivated || !IsLoaded)
+        {
+            return;
+        }
+
+        _updateService?.RefreshSystemCapability();
+        UpdateAppUpdateState();
     }
 
     private void OnMcpStateChanged(object? sender, EventArgs args) => DispatchUpdateMcpState();
 
-    private void DispatchUpdateMcpState()
+    private void OnUpdateStateChanged(object? sender, AppUpdateSnapshot args) => DispatchUpdateAppUpdateState();
+
+    private void DispatchUpdateMcpState() => DispatchIfLoaded(UpdateMcpState);
+
+    private void DispatchUpdateAppUpdateState() => DispatchIfLoaded(UpdateAppUpdateState);
+
+    private void DispatchIfLoaded(Action update)
     {
         if (Dispatcher.HasThreadAccess)
         {
             if (IsLoaded)
             {
-                UpdateMcpState();
+                update();
             }
 
             return;
@@ -227,7 +421,7 @@ public sealed partial class GeneralSettingsPage : SettingsPageBase
         {
             if (IsLoaded)
             {
-                UpdateMcpState();
+                update();
             }
         });
     }
@@ -239,5 +433,122 @@ public sealed partial class GeneralSettingsPage : SettingsPageBase
                        !string.IsNullOrWhiteSpace(_mcpServer.LastError);
         HasMcpError = hasError;
         McpErrorMessage = hasError ? _mcpServer!.LastError! : string.Empty;
+    }
+
+    private void UpdateAppUpdateState()
+    {
+        if (_updateService is null)
+        {
+            CanAutoUpdate = false;
+            CanAutoDownloadUpdates = false;
+            IsUpdateBusy = false;
+            CanInvokeUpdateAction = false;
+            UpdateActionButtonText = "前往商店检查更新";
+            UpdateSectionDescription = AutoUpdateDisabledDescription;
+            HasUpdateError = false;
+            UpdateErrorMessage = string.Empty;
+            return;
+        }
+
+        var snapshot = _updateService.CurrentState;
+        if (!snapshot.CanAutoUpdate)
+        {
+            CanAutoUpdate = false;
+            CanAutoDownloadUpdates = false;
+            IsUpdateBusy = false;
+            CanInvokeUpdateAction = true;
+            UpdateActionButtonText = "前往商店检查更新";
+            UpdateSectionDescription = AutoUpdateDisabledDescription;
+            HasUpdateError = false;
+            UpdateErrorMessage = string.Empty;
+            return;
+        }
+
+        CanAutoUpdate = true;
+        CanAutoDownloadUpdates = Settings.AutoCheckUpdates;
+
+        switch (snapshot.Status)
+        {
+            case AppUpdateStatus.Checking:
+                IsUpdateBusy = true;
+                CanInvokeUpdateAction = false;
+                UpdateActionButtonText = "正在检查…";
+                UpdateSectionDescription = "正在向 Microsoft Store 检查更新…";
+                HasUpdateError = false;
+                UpdateErrorMessage = string.Empty;
+                break;
+
+            case AppUpdateStatus.UpToDate:
+                IsUpdateBusy = false;
+                CanInvokeUpdateAction = true;
+                UpdateActionButtonText = "检查更新";
+                UpdateSectionDescription = "当前已是最新版本。";
+                HasUpdateError = false;
+                UpdateErrorMessage = string.Empty;
+                break;
+
+            case AppUpdateStatus.UpdateAvailable:
+                IsUpdateBusy = false;
+                CanInvokeUpdateAction = true;
+                UpdateActionButtonText = "下载更新";
+                UpdateSectionDescription = "检测到可用的应用更新。";
+                HasUpdateError = false;
+                UpdateErrorMessage = string.Empty;
+                break;
+
+            case AppUpdateStatus.Downloading:
+                var percent = (int)Math.Clamp(
+                    Math.Round((double.IsFinite(snapshot.DownloadProgress) ? snapshot.DownloadProgress : 0d) * 100d,
+                        MidpointRounding.AwayFromZero),
+                    0,
+                    100);
+                IsUpdateBusy = true;
+                CanInvokeUpdateAction = false;
+                UpdateActionButtonText = snapshot.IsProgressIndeterminate ? "正在下载…" : $"正在下载 {percent}%";
+                UpdateSectionDescription = snapshot.IsMandatory ? "正在下载强制更新…" : "正在后台下载应用更新…";
+                HasUpdateError = false;
+                UpdateErrorMessage = string.Empty;
+                break;
+
+            case AppUpdateStatus.ReadyToInstall:
+                IsUpdateBusy = false;
+                CanInvokeUpdateAction = true;
+                UpdateActionButtonText = "重启并安装更新";
+                UpdateSectionDescription = "更新已下载完成，可点击立即重启并安装，或在关闭编辑器后自动部署。";
+                HasUpdateError = false;
+                UpdateErrorMessage = string.Empty;
+                break;
+
+            case AppUpdateStatus.Deploying:
+                IsUpdateBusy = true;
+                CanInvokeUpdateAction = false;
+                UpdateActionButtonText = "正在部署…";
+                UpdateSectionDescription = "正在请求系统部署更新，应用将自动关闭…";
+                HasUpdateError = false;
+                UpdateErrorMessage = string.Empty;
+                break;
+
+            case AppUpdateStatus.Failed:
+                IsUpdateBusy = false;
+                CanInvokeUpdateAction = true;
+                UpdateActionButtonText = snapshot.CanRetryDeploy
+                    ? "重试部署"
+                    : snapshot.CanRetryDownload
+                        ? "重试下载"
+                        : "检查更新";
+                UpdateSectionDescription = DefaultUpdateSectionDescription;
+                HasUpdateError = !string.IsNullOrWhiteSpace(snapshot.LastError);
+                UpdateErrorMessage = snapshot.LastError ?? string.Empty;
+                break;
+
+            default:
+                IsUpdateBusy = false;
+                CanInvokeUpdateAction = true;
+                UpdateActionButtonText = "检查更新";
+                UpdateSectionDescription = DefaultUpdateSectionDescription;
+                HasUpdateError = false;
+                UpdateErrorMessage = string.Empty;
+                break;
+        }
     }
 }

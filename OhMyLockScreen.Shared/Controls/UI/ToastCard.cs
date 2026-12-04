@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Diagnostics;
 using Microsoft.UI.Xaml.Controls;
 using OhMyLockScreen.Shared.Helpers.UI;
@@ -56,6 +57,7 @@ internal sealed class ToastCard : Grid, IDisposable
             Title = message.Title,
             Message = message.Message,
             Severity = message.Severity,
+            Content = message.Content,
             ActionButton = message.ActionContent,
             IsClosable = message.CanUserClose,
             IsOpen = true
@@ -82,6 +84,7 @@ internal sealed class ToastCard : Grid, IDisposable
         _info.Closing += OnInfoClosing;
         _body.AddHandler(PointerPressedEvent, _pressedHandler, true);
         Message.Closed += OnMessageClosed;
+        Message.PropertyChanged += OnMessagePropertyChanged;
     }
 
     private void OnLoaded(object sender, RoutedEventArgs args)
@@ -117,6 +120,38 @@ internal sealed class ToastCard : Grid, IDisposable
     private void OnInfoClosing(InfoBar sender, InfoBarClosingEventArgs args) => args.Cancel = true;
 
     private void OnMessageClosed(object? sender, EventArgs args) => Dispatch(BeginClose);
+
+    private void OnMessagePropertyChanged(object? sender, PropertyChangedEventArgs args)
+    {
+        var propertyName = args.PropertyName;
+        Dispatch(() =>
+        {
+            if (_closing || _disposed)
+            {
+                return;
+            }
+
+            if (string.IsNullOrEmpty(propertyName) || propertyName == nameof(ToastMessage.Title))
+            {
+                _info.Title = Message.Title;
+            }
+
+            if (string.IsNullOrEmpty(propertyName) || propertyName == nameof(ToastMessage.Message))
+            {
+                _info.Message = Message.Message;
+            }
+
+            if (string.IsNullOrEmpty(propertyName) || propertyName == nameof(ToastMessage.Severity))
+            {
+                _info.Severity = Message.Severity;
+            }
+
+            if (string.IsNullOrEmpty(propertyName) || propertyName == nameof(ToastMessage.Content))
+            {
+                _info.Content = Message.Content;
+            }
+        });
+    }
 
     private void Dispatch(Action action)
     {
@@ -439,9 +474,11 @@ internal sealed class ToastCard : Grid, IDisposable
         _adorner.RestoreBody(this, _body);
         _interacting = false;
         _lifetime.Dispose();
+        Message.PropertyChanged -= OnMessagePropertyChanged;
         Message.Closed -= OnMessageClosed;
         _info.CloseButtonClick -= OnCloseButtonClick;
         _info.Closing -= OnInfoClosing;
+        _info.Content = null;
         _info.ActionButton = null;
         _body.RemoveHandler(PointerPressedEvent, _pressedHandler);
         Loaded -= OnLoaded;

@@ -4,6 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using System.Runtime.InteropServices;
 using System.Text;
 using OhMyLockScreen.Services;
 using OhMyLockScreen.Services.FeatureHost;
@@ -584,6 +585,139 @@ internal static class VideoBackgroundTests
                 Windows.Graphics.Display.DisplayInformation.FailGetForCurrentView = false;
             }
         });
+
+        run("Closing the owning window without Unloaded deactivates video playback and unsubscribes lifecycle handlers", () =>
+        {
+            using var fixture = new Fixture();
+            var view = fixture.View;
+            view.Initialize("window-close");
+            var player = view.MediaPlayer!;
+            var chain = view.GetSwapChain()!;
+
+            Check(player.IsPlaying && !player.IsDisposed,
+                "Video did not start playing before window close.");
+            Check(fixture.Application.SuspendingSubscribers == 1 && fixture.Application.ResumingSubscribers == 1,
+                "Loaded presenter did not subscribe to application Suspending/Resuming.");
+            Check(Window.Current.ClosedSubscribers == 1,
+                "Loaded presenter did not subscribe to Window.Closed.");
+
+            Window.Current.Close();
+
+            Check(player.IsDisposed && player.LibVlc.IsDisposed,
+                "Window.Closed did not release the active VLC player.");
+            Check(chain.IsDisposed && view.GetSwapChain() == null,
+                "Window.Closed did not dispose the video swapchain.");
+            Check(fixture.Application.SuspendingSubscribers == 0 && fixture.Application.ResumingSubscribers == 0,
+                "Window.Closed leaked application Suspending/Resuming subscriptions.");
+            Check(Window.Current.ClosedSubscribers == 0,
+                "Window.Closed leaked the Window.Closed subscription.");
+
+            fixture.Application.Suspend();
+            fixture.Application.Resume();
+            fixture.Presenter.Dispatcher.Drain();
+            Check(view.MediaPlayer == null && view.GetSwapChain() == null,
+                "Suspend/Resume after Window.Closed recreated video playback.");
+
+            fixture.Presenter.Unload();
+        });
+
+        run("Background suspending and resuming tolerate missing dispatchers, COM failures, and missing deferrals", () =>
+        {
+            using var syncContext = new CapturingSynchronizationContext();
+
+            // 1. Null Dispatcher during Suspending and Resuming.
+            using (var fixture = new Fixture())
+            {
+                fixture.View.Initialize("null-dispatcher");
+                fixture.Presenter.Dispatcher = null!;
+                fixture.Application.Suspend();
+                fixture.Application.Resume();
+                syncContext.Drain();
+            }
+
+            // 2. Dispatcher.HasThreadAccess throwing COMException during Suspending.
+            using (var fixture = new Fixture())
+            {
+                fixture.View.Initialize("com-exception-dispatcher");
+                fixture.Presenter.Dispatcher.HasThreadAccessException =
+                    new COMException("Dispatcher is shutting down.", unchecked((int)0x8001010E));
+                fixture.Application.Suspend();
+                syncContext.Drain();
+            }
+
+            // 3. Cross-thread Suspending with null SuspendingOperation, null deferral, and RunAsync failure.
+            using (var fixture = new Fixture())
+            {
+                fixture.View.Initialize("cross-thread-guards");
+                var player = fixture.View.MediaPlayer!;
+                var firstWindow = Window.Current;
+                var otherWindow = new Window();
+
+                Window.Current = otherWindow;
+                fixture.Application.Suspend(new Windows.ApplicationModel.SuspendingEventArgs
+                {
+                    SuspendingOperation = null!
+                });
+                Window.Current = firstWindow;
+                fixture.Presenter.Dispatcher.Drain();
+                syncContext.Drain();
+                Check(!player.IsPlaying,
+                    "Cross-thread suspend with null SuspendingOperation did not pause playback.");
+
+                fixture.Application.Resume();
+                fixture.Presenter.Dispatcher.Drain();
+                syncContext.Drain();
+                Check(player.IsPlaying,
+                    "Resume did not restore playback before null-deferral check.");
+
+                Window.Current = otherWindow;
+                fixture.Application.Suspend(new Windows.ApplicationModel.SuspendingEventArgs
+                {
+                    SuspendingOperation = new Windows.ApplicationModel.SuspendingOperation
+                    {
+                        ReturnNullDeferral = true
+                    }
+                });
+                Window.Current = firstWindow;
+                fixture.Presenter.Dispatcher.Drain();
+                syncContext.Drain();
+                Check(!player.IsPlaying,
+                    "Cross-thread suspend with null deferral did not pause playback.");
+
+                fixture.Application.Resume();
+                fixture.Presenter.Dispatcher.Drain();
+                syncContext.Drain();
+
+                Window.Current = otherWindow;
+                fixture.Presenter.Dispatcher.RunAsyncException =
+                    new COMException("RPC server unavailable.", unchecked((int)0x800706BA));
+                var failedSuspend = fixture.Application.Suspend();
+                Window.Current = firstWindow;
+                syncContext.Drain();
+                Check(failedSuspend.SuspendingOperation.Deferral.IsComplete,
+                    "Failed RunAsync during Suspending leaked the deferral.");
+            }
+        });
+    }
+
+    private sealed class CapturingSynchronizationContext : SynchronizationContext, IDisposable
+    {
+        private readonly SynchronizationContext? _previous = Current;
+        private readonly System.Collections.Concurrent.ConcurrentQueue<(SendOrPostCallback Callback, object? State)> _posts = new();
+
+        public CapturingSynchronizationContext() => SetSynchronizationContext(this);
+
+        public override void Post(SendOrPostCallback d, object? state) => _posts.Enqueue((d, state));
+
+        public void Drain()
+        {
+            while (_posts.TryDequeue(out var item))
+            {
+                item.Callback(item.State);
+            }
+        }
+
+        public void Dispose() => SetSynchronizationContext(_previous);
     }
 
     private static void Check(bool condition, string message)

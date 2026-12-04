@@ -81,6 +81,13 @@ if (args.Contains("--toast-only"))
     return;
 }
 
+if (args.Contains("--update-only"))
+{
+    await AppUpdateTests.RunAsync(Run, RunAsync);
+    Console.WriteLine($"All {passed} app update checks passed using simulated Store and UWP lifecycles.");
+    return;
+}
+
 if (args.Contains("--lock-screen-provider-only"))
 {
     LockScreenReplacementTests.Run(Run);
@@ -262,6 +269,7 @@ await MediaTests.RunAsync(RunAsync);
 BrushSerializationTests.Run(Run);
 BrushEditorTests.Run(Run);
 ToastTests.Run(Run);
+await AppUpdateTests.RunAsync(Run, RunAsync);
 ComponentTests.Run(Run);
 ChainedDecoratorTests.Run(Run);
 DependencyPropertyBindingTests.Run(Run);

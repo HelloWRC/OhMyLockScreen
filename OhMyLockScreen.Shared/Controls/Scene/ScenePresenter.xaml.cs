@@ -7,6 +7,7 @@ using OhMyLockScreen.Shared.Controls.UI;
 using OhMyLockScreen.Shared.FeatureHost;
 using OhMyLockScreen.Shared.Models.Scene;
 using Windows.Foundation;
+using Windows.UI.Core;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
 using Windows.UI.Xaml.Media;
@@ -57,6 +58,7 @@ public sealed partial class ScenePresenter : UserControl, ISceneBlobContext, IDe
         nameof(Scene), typeof(SceneSettings), typeof(ScenePresenter), new PropertyMetadata(null, OnSceneChanged));
 
     private FeatureAttacher? _featureAttacher;
+    private Window? _viewWindow;
     private Storyboard? _unlockReturnStoryboard;
     private Storyboard? _unlockStoryboard;
     private TaskCompletionSource? _unlockCompletion;
@@ -211,6 +213,12 @@ public sealed partial class ScenePresenter : UserControl, ISceneBlobContext, IDe
         }
 
         IsActive = true;
+        _viewWindow = Window.Current;
+        if (_viewWindow != null)
+        {
+            _viewWindow.Closed += OnWindowClosed;
+        }
+
         EnsureDefaultRequestedTheme();
         _parallaxClock = IAppHost.TryGetService<TimeProvider>() ?? TimeProvider.System;
         UpdateBlobContext();
@@ -229,7 +237,28 @@ public sealed partial class ScenePresenter : UserControl, ISceneBlobContext, IDe
             return;
         }
 
+        Deactivate();
+    }
+
+    private void OnWindowClosed(object sender, CoreWindowEventArgs args)
+    {
+        if (!IsActive)
+        {
+            return;
+        }
+
+        Deactivate();
+    }
+
+    private void Deactivate()
+    {
         IsActive = false;
+        if (_viewWindow != null)
+        {
+            _viewWindow.Closed -= OnWindowClosed;
+            _viewWindow = null;
+        }
+
         DetachParallaxComposition();
         DetachBackground();
         CancelUnlockAnimation();

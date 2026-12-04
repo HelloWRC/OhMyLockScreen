@@ -69,6 +69,7 @@
 
   <Capabilities>
     <rescap:Capability Name="runFullTrust" />
+    <rescap:Capability Name="confirmAppClose" />
     <Capability Name="internetClient" />
     <uap:Capability Name="picturesLibrary" />
     <uap7:Capability Name="globalMediaControl" />

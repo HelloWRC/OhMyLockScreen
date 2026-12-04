@@ -152,6 +152,8 @@ namespace OhMyLockScreen.Views.SettingsPages
         }
 
         public void ClickCopyMcpEndpoint() => OnCopyMcpEndpointClick(this, new());
+
+        public Task ClickUpdateActionAsync() => HandleUpdateActionClickAsync();
     }
 
     public sealed partial class AboutSettingsPage

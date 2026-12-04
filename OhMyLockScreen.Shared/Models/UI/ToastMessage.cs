@@ -10,6 +10,10 @@ public sealed class ToastMessage : ObservableObject
 {
     private int _closed;
     private object? _owner;
+    private string _title = "";
+    private string _message = "";
+    private InfoBarSeverity _severity = InfoBarSeverity.Informational;
+    private object? _content;
 
     public ToastMessage() : this("")
     {
@@ -21,13 +25,34 @@ public sealed class ToastMessage : ObservableObject
 
     public ToastMessage(string title, string message)
     {
-        Title = title;
-        Message = message;
+        _title = title;
+        _message = message;
     }
 
-    public string Title { get; init; }
-    public string Message { get; init; }
-    public InfoBarSeverity Severity { get; init; } = InfoBarSeverity.Informational;
+    public string Title
+    {
+        get => _title;
+        set => SetProperty(ref _title, value);
+    }
+
+    public string Message
+    {
+        get => _message;
+        set => SetProperty(ref _message, value);
+    }
+
+    public InfoBarSeverity Severity
+    {
+        get => _severity;
+        set => SetProperty(ref _severity, value);
+    }
+
+    public object? Content
+    {
+        get => _content;
+        set => SetProperty(ref _content, value);
+    }
+
     public ButtonBase? ActionContent { get; init; }
     public TimeSpan Duration { get; init; } = TimeSpan.FromSeconds(5);
     public bool AutoClose { get; init; } = true;

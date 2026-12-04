@@ -244,6 +244,33 @@ internal static class ToastTests
                 "Completion toast did not replace the dismissed progress toast.");
             host.Clear();
         });
+
+        run("ToastMessage notifies on dynamic Title, Message, Severity, and Content updates", () =>
+        {
+            var customContent = new object();
+            var updatedContent = new object();
+            var message = new ToastMessage("初始标题", "初始内容") { Content = customContent };
+            var changed = new List<string?>();
+            message.PropertyChanged += (_, args) => changed.Add(args.PropertyName);
+
+            message.Title = "新标题";
+            message.Message = "已下载 50%";
+            message.Severity = InfoBarSeverity.Success;
+            message.Content = updatedContent;
+
+            Check(message.Title == "新标题" &&
+                  message.Message == "已下载 50%" &&
+                  message.Severity == InfoBarSeverity.Success &&
+                  ReferenceEquals(message.Content, updatedContent),
+                "ToastMessage mutable properties did not retain updated values.");
+            Check(changed.SequenceEqual([
+                    nameof(ToastMessage.Title),
+                    nameof(ToastMessage.Message),
+                    nameof(ToastMessage.Severity),
+                    nameof(ToastMessage.Content)
+                ]),
+                "ToastMessage did not emit PropertyChanged for updated properties.");
+        });
     }
 
     private static WindowToastHost CreateHost()

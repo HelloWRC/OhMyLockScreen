@@ -304,7 +304,12 @@ namespace Windows.UI.Xaml
             get; set;
         }
         public Dictionary<object, object> Resources { get; } = [];
-        public Core.CoreDispatcher Dispatcher { get; } = new(Window.Current);
+        private Core.CoreDispatcher? _dispatcher = new(Window.Current);
+        public Core.CoreDispatcher Dispatcher
+        {
+            get => _dispatcher!;
+            internal set => _dispatcher = value;
+        }
 
         public event UwpTypedEventHandler<FrameworkElement, object>? Loading;
         public event UwpEventHandler<RoutedEventArgs>? Loaded;

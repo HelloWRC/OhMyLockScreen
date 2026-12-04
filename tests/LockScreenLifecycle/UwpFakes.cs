@@ -10,6 +10,17 @@ namespace Windows.Foundation
     public readonly record struct Point(double X, double Y);
     public readonly record struct Size(double Width, double Height);
     public readonly record struct Rect(double X, double Y, double Width, double Height);
+
+    public sealed class Deferral(Action? completed = null)
+    {
+        public bool IsComplete { get; private set; }
+
+        public void Complete()
+        {
+            IsComplete = true;
+            completed?.Invoke();
+        }
+    }
 }
 
 namespace Windows.ApplicationModel.Activation
@@ -80,14 +91,15 @@ namespace Windows.ApplicationModel
 
     public sealed class SuspendingEventArgs : EventArgs
     {
-        public SuspendingOperation SuspendingOperation { get; } = new();
+        public SuspendingOperation SuspendingOperation { get; init; } = new();
     }
 
     public sealed class SuspendingOperation
     {
         public SuspendingDeferral Deferral { get; } = new();
+        public bool ReturnNullDeferral { get; init; }
 
-        public SuspendingDeferral GetDeferral() => Deferral;
+        public SuspendingDeferral GetDeferral() => ReturnNullDeferral ? null! : Deferral;
     }
 
     public sealed class SuspendingDeferral
@@ -265,8 +277,20 @@ namespace Windows.UI.Core
     {
         private readonly global::System.Collections.Concurrent.ConcurrentQueue<(Action Callback, TaskCompletionSource Completion)> _callbacks = new();
         public Exception? RunAsyncException { get; set; }
+        public Exception? HasThreadAccessException { get; set; }
         public int PendingCallbacks => _callbacks.Count;
-        public bool HasThreadAccess => owner == null || ReferenceEquals(owner, Windows.UI.Xaml.Window.Current);
+        public bool HasThreadAccess
+        {
+            get
+            {
+                if (HasThreadAccessException != null)
+                {
+                    throw HasThreadAccessException;
+                }
+
+                return owner == null || ReferenceEquals(owner, Windows.UI.Xaml.Window.Current);
+            }
+        }
 
         public async Task<bool> TryRunAsync(CoreDispatcherPriority priority, Action callback)
         {
@@ -664,6 +688,8 @@ namespace Windows.UI.Xaml
         public Application() => Current = this;
         public event UwpEventHandler<SuspendingEventArgs>? Suspending;
         public event UwpEventHandler<object>? Resuming;
+        public int SuspendingSubscribers => Suspending?.GetInvocationList().Length ?? 0;
+        public int ResumingSubscribers => Resuming?.GetInvocationList().Length ?? 0;
         public event UwpEventHandler<UnhandledExceptionEventArgs>? UnhandledException;
         public void Resume() => Resuming?.Invoke(this, EventArgs.Empty);
         protected virtual void OnLaunched(LaunchActivatedEventArgs args)
@@ -688,9 +714,10 @@ namespace Windows.UI.Xaml
             return args;
         }
 
-        public SuspendingEventArgs Suspend()
+        public SuspendingEventArgs Suspend() => Suspend(new SuspendingEventArgs());
+
+        public SuspendingEventArgs Suspend(SuspendingEventArgs args)
         {
-            var args = new SuspendingEventArgs();
             Suspending?.Invoke(this, args);
             return args;
         }
@@ -873,6 +900,12 @@ namespace Windows.UI.Xaml
 
 namespace Windows.UI.ViewManagement
 {
+    public sealed class ApplicationViewConsolidatedEventArgs : EventArgs
+    {
+        public bool IsAppInitiated { get; init; }
+        public bool IsUserInitiated { get; init; }
+    }
+
     public sealed class ApplicationView
     {
         private static ApplicationView _current = new();
@@ -882,6 +915,19 @@ namespace Windows.UI.ViewManagement
         public bool AllowFullScreen { get; set; } = true;
         public int EnterFullScreenCalls { get; private set; }
         public int ExitFullScreenCalls { get; private set; }
+        public event UwpTypedEventHandler<ApplicationView, ApplicationViewConsolidatedEventArgs>? Consolidated;
+        public int ConsolidatedSubscribers => Consolidated?.GetInvocationList().Length ?? 0;
+
+        public ApplicationViewConsolidatedEventArgs RaiseConsolidated(bool isUserInitiated = true, bool isAppInitiated = false)
+        {
+            var args = new ApplicationViewConsolidatedEventArgs
+            {
+                IsUserInitiated = isUserInitiated,
+                IsAppInitiated = isAppInitiated
+            };
+            Consolidated?.Invoke(this, args);
+            return args;
+        }
 
         public bool TryEnterFullScreenMode()
         {
@@ -899,6 +945,37 @@ namespace Windows.UI.ViewManagement
         {
             ExitFullScreenCalls++;
             IsFullScreenMode = false;
+        }
+
+        internal static void Reset() => _current = new();
+    }
+}
+
+namespace Windows.UI.Core.Preview
+{
+    public sealed class SystemNavigationCloseRequestedPreviewEventArgs : EventArgs
+    {
+        private Windows.Foundation.Deferral? _deferral;
+
+        public bool Handled { get; set; }
+        public Windows.Foundation.Deferral? Deferral => _deferral;
+
+        public Windows.Foundation.Deferral GetDeferral() => _deferral ??= new();
+    }
+
+    public sealed class SystemNavigationManagerPreview
+    {
+        private static SystemNavigationManagerPreview _current = new();
+        public static SystemNavigationManagerPreview GetForCurrentView() => _current;
+
+        public event EventHandler<SystemNavigationCloseRequestedPreviewEventArgs>? CloseRequested;
+        public int CloseRequestedSubscribers => CloseRequested?.GetInvocationList().Length ?? 0;
+
+        public SystemNavigationCloseRequestedPreviewEventArgs RaiseCloseRequested()
+        {
+            var args = new SystemNavigationCloseRequestedPreviewEventArgs();
+            CloseRequested?.Invoke(this, args);
+            return args;
         }
 
         internal static void Reset() => _current = new();
@@ -1175,6 +1252,12 @@ namespace OhMyLockScreen
     {
         public void InitializeComponent()
         {
+            Resources[OhMyLockScreen.Services.Update.AppUpdateToastPresenter.DownloadActionTemplateKey] =
+                new Windows.UI.Xaml.DataTemplate(() => new Windows.UI.Xaml.Controls.Button { Content = "下载更新" });
+            Resources[OhMyLockScreen.Services.Update.AppUpdateToastPresenter.InstallActionTemplateKey] =
+                new Windows.UI.Xaml.DataTemplate(() => new Windows.UI.Xaml.Controls.Button { Content = "重启并安装更新" });
+            Resources[OhMyLockScreen.Services.Update.AppUpdateToastPresenter.RetryActionTemplateKey] =
+                new Windows.UI.Xaml.DataTemplate(() => new Windows.UI.Xaml.Controls.Button { Content = "重试" });
         }
     }
 

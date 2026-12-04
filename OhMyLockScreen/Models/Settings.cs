@@ -31,4 +31,8 @@ public partial class Settings : ObservableObject
     private bool _enableMcpServer;
     [ObservableProperty]
     private bool _enableSentryTelemetry = true;
+    [ObservableProperty]
+    private bool _autoCheckUpdates = true;
+    [ObservableProperty]
+    private bool _autoDownloadUpdates = true;
 }

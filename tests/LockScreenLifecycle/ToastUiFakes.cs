@@ -10,7 +10,12 @@ namespace Microsoft.UI.Xaml.Controls
 
 namespace Windows.UI.Xaml.Controls.Primitives
 {
-    public class ButtonBase : Windows.UI.Xaml.Controls.Control;
+    public class ButtonBase : Windows.UI.Xaml.Controls.Control
+    {
+        public bool IsEnabled { get; set; } = true;
+        public event Windows.UwpEventHandler<Windows.UI.Xaml.RoutedEventArgs>? Click;
+        public void RaiseClick() => Click?.Invoke(this, new());
+    }
 }
 
 namespace Windows.UI.Core
@@ -94,6 +99,11 @@ namespace Windows.UI.Xaml.Controls
     public enum ScrollMode { Disabled, Auto }
     public enum ScrollBarVisibility { Disabled, Auto }
 
+    public class Button : Windows.UI.Xaml.Controls.Primitives.ButtonBase
+    {
+        public object? Content { get; set; }
+    }
+
     public sealed class ScrollViewer : Control
     {
         public object? Content { get; set; }
@@ -130,5 +140,50 @@ namespace OhMyLockScreen.Shared.Controls.UI
             _lifetime.Dispose();
             Message.Closed -= OnClosed;
         }
+    }
+}
+
+namespace OhMyLockScreen.Controls.Update
+{
+    public sealed partial class UpdateDownloadProgressContent
+    {
+        private void InitializeComponent()
+        {
+        }
+    }
+}
+
+namespace OhMyLockScreen.Services.Update
+{
+    public sealed class WindowsStoreUpdateSource
+        : OhMyLockScreen.Abstractions.Services.Update.IStoreUpdateSource
+    {
+        public static readonly Uri DefaultStorePageUri = new("ms-windows-store://pdp/?ProductId=9PNH2X9K2V25");
+
+        public WindowsStoreUpdateSource(Microsoft.Extensions.Logging.ILogger<WindowsStoreUpdateSource> logger)
+        {
+            _ = logger;
+        }
+
+        public Uri StorePageUri => DefaultStorePageUri;
+        public bool CanSilentlyDownloadUpdates() => false;
+
+        public Task<OhMyLockScreen.Models.Update.IStoreUpdatePackageBatch?> CheckUpdatesAsync(
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult<OhMyLockScreen.Models.Update.IStoreUpdatePackageBatch?>(null);
+
+        public Task<OhMyLockScreen.Models.Update.StoreUpdateOperationState> DownloadUpdatesAsync(
+            OhMyLockScreen.Models.Update.IStoreUpdatePackageBatch batch,
+            IProgress<OhMyLockScreen.Models.Update.StoreUpdateDownloadProgress>? progress,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult(OhMyLockScreen.Models.Update.StoreUpdateOperationState.OtherError);
+
+        public Task<OhMyLockScreen.Models.Update.StoreUpdateOperationState> DeployUpdatesAsync(
+            OhMyLockScreen.Models.Update.IStoreUpdatePackageBatch batch,
+            IProgress<OhMyLockScreen.Models.Update.StoreUpdateDownloadProgress>? progress,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult(OhMyLockScreen.Models.Update.StoreUpdateOperationState.OtherError);
+
+        public Task<bool> OpenStorePageAsync() => Task.FromResult(true);
     }
 }

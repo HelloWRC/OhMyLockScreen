@@ -16,13 +16,17 @@ using OhMyLockScreen.Shared.Controls.UI;
 using OhMyLockScreen.Shared.Helpers.UI;
 using OhMyLockScreen.Shared;
 using OhMyLockScreen.Abstractions.Services.Mcp;
+using OhMyLockScreen.Abstractions.Services.Update;
 using OhMyLockScreen.Services;
 using OhMyLockScreen.Services.Mcp;
 using OhMyLockScreen.Services.Scene;
+using OhMyLockScreen.Services.Update;
 using OhMyLockScreen.Shared.Abstractions.Services.Scene;
 using OhMyLockScreen.Views;
 using Sentry;
 using Windows.Storage;
+using Windows.UI.Core.Preview;
+using Windows.UI.ViewManagement;
 
 namespace OhMyLockScreen;
 /// <summary>
@@ -39,6 +43,7 @@ public sealed partial class App : Application
     private const string UnhandledExceptionToastTitle = "应用发生未处理异常";
     private readonly ConditionalWeakTable<Window, ViewActivation> _viewActivations = new();
     private readonly ConditionalWeakTable<Window, PendingUnhandledException> _pendingUnhandledExceptions = new();
+    private volatile bool _desktopActivated;
 
     private sealed class ViewActivation
     {
@@ -50,9 +55,12 @@ public sealed partial class App : Application
         internal bool IsClosed { get; set; }
         internal bool IsDesktop { get; set; }
         internal bool WeatherForegroundPending { get; set; }
+        internal bool HasCheckedUpdateOnOpen { get; set; }
         internal DispatcherTimer? EditorWindowProbe { get; set; }
         internal Queue<IReadOnlyList<IStorageItem>> PendingFileImports { get; } = new();
         internal IDisposable? DesktopMcpWindowRegistration { get; set; }
+        internal AppUpdateToastPresenter? DesktopUpdatePresenter { get; set; }
+        internal IDisposable? DesktopCloseHooks { get; set; }
     }
 
     private sealed class PendingUnhandledException
@@ -190,8 +198,18 @@ public sealed partial class App : Application
                 state.PendingFileImports.Clear();
                 state.DesktopMcpWindowRegistration?.Dispose();
                 state.DesktopMcpWindowRegistration = null;
+                state.DesktopUpdatePresenter?.Dispose();
+                state.DesktopUpdatePresenter = null;
+                state.DesktopCloseHooks?.Dispose();
+                state.DesktopCloseHooks = null;
                 IAppHost.TryGetService<ScenePackageImportQueue>()?.Clear(currentWindow);
                 StopEditorWindowProbe(state);
+                if (state.IsDesktop &&
+                    !_isExiting &&
+                    IAppHost.TryGetService<IAppUpdateService>() is { HasPendingDeploy: true } updateService)
+                {
+                    _ = updateService.TryRequestDeployOnEditorClosingAsync(TimeSpan.FromSeconds(4));
+                }
             };
             return state;
         });
@@ -264,6 +282,10 @@ public sealed partial class App : Application
         if (isLockScreen)
         {
             activation.PendingFileImports.Clear();
+            activation.DesktopUpdatePresenter?.Dispose();
+            activation.DesktopUpdatePresenter = null;
+            activation.DesktopCloseHooks?.Dispose();
+            activation.DesktopCloseHooks = null;
             StopEditorWindowProbe(activation);
             WindowTransparency.Enable(window);
         }
@@ -308,7 +330,10 @@ public sealed partial class App : Application
             IAppHost.TryGetService<ILogger<App>>()?.LogInformation(
                 "OhMyLockScreen {Version} 启动，生命周期：{Lifetime}",
                 AppVersionLong, isLockScreen ? "锁屏" : "场景管理器");
-            toastHost.Clear();
+            using (activation.DesktopUpdatePresenter?.BeginProgrammaticHostClear())
+            {
+                toastHost.Clear();
+            }
             rootFrame.Navigate(pageType);
             rootFrame.BackStack.Clear();
         }
@@ -334,12 +359,113 @@ public sealed partial class App : Application
         }
         if (!isLockScreen && !_isExiting && !activation.IsClosed)
         {
+            _desktopActivated = true;
             activation.DesktopMcpWindowRegistration ??=
                 IAppHost.TryGetService<ISceneEditorSessionService>()?.RegisterDesktopWindow(window, rootFrame);
+            var updateService = IAppHost.TryGetService<IAppUpdateService>();
+            if (updateService is not null)
+            {
+                activation.DesktopUpdatePresenter ??= new AppUpdateToastPresenter(window, rootFrame, updateService);
+                activation.DesktopCloseHooks ??= AttachDesktopCloseLifecycle(activation);
+                if (!activation.HasCheckedUpdateOnOpen)
+                {
+                    activation.HasCheckedUpdateOnOpen = true;
+                    _ = updateService.NotifyEditorOpenedAsync();
+                }
+            }
+
             StartEditorWindowProbe(window, activation);
             StartDesktopWeatherLocation(window, activation);
             IAppHost.TryGetService<McpServerService>()?.NotifyDesktopActivated();
         }
+    }
+
+    private IDisposable AttachDesktopCloseLifecycle(ViewActivation activation)
+    {
+        SystemNavigationManagerPreview? previewNavigation = null;
+        ApplicationView? applicationView = null;
+
+        async void OnCloseRequested(object? sender, SystemNavigationCloseRequestedPreviewEventArgs args)
+        {
+            if (!activation.IsDesktop || _isExiting)
+            {
+                return;
+            }
+
+            if (IAppHost.TryGetService<IAppUpdateService>() is not { HasPendingDeploy: true } updateService)
+            {
+                return;
+            }
+
+            var deferral = args.GetDeferral();
+            try
+            {
+                await updateService.TryRequestDeployOnEditorClosingAsync(TimeSpan.FromSeconds(4));
+            }
+            catch (Exception exception)
+            {
+                LogLifecycleError(exception, "关闭编辑器时请求部署更新失败");
+            }
+            finally
+            {
+                deferral.Complete();
+            }
+        }
+
+        void OnConsolidated(ApplicationView sender, ApplicationViewConsolidatedEventArgs args)
+        {
+            if (!activation.IsDesktop || _isExiting)
+            {
+                return;
+            }
+
+            if (IAppHost.TryGetService<IAppUpdateService>() is { HasPendingDeploy: true } updateService)
+            {
+                _ = updateService.TryRequestDeployOnEditorClosingAsync(TimeSpan.FromSeconds(4));
+            }
+        }
+
+        try
+        {
+            previewNavigation = SystemNavigationManagerPreview.GetForCurrentView();
+            previewNavigation.CloseRequested += OnCloseRequested;
+        }
+        catch (Exception exception)
+        {
+            previewNavigation = null;
+            LogLifecycleError(exception, "订阅桌面窗口关闭事件失败");
+        }
+
+        try
+        {
+            applicationView = ApplicationView.GetForCurrentView();
+            applicationView.Consolidated += OnConsolidated;
+        }
+        catch (Exception exception)
+        {
+            applicationView = null;
+            LogLifecycleError(exception, "订阅应用视图合并事件失败");
+        }
+
+        return new DesktopLifecycleHook(() =>
+        {
+            if (previewNavigation is not null)
+            {
+                previewNavigation.CloseRequested -= OnCloseRequested;
+            }
+
+            if (applicationView is not null)
+            {
+                applicationView.Consolidated -= OnConsolidated;
+            }
+        });
+    }
+
+    private sealed class DesktopLifecycleHook(Action dispose) : IDisposable
+    {
+        private Action? _dispose = dispose;
+
+        public void Dispose() => Interlocked.Exchange(ref _dispose, null)?.Invoke();
     }
 
     private void StartDesktopWeatherLocation(Window window, ViewActivation activation)
