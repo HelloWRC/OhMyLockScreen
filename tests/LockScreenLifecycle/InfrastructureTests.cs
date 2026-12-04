@@ -1055,6 +1055,207 @@ internal static class InfrastructureTests
                 }
             }
         });
+
+        run("Third-party dependencies manifest loader validates URIs and opens About drawer", () =>
+        {
+            var manifestPath = Path.Combine(Windows.ApplicationModel.Package.Current.InstalledLocation.Path, "Assets", "dependencies.g.json");
+            try
+            {
+                Check(OhMyLockScreen.Helpers.DependenciesManifestLoader.LoadFromFile(Path.Combine(Windows.ApplicationModel.Package.Current.InstalledLocation.Path, "Assets", "missing.json")).Count == 0,
+                    "Missing dependency manifest should return an empty list.");
+
+                var json = """
+                [
+                  {
+                    "PackageId": "Alpha.Lib",
+                    "PackageVersion": "1.2.3",
+                    "PackageProjectUrl": "https://example.com/alpha",
+                    "Authors": "Alice",
+                    "Description": "Alpha library",
+                    "License": "MIT",
+                    "LicenseUrl": "https://licenses.nuget.org/MIT",
+                    "LicenseInformationOrigin": 0
+                  },
+                  {
+                    "PackageId": "Beta.FileLicense",
+                    "PackageVersion": "2.0.0",
+                    "PackageProjectUrl": "not-a-valid-uri",
+                    "Authors": "Bob",
+                    "License": "Microsoft Software License Terms",
+                    "LicenseUrl": "https://aka.ms/deprecateLicenseUrl",
+                    "LicenseInformationOrigin": 5
+                  },
+                  {
+                    "PackageId": "Gamma.NoMeta",
+                    "PackageVersion": "0.1.0",
+                    "Authors": "Carol",
+                    "LicenseInformationOrigin": 2
+                  }
+                ]
+                """;
+                File.WriteAllText(manifestPath, json);
+
+                var loaded = OhMyLockScreen.Helpers.DependenciesManifestLoader.LoadInstalled();
+                Check(loaded.Count == 3, $"Expected 3 dependencies, got {loaded.Count}.");
+
+                var alpha = loaded[0];
+                Check(alpha.HasProjectUri && alpha.ProjectUri?.AbsoluteUri == "https://example.com/alpha",
+                    "Alpha project URI did not parse.");
+                Check(alpha.HasLicenseUri && alpha.LicenseUri?.AbsoluteUri == "https://licenses.nuget.org/MIT",
+                    "Alpha license URI did not parse.");
+                Check(!alpha.HasLicenseTextOnly && alpha.LicenseDisplayText == "许可证：MIT",
+                    "Alpha license display text mismatch.");
+                Check(!alpha.ShowDetails, "Unselected item should not show details.");
+                alpha.IsSelected = true;
+                Check(alpha.ShowDetails, "Selected item with details should show details.");
+
+                var beta = loaded[1];
+                Check(!beta.HasProjectUri && !beta.HasLicenseUri && beta.HasLicenseTextOnly,
+                    "Deprecated license URL and invalid project URL should fall back to text-only license.");
+                beta.IsSelected = true;
+                Check(beta.ShowDetails, "Selected item with text-only license should show details.");
+
+                var gamma = loaded[2];
+                gamma.IsSelected = true;
+                Check(!gamma.HasAnyDetail && !gamma.ShowDetails,
+                    "Item without project URL or license should not show details.");
+
+                var window = new Window();
+                Window.Current = window;
+                var frame = new Frame();
+                var about = new AboutSettingsPage();
+                frame.Content = about;
+                object? openedDrawer = null;
+                using var route = OhMyLockScreen.Shared.Abstractions.Controls.SettingsPageBase.AttachDrawerRoute(window, frame, content => openedDrawer = content, () => openedDrawer = null);
+                about.ClickThirdPartyLibs();
+                Check(openedDrawer is OhMyLockScreen.Controls.Settings.ThirdPartyLibrariesDrawer drawer && drawer.Libraries.Count == 3,
+                    "Clicking third-party libraries on AboutSettingsPage did not open drawer with loaded libraries.");
+
+                Uri? launchedUri = null;
+                var previousLauncher = Windows.System.Launcher.LaunchHandler;
+                try
+                {
+                    Windows.System.Launcher.LaunchHandler = uri =>
+                    {
+                        launchedUri = uri;
+                        return Task.FromResult(true);
+                    };
+                    about.ClickContributorsAsync().GetAwaiter().GetResult();
+                    Check(launchedUri == new Uri("https://github.com/HelloWRC/OhMyLockScreen/graphs/contributors"),
+                        $"Clicking contributors on AboutSettingsPage launched unexpected URI: {launchedUri}");
+                }
+                finally
+                {
+                    Windows.System.Launcher.LaunchHandler = previousLauncher;
+                }
+            }
+            finally
+            {
+                if (File.Exists(manifestPath))
+                {
+                    File.Delete(manifestPath);
+                }
+            }
+        });
+
+        run("GenerateDependenciesManifest script builds manifest from project assets without touching repo", () =>
+        {
+            var scriptPath = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "OhMyLockScreen", "GenerateDependenciesManifest.ps1"));
+            Check(File.Exists(scriptPath), $"Generator script not found at {scriptPath}.");
+
+            var tempRoot = Path.Combine(Path.GetTempPath(), "omls-deps-gen-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                var packagesDir = Path.Combine(tempRoot, "packages");
+                var alphaDir = Path.Combine(packagesDir, "alpha.pkg", "1.0.0");
+                var betaDir = Path.Combine(packagesDir, "beta.pkg", "2.0.0");
+                Directory.CreateDirectory(alphaDir);
+                Directory.CreateDirectory(betaDir);
+
+                File.WriteAllText(Path.Combine(alphaDir, "alpha.pkg.nuspec"), """
+                <?xml version="1.0" encoding="utf-8"?>
+                <package xmlns="http://schemas.microsoft.com/packaging/2013/05/nuspec.xsd">
+                  <metadata>
+                    <id>Alpha.Pkg</id>
+                    <version>1.0.0</version>
+                    <authors>Alpha Author</authors>
+                    <license type="expression">Apache-2.0</license>
+                    <repository type="git" url="https://github.com/example/alpha" />
+                    <description>Alpha description</description>
+                  </metadata>
+                </package>
+                """);
+
+                File.WriteAllText(Path.Combine(betaDir, "beta.pkg.nuspec"), """
+                <?xml version="1.0" encoding="utf-8"?>
+                <package xmlns="http://schemas.microsoft.com/packaging/2013/05/nuspec.xsd">
+                  <metadata>
+                    <id>Beta.Pkg</id>
+                    <version>2.0.0</version>
+                    <authors>Beta Author</authors>
+                    <license type="file">LICENSE.txt</license>
+                    <licenseUrl>https://aka.ms/deprecateLicenseUrl</licenseUrl>
+                    <projectUrl>https://example.com/beta</projectUrl>
+                    <description>Beta description</description>
+                  </metadata>
+                </package>
+                """);
+                File.WriteAllText(Path.Combine(betaDir, "LICENSE.txt"), "MIT License\nPermission is hereby granted, free of charge...");
+
+                var assetsFile = Path.Combine(tempRoot, "project.assets.json");
+                var escapedPackagesDir = packagesDir.Replace("\\", "\\\\");
+                File.WriteAllText(assetsFile, $$"""
+                {
+                  "version": 3,
+                  "libraries": {
+                    "Beta.Pkg/2.0.0": { "type": "package", "path": "beta.pkg/2.0.0" },
+                    "Alpha.Pkg/1.0.0": { "type": "package", "path": "alpha.pkg/1.0.0" },
+                    "Local.Project/1.0.0": { "type": "project", "path": "../Local.Project.csproj" }
+                  },
+                  "packageFolders": {
+                    "{{escapedPackagesDir}}\\": {}
+                  }
+                }
+                """);
+
+                var outputFile = Path.Combine(tempRoot, "obj", "Assets", "dependencies.g.json");
+                using var process = new System.Diagnostics.Process
+                {
+                    StartInfo = new System.Diagnostics.ProcessStartInfo
+                    {
+                        FileName = "powershell.exe",
+                        Arguments = $"-NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"{scriptPath}\" -AssetsFile \"{assetsFile}\" -OutputPath \"{outputFile}\"",
+                        UseShellExecute = false,
+                        RedirectStandardOutput = true,
+                        RedirectStandardError = true,
+                        CreateNoWindow = true
+                    }
+                };
+                process.Start();
+                var stderr = process.StandardError.ReadToEnd();
+                process.WaitForExit();
+                Check(process.ExitCode == 0, $"Generator script failed with exit code {process.ExitCode}: {stderr}");
+                Check(File.Exists(outputFile), "Generator script did not create output manifest.");
+
+                var generated = OhMyLockScreen.Helpers.DependenciesManifestLoader.LoadFromFile(outputFile);
+                Check(generated.Count == 2, $"Expected 2 generated packages, got {generated.Count}.");
+                Check(generated[0].PackageId == "Alpha.Pkg" && generated[0].License == "Apache-2.0" &&
+                      generated[0].LicenseUrl == "https://licenses.nuget.org/Apache-2.0" &&
+                      generated[0].PackageProjectUrl == "https://github.com/example/alpha",
+                    "Alpha.Pkg metadata mismatch.");
+                Check(generated[1].PackageId == "Beta.Pkg" && generated[1].License == "MIT" &&
+                      generated[1].LicenseUrl is null &&
+                      generated[1].PackageProjectUrl == "https://example.com/beta",
+                    "Beta.Pkg metadata mismatch.");
+            }
+            finally
+            {
+                if (Directory.Exists(tempRoot))
+                {
+                    Directory.Delete(tempRoot, true);
+                }
+            }
+        });
     }
 
     private static int ReadTestValue() => ConfigureFileHelper.LoadConfigUnWrapped<Settings>(SettingsPath, false).TestValue;

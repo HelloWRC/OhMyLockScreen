@@ -1,0 +1,101 @@
+<UserControl
+    x:Class="OhMyLockScreen.Controls.Settings.ThirdPartyLibrariesDrawer"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:icons="using:FluentIcons.Uwp"
+    xmlns:models="using:OhMyLockScreen.Models"
+    xmlns:toolkit="using:CommunityToolkit.WinUI.Controls"
+    xmlns:ui="using:OhMyLockScreen.Shared.Controls.UI"
+    Width="320"
+    Margin="16">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+        <TextBlock
+            Grid.Row="0"
+            Style="{StaticResource SubtitleTextBlockStyle}"
+            Text="第三方库" />
+        <ListView
+            x:Name="LibrariesList"
+            Grid.Row="1"
+            Margin="0,8,0,0"
+            AutomationProperties.Name="第三方库列表"
+            ItemsSource="{x:Bind Libraries, Mode=OneWay}"
+            SelectionChanged="OnSelectionChanged"
+            SelectionMode="Single"
+            ShowsScrollingPlaceholders="False"
+            SingleSelectionFollowsFocus="False">
+            <ListView.ItemContainerStyle>
+                <Style BasedOn="{StaticResource DefaultListViewItemStyle}" TargetType="ListViewItem">
+                    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                </Style>
+            </ListView.ItemContainerStyle>
+            <ListView.ItemTemplate>
+                <DataTemplate x:DataType="models:NuGetLicenseInfo">
+                    <Grid Margin="0,4">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+                        <icons:FluentIcon
+                            Grid.Row="0"
+                            Grid.Column="0"
+                            Margin="0,0,6,0"
+                            VerticalAlignment="Center"
+                            FontSize="16"
+                            Icon="Apps" />
+                        <TextBlock
+                            Grid.Row="0"
+                            Grid.Column="1"
+                            VerticalAlignment="Center"
+                            FontSize="14"
+                            FontWeight="SemiBold"
+                            Text="{x:Bind PackageId}"
+                            TextWrapping="Wrap" />
+                        <toolkit:WrapPanel
+                            Grid.Row="1"
+                            Grid.Column="1"
+                            Margin="0,4,0,0"
+                            HorizontalSpacing="8"
+                            VerticalSpacing="2"
+                            Visibility="{x:Bind ShowDetails, Mode=OneWay, Converter={StaticResource BooleanVisibilityConverter}}">
+                            <HyperlinkButton
+                                Padding="0"
+                                Content="网站…"
+                                NavigateUri="{x:Bind ProjectUri}"
+                                ToolTipService.ToolTip="{x:Bind PackageProjectUrl}"
+                                Visibility="{x:Bind HasProjectUri, Converter={StaticResource BooleanVisibilityConverter}}" />
+                            <HyperlinkButton
+                                Padding="0"
+                                NavigateUri="{x:Bind LicenseUri}"
+                                ToolTipService.ToolTip="{x:Bind LicenseUrl}"
+                                Visibility="{x:Bind HasLicenseUri, Converter={StaticResource BooleanVisibilityConverter}}">
+                                <TextBlock Text="{x:Bind LicenseDisplayText}" TextWrapping="Wrap" />
+                            </HyperlinkButton>
+                            <TextBlock
+                                VerticalAlignment="Center"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                Text="{x:Bind LicenseDisplayText}"
+                                TextWrapping="Wrap"
+                                Visibility="{x:Bind HasLicenseTextOnly, Converter={StaticResource BooleanVisibilityConverter}}" />
+                        </toolkit:WrapPanel>
+                    </Grid>
+                </DataTemplate>
+            </ListView.ItemTemplate>
+        </ListView>
+        <ui:Empty
+            x:Name="EmptyState"
+            Grid.Row="1"
+            Margin="0,48"
+            HorizontalAlignment="Center"
+            VerticalAlignment="Center"
+            Text="暂无第三方库信息。"
+            Visibility="Collapsed" />
+    </Grid>
+</UserControl>

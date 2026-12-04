@@ -74,6 +74,7 @@
       <FileWrites Include="$(_AppxManifestVersionInput);$(_VersionedAppxManifest)" />
     </ItemGroup>
   </Target>
+  <Import Project="GenerateDependenciesManifest.targets" />
   <Import Project="TrimLibVlc.targets" />
   <Import Project="..\OhMyLockScreen.NativeHost\PackageNativeHost.targets" />
 </Project>

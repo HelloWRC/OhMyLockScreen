@@ -386,6 +386,14 @@ namespace Windows.System
         LeftWindows,
         RightWindows
     }
+
+    public static class Launcher
+    {
+        public static Func<Uri, Task<bool>>? LaunchHandler { get; set; }
+
+        public static Task<bool> LaunchUriAsync(Uri uri) =>
+            LaunchHandler is not null ? LaunchHandler(uri) : Task.FromResult(true);
+    }
 }
 
 namespace Windows.Devices.Input

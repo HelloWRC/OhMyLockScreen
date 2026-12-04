@@ -2,6 +2,7 @@
     x:Class="OhMyLockScreen.Views.SettingsPages.AboutSettingsPage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:icons="using:FluentIcons.Uwp"
     xmlns:muxc="using:Microsoft.UI.Xaml.Controls"
     xmlns:toolkit="using:CommunityToolkit.WinUI.Controls"
     xmlns:settings="using:OhMyLockScreen.Shared.Abstractions.Controls">
@@ -57,6 +58,48 @@
                                     NavigateUri="https://github.com/HelloWRC/OhMyLockScreen/issues"
                                     Padding="4" />
                             </StackPanel>
+                        </toolkit:SettingsCard>
+                    </toolkit:SettingsExpander.Items>
+                </toolkit:SettingsExpander>
+                <toolkit:SettingsExpander
+                    Header="鸣谢"
+                    IsExpanded="True">
+                    <toolkit:SettingsExpander.HeaderIcon>
+                        <icons:FluentIcon Icon="Heart" />
+                    </toolkit:SettingsExpander.HeaderIcon>
+                    <toolkit:SettingsExpander.Items>
+                        <toolkit:SettingsCard
+                            Header="贡献人员"
+                            IsClickEnabled="True"
+                            Click="OnContributorsClick">
+                            <toolkit:SettingsCard.ActionIcon>
+                                <icons:FluentIcon Icon="Open" />
+                            </toolkit:SettingsCard.ActionIcon>
+                        </toolkit:SettingsCard>
+                        <toolkit:SettingsCard
+                            Header="第三方库"
+                            IsClickEnabled="True"
+                            Click="OnThirdPartyLibsClick" />
+                        <toolkit:SettingsCard
+                            Header="ClassIsland"
+                            Description="本应用从 ClassIsland 移植了大量的基础设施，并参考了其许多实现。">
+                            <toolkit:SettingsCard.HeaderIcon>
+                                <muxc:ImageIcon Source="ms-appx:///Assets/ClassIslandLogo.png" />
+                            </toolkit:SettingsCard.HeaderIcon>
+                        </toolkit:SettingsCard>
+                        <toolkit:SettingsCard
+                            Header="小米天气"
+                            Description="内置天气数据源。">
+                            <toolkit:SettingsCard.HeaderIcon>
+                                <icons:FluentIcon Icon="WeatherCloudy" />
+                            </toolkit:SettingsCard.HeaderIcon>
+                        </toolkit:SettingsCard>
+                        <toolkit:SettingsCard
+                            Header="协助参与早期测试的用户"
+                            Description="感谢他们对发现应用早期的关键缺陷做出的贡献。">
+                            <toolkit:SettingsCard.HeaderIcon>
+                                <icons:FluentIcon Icon="People" />
+                            </toolkit:SettingsCard.HeaderIcon>
                         </toolkit:SettingsCard>
                     </toolkit:SettingsExpander.Items>
                 </toolkit:SettingsExpander>

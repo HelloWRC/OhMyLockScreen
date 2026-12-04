@@ -122,6 +122,17 @@ namespace Windows.UI.Xaml.Controls
     }
 }
 
+namespace OhMyLockScreen.Controls.Settings
+{
+    public sealed class ThirdPartyLibrariesDrawer : FrameworkElement
+    {
+        public IReadOnlyList<OhMyLockScreen.Models.NuGetLicenseInfo> Libraries { get; private set; } = [];
+
+        public void SetLibraries(IReadOnlyList<OhMyLockScreen.Models.NuGetLicenseInfo> libraries) =>
+            Libraries = libraries;
+    }
+}
+
 namespace OhMyLockScreen.Views
 {
     public sealed class ApplicationSettingsPage : Page;
@@ -162,6 +173,10 @@ namespace OhMyLockScreen.Views.SettingsPages
 
         public void TapCopyright(Windows.UI.Xaml.DependencyObject card, Windows.UI.Xaml.DependencyObject source) =>
             OnCopyrightTapped(card, new() { OriginalSource = source });
+
+        public Task ClickContributorsAsync() => LaunchContributorsAsync();
+
+        public void ClickThirdPartyLibs() => OnThirdPartyLibsClick(this, new());
     }
 
     [SettingsPageInfo("wide-title", "Wide title", Icon.Settings)]

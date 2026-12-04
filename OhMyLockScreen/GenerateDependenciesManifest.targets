@@ -1,0 +1,25 @@
+<Project>
+  <PropertyGroup>
+    <_DependenciesManifestScript>$(MSBuildThisFileDirectory)GenerateDependenciesManifest.ps1</_DependenciesManifestScript>
+  </PropertyGroup>
+
+  <Target Name="GenerateDependenciesManifest"
+          Inputs="$(ProjectAssetsFile);$(MSBuildThisFileFullPath);$(_DependenciesManifestScript)"
+          Outputs="$(IntermediateOutputPath)Assets\dependencies.g.json"
+          Condition="'$(DesignTimeBuild)' != 'true' And '$(ProjectAssetsFile)' != '' And Exists('$(ProjectAssetsFile)')">
+    <Exec Command="powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File &quot;$(_DependenciesManifestScript)&quot; -AssetsFile &quot;$(ProjectAssetsFile)&quot; -OutputPath &quot;$(IntermediateOutputPath)Assets\dependencies.g.json&quot;" />
+  </Target>
+
+  <Target Name="IncludeDependenciesManifest"
+          BeforeTargets="AssignTargetPaths;GetCopyToOutputDirectoryItems;ComputeFilesToPublish"
+          DependsOnTargets="GenerateDependenciesManifest"
+          Condition="'$(DesignTimeBuild)' != 'true'">
+    <ItemGroup Condition="Exists('$(IntermediateOutputPath)Assets\dependencies.g.json')">
+      <Content Include="$(IntermediateOutputPath)Assets\dependencies.g.json"
+               Link="Assets\dependencies.g.json"
+               CopyToOutputDirectory="PreserveNewest"
+               CopyToPublishDirectory="PreserveNewest" />
+      <FileWrites Include="$(IntermediateOutputPath)Assets\dependencies.g.json" />
+    </ItemGroup>
+  </Target>
+</Project>

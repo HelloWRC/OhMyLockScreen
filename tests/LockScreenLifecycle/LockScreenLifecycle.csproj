@@ -29,6 +29,7 @@
     <Compile Include="../../OhMyLockScreen/MainPage.xaml.cs" Link="MainPage.xaml.cs" />
     <Compile Include="../../OhMyLockScreen/Views/ScenePreviewPage.xaml.cs" Link="Views/ScenePreviewPage.xaml.cs" />
     <Compile Include="../../OhMyLockScreen/SceneEditorPage.Tree.cs" Link="SceneEditorPage.Tree.cs" />
+    <Compile Include="../../OhMyLockScreen/Helpers/DependenciesManifestLoader.cs" Link="Helpers/DependenciesManifestLoader.cs" />
     <Compile Include="../../OhMyLockScreen/Helpers/UI/SceneListMotion.cs" Link="Helpers/UI/SceneListMotion.cs" />
     <Compile Include="../../OhMyLockScreen/Helpers/UI/ScenePreviewCardInteractionState.cs" Link="Helpers/UI/ScenePreviewCardInteractionState.cs" />
     <Compile Include="../../OhMyLockScreen/Helpers/UI/ScenePreviewCardMotion.cs" Link="Helpers/UI/ScenePreviewCardMotion.cs" />
@@ -36,6 +37,7 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Remove="../../OhMyLockScreen/Controls/SceneManager/**/*.cs" />
+    <Compile Remove="../../OhMyLockScreen/Controls/Settings/ThirdPartyLibrariesDrawer.xaml.cs" />
     <Compile Remove="../../OhMyLockScreen/Helpers/UI/SceneScreenshotCapture.cs" />
     <Compile Remove="../../OhMyLockScreen.Shared/Controls/Scene/ScenePresenter.Capture.cs" />
     <Compile Remove="../../OhMyLockScreen.Shared/Controls/UI/MaskedBackdropBlurBrush.cs" />
