@@ -42,6 +42,7 @@ public interface IStoreUpdatePackageBatch
 public sealed record AppUpdateSnapshot(
     AppUpdateStatus Status,
     bool CanAutoUpdate,
+    bool IsCapabilityKnown,
     bool IsMandatory,
     double DownloadProgress,
     bool IsProgressIndeterminate,

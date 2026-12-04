@@ -4,7 +4,7 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:muxc="using:Microsoft.UI.Xaml.Controls">
     <muxc:ProgressBar
-        Margin="0,4,0,8"
+        Margin="16,4,16,8"
         Minimum="0"
         Maximum="100"
         IsHitTestVisible="False"

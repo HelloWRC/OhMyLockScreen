@@ -135,7 +135,11 @@ public sealed class AppUpdateToastPresenter : IDisposable
                 break;
 
             case AppUpdateStatus.Downloading:
-                _userDismissedStatus = null;
+                if (_userDismissedStatus == AppUpdateStatus.Downloading)
+                {
+                    return;
+                }
+
                 var downloadingTitle = snapshot.IsMandatory ? "正在下载强制更新" : "正在下载更新";
                 var percent = ToPercent(snapshot.DownloadProgress);
                 var downloadingMessage = snapshot.IsProgressIndeterminate
@@ -163,7 +167,7 @@ public sealed class AppUpdateToastPresenter : IDisposable
                 {
                     Severity = InfoBarSeverity.Informational,
                     AutoClose = false,
-                    CanUserClose = false,
+                    CanUserClose = true,
                     Content = progressContent
                 };
                 ShowStatusToast(downloadingToast, AppUpdateStatus.Downloading, progressContent);
@@ -197,7 +201,11 @@ public sealed class AppUpdateToastPresenter : IDisposable
                 break;
 
             case AppUpdateStatus.Deploying:
-                _userDismissedStatus = null;
+                if (_userDismissedStatus == AppUpdateStatus.Deploying)
+                {
+                    return;
+                }
+
                 var deployingTitle = snapshot.IsMandatory ? "正在部署强制更新" : "正在部署更新";
                 const string deployingMessage = "正在请求系统部署更新，应用将自动关闭…";
 
@@ -205,6 +213,7 @@ public sealed class AppUpdateToastPresenter : IDisposable
                     _activeToastStatus is AppUpdateStatus.Downloading or AppUpdateStatus.Deploying &&
                     _activeProgressContent is not null)
                 {
+                    _userDismissedStatus = null;
                     _activeToastStatus = AppUpdateStatus.Deploying;
                     _activeToast.Title = deployingTitle;
                     _activeToast.Message = deployingMessage;
@@ -222,7 +231,7 @@ public sealed class AppUpdateToastPresenter : IDisposable
                 {
                     Severity = InfoBarSeverity.Informational,
                     AutoClose = false,
-                    CanUserClose = false,
+                    CanUserClose = true,
                     Content = deployingProgress
                 };
                 ShowStatusToast(deployingToast, AppUpdateStatus.Deploying, deployingProgress);
@@ -231,6 +240,7 @@ public sealed class AppUpdateToastPresenter : IDisposable
             case AppUpdateStatus.Failed:
                 if (!snapshot.CanRetryDownload && !snapshot.CanRetryDeploy)
                 {
+                    _userDismissedStatus = null;
                     CloseActiveToast(programmatic: true);
                     return;
                 }
@@ -298,6 +308,7 @@ public sealed class AppUpdateToastPresenter : IDisposable
         AppUpdateStatus status,
         UpdateDownloadProgressContent? progressContent)
     {
+        _userDismissedStatus = null;
         _activeToast = toast;
         _activeToastStatus = status;
         _activeProgressContent = progressContent;

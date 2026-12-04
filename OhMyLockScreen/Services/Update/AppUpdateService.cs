@@ -21,6 +21,7 @@ public sealed class AppUpdateService : IAppUpdateService, IDisposable
     private IStoreUpdatePackageBatch? _readyBatch;
     private bool _isMandatory;
     private bool _deploySubmittedForReadyBatch;
+    private TaskCompletionSource<bool>? _inFlightCapabilityRefresh;
     private TaskCompletionSource? _inFlightCheckDone;
     private bool _promoteInFlightCheckToManual;
     private bool _disposed;
@@ -37,7 +38,8 @@ public sealed class AppUpdateService : IAppUpdateService, IDisposable
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _currentState = new AppUpdateSnapshot(
             AppUpdateStatus.Idle,
-            QueryCanAutoUpdateSafely(),
+            CanAutoUpdate: false,
+            IsCapabilityKnown: false,
             IsMandatory: false,
             DownloadProgress: 0,
             IsProgressIndeterminate: false,
@@ -75,37 +77,44 @@ public sealed class AppUpdateService : IAppUpdateService, IDisposable
     public event EventHandler<AppUpdateSnapshot>? StateChanged;
     public event EventHandler<AppUpdateNotification>? NotificationRaised;
 
-    public bool RefreshSystemCapability()
+    public Task<bool> RefreshSystemCapabilityAsync(CancellationToken cancellationToken = default)
     {
-        var canAutoUpdate = QueryCanAutoUpdateSafely();
-        AppUpdateSnapshot? updated = null;
+        TaskCompletionSource<bool>? refreshOwner = null;
+        Task<bool> refreshTask;
         lock (_sync)
         {
             if (_disposed)
             {
-                return false;
+                return Task.FromResult(false);
             }
 
-            if (_currentState.CanAutoUpdate != canAutoUpdate)
+            if (_inFlightCapabilityRefresh is not null)
             {
-                _currentState = _currentState with { CanAutoUpdate = canAutoUpdate };
-                updated = _currentState;
+                refreshTask = _inFlightCapabilityRefresh.Task;
+            }
+            else
+            {
+                refreshOwner = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                _inFlightCapabilityRefresh = refreshOwner;
+                refreshTask = refreshOwner.Task;
             }
         }
 
-        if (updated is not null)
+        if (refreshOwner is not null)
         {
-            RaiseStateChanged(updated);
+            _ = ExecuteRefreshSystemCapabilityAsync(refreshOwner);
         }
 
-        return canAutoUpdate;
+        return cancellationToken.CanBeCanceled
+            ? refreshTask.WaitAsync(cancellationToken)
+            : refreshTask;
     }
 
-    public Task NotifyEditorOpenedAsync()
+    public async Task NotifyEditorOpenedAsync()
     {
-        if (!RefreshSystemCapability() || !_settingsService.Settings.AutoCheckUpdates)
+        if (!await RefreshSystemCapabilityAsync().ConfigureAwait(false) || !_settingsService.Settings.AutoCheckUpdates)
         {
-            return Task.CompletedTask;
+            return;
         }
 
         lock (_sync)
@@ -115,11 +124,11 @@ public sealed class AppUpdateService : IAppUpdateService, IDisposable
                 _currentState.Status is AppUpdateStatus.Checking or AppUpdateStatus.Downloading
                     or AppUpdateStatus.Deploying or AppUpdateStatus.ReadyToInstall)
             {
-                return Task.CompletedTask;
+                return;
             }
         }
 
-        return CheckForUpdatesAsync(isManual: false);
+        await CheckForUpdatesAsync(isManual: false).ConfigureAwait(false);
     }
 
     public async Task CheckForUpdatesAsync(bool isManual = true, CancellationToken cancellationToken = default)
@@ -157,7 +166,7 @@ public sealed class AppUpdateService : IAppUpdateService, IDisposable
             return;
         }
 
-        if (!RefreshSystemCapability())
+        if (!await RefreshSystemCapabilityAsync(cancellationToken).ConfigureAwait(false))
         {
             return;
         }
@@ -923,11 +932,61 @@ public sealed class AppUpdateService : IAppUpdateService, IDisposable
         }
     }
 
-    private bool QueryCanAutoUpdateSafely()
+    private async Task ExecuteRefreshSystemCapabilityAsync(TaskCompletionSource<bool> refreshOwner)
+    {
+        var canAutoUpdate = false;
+        try
+        {
+            canAutoUpdate = await QueryCanAutoUpdateSafelyAsync().ConfigureAwait(false);
+            AppUpdateSnapshot? updated = null;
+            lock (_sync)
+            {
+                if (ReferenceEquals(_inFlightCapabilityRefresh, refreshOwner))
+                {
+                    _inFlightCapabilityRefresh = null;
+                }
+
+                if (_disposed)
+                {
+                    canAutoUpdate = false;
+                    return;
+                }
+
+                if (!_currentState.IsCapabilityKnown || _currentState.CanAutoUpdate != canAutoUpdate)
+                {
+                    _currentState = _currentState with
+                    {
+                        IsCapabilityKnown = true,
+                        CanAutoUpdate = canAutoUpdate
+                    };
+                    updated = _currentState;
+                }
+            }
+
+            if (updated is not null)
+            {
+                RaiseStateChanged(updated);
+            }
+        }
+        finally
+        {
+            lock (_sync)
+            {
+                if (ReferenceEquals(_inFlightCapabilityRefresh, refreshOwner))
+                {
+                    _inFlightCapabilityRefresh = null;
+                }
+            }
+
+            refreshOwner.TrySetResult(canAutoUpdate);
+        }
+    }
+
+    private async Task<bool> QueryCanAutoUpdateSafelyAsync()
     {
         try
         {
-            return _source.CanSilentlyDownloadUpdates();
+            return await _source.CanSilentlyDownloadUpdatesAsync().ConfigureAwait(false);
         }
         catch (Exception exception)
         {
@@ -982,6 +1041,7 @@ public sealed class AppUpdateService : IAppUpdateService, IDisposable
 
     public void Dispose()
     {
+        TaskCompletionSource<bool>? pendingCapabilityRefresh;
         TaskCompletionSource? pendingCheck;
         lock (_sync)
         {
@@ -991,10 +1051,13 @@ public sealed class AppUpdateService : IAppUpdateService, IDisposable
             }
 
             _disposed = true;
+            pendingCapabilityRefresh = _inFlightCapabilityRefresh;
+            _inFlightCapabilityRefresh = null;
             pendingCheck = _inFlightCheckDone;
             _inFlightCheckDone = null;
         }
 
+        pendingCapabilityRefresh?.TrySetResult(false);
         pendingCheck?.TrySetResult();
         _operationGate.Dispose();
     }

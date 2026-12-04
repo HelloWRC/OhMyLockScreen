@@ -10,7 +10,7 @@ public interface IAppUpdateService
     event EventHandler<AppUpdateSnapshot>? StateChanged;
     event EventHandler<AppUpdateNotification>? NotificationRaised;
 
-    bool RefreshSystemCapability();
+    Task<bool> RefreshSystemCapabilityAsync(CancellationToken cancellationToken = default);
     Task NotifyEditorOpenedAsync();
     Task CheckForUpdatesAsync(bool isManual = true, CancellationToken cancellationToken = default);
     Task DownloadAvailableUpdatesAsync(CancellationToken cancellationToken = default);

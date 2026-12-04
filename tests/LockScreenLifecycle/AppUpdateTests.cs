@@ -194,11 +194,11 @@ internal static class AppUpdateTests
 
             Check(host.Toasts.Messages.Count == 1, "Progress toast did not replace update-available toast.");
             var progressToast = host.Toasts.Messages[0];
-            Check(!progressToast.AutoClose && !progressToast.CanUserClose &&
+            Check(!progressToast.AutoClose && progressToast.CanUserClose &&
                   progressToast.Message == "已下载 45%" &&
                   progressToast.Content is UpdateDownloadProgressContent content &&
                   !content.IsIndeterminate && Math.Abs(content.ProgressPercentage - 45) < 0.1,
-                "Download progress toast did not update in place with non-closable progress UI.");
+                "Download progress toast did not update in place with user-closable non-auto-closing progress UI.");
 
             downloadGate.SetResult(StoreUpdateOperationState.Completed);
             await WaitUntilAsync(() => updateService.CurrentState.Status == AppUpdateStatus.ReadyToInstall);
@@ -452,6 +452,84 @@ internal static class AppUpdateTests
             await app.ExitAsync();
         });
 
+        await runAsync("GeneralSettingsPage loads and handles manual check click asynchronously without blocking", async () =>
+        {
+            var initialCapabilityGate = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var clickCapabilityGate = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var capabilityCalls = 0;
+            var source = new FakeStoreUpdateSource
+            {
+                CanSilentlyDownload = true,
+                NextCheckResult = null,
+                CapabilityHandler = _ =>
+                {
+                    var call = Interlocked.Increment(ref capabilityCalls);
+                    return call switch
+                    {
+                        1 => initialCapabilityGate.Task,
+                        2 => clickCapabilityGate.Task,
+                        _ => Task.FromResult(true)
+                    };
+                }
+            };
+            var scenes = new RecordingSceneService();
+            var app = new App(() => BuildUpdateHost(source, scenes, autoCheck: false, autoDownload: true));
+            LockScreenHosting.IsHosted = () => false;
+
+            var window = Window.Current;
+            app.Launch(new LaunchActivatedEventArgs());
+            Drain(window);
+
+            // Entering GeneralSettingsPage must return immediately while capability query is pending.
+            var settingsPage = OnWindow(window, () =>
+            {
+                var page = new GeneralSettingsPage();
+                page.Load();
+                return page;
+            });
+            Drain(window);
+
+            Check(settingsPage.IsUpdateBusy &&
+                  !settingsPage.CanInvokeUpdateAction &&
+                  !settingsPage.CanAutoUpdate &&
+                  settingsPage.UpdateActionButtonText == "正在获取状态…",
+                "GeneralSettingsPage did not show non-blocking loading state while capability is pending.");
+
+            // Concurrent load + editor-open capability refreshes should coalesce into a single query.
+            Check(capabilityCalls == 1,
+                $"Expected concurrent capability refreshes to coalesce into 1 call, got {capabilityCalls}.");
+
+            initialCapabilityGate.SetResult(true);
+            await WaitUntilAsync(() =>
+            {
+                Drain(window);
+                OnWindow(window, settingsPage.Dispatcher.Drain);
+                return settingsPage.CanAutoUpdate && settingsPage.CanInvokeUpdateAction;
+            });
+
+            Check(!settingsPage.IsUpdateBusy && settingsPage.UpdateActionButtonText == "检查更新",
+                "GeneralSettingsPage did not transition to ready state once capability resolved.");
+
+            // Clicking the action button must not block while capability refresh is pending.
+            var clickTask = OnWindowAsync(window, settingsPage.ClickUpdateActionAsync);
+            Check(!clickTask.IsCompleted && settingsPage.IsUpdateBusy && !settingsPage.CanInvokeUpdateAction,
+                "Clicking update action button did not immediately enter async busy state.");
+
+            clickCapabilityGate.SetResult(true);
+            await clickTask;
+            Drain(window);
+            OnWindow(window, settingsPage.Dispatcher.Drain);
+
+            Check(source.CheckCalls == 1 &&
+                  !settingsPage.IsUpdateBusy &&
+                  settingsPage.CanInvokeUpdateAction &&
+                  settingsPage.UpdateSectionDescription == "当前已是最新版本。",
+                "Async update action click did not complete manual check cleanly.");
+
+            OnWindow(window, settingsPage.Unload);
+            await app.ExitAsync();
+        });
+
         await runAsync("Persistent update toasts recover cleanly after ScenePreviewPage clears WindowToastHost", async () =>
         {
             var source = new FakeStoreUpdateSource
@@ -491,6 +569,89 @@ internal static class AppUpdateTests
                   host.Toasts.Messages[0].IsOpen && host.Toasts.Messages[0].Title == "更新已准备就绪",
                 "Returning from ScenePreviewPage did not recreate a fresh ready-to-install toast.");
 
+            await app.ExitAsync();
+        });
+
+        await runAsync("Downloading and deploying update toasts stay open without auto-close, allow manual close, and stay dismissed within the same status", async () =>
+        {
+            var downloadProgressGate = new TaskCompletionSource();
+            var downloadCompleteGate = new TaskCompletionSource<StoreUpdateOperationState>();
+            var deployProgressGate = new TaskCompletionSource();
+            var deployCompleteGate = new TaskCompletionSource<StoreUpdateOperationState>();
+            var source = new FakeStoreUpdateSource
+            {
+                CanSilentlyDownload = true,
+                NextCheckResult = new FakeUpdateBatch(hasMandatoryUpdate: false),
+                DownloadHandler = async (_, progress, _) =>
+                {
+                    progress?.Report(new StoreUpdateDownloadProgress(0.25, false, StoreUpdateOperationState.Downloading, 25, 100));
+                    await downloadProgressGate.Task;
+                    progress?.Report(new StoreUpdateDownloadProgress(0.75, false, StoreUpdateOperationState.Downloading, 75, 100));
+                    return await downloadCompleteGate.Task;
+                },
+                DeployHandler = async (_, progress, _) =>
+                {
+                    progress?.Report(new StoreUpdateDownloadProgress(0.2, true, StoreUpdateOperationState.Deploying, 20, 100));
+                    await deployProgressGate.Task;
+                    progress?.Report(new StoreUpdateDownloadProgress(0.8, true, StoreUpdateOperationState.Deploying, 80, 100));
+                    return await deployCompleteGate.Task;
+                }
+            };
+            var scenes = new RecordingSceneService();
+            var app = new App(() => BuildUpdateHost(source, scenes, autoCheck: true, autoDownload: true));
+            LockScreenHosting.IsHosted = () => false;
+
+            var window = Window.Current;
+            app.Launch(new LaunchActivatedEventArgs());
+            var updateService = IAppHost.GetRequiredService<IAppUpdateService>();
+            await WaitUntilAsync(() => updateService.CurrentState.Status == AppUpdateStatus.Downloading &&
+                                       Math.Abs(updateService.CurrentState.DownloadProgress - 0.25) < 0.01);
+            Drain(window);
+
+            var host = (WindowToastHost)OnWindow(window, () => window.Content!);
+            Check(host.Toasts.Messages.Count == 1, "Expected downloading toast.");
+            var downloadingToast = host.Toasts.Messages[0];
+            Check(!downloadingToast.AutoClose && downloadingToast.CanUserClose,
+                "Downloading toast must be non-auto-closing and user-closable.");
+
+            OnWindow(window, downloadingToast.Close);
+            Drain(window);
+            Check(host.Toasts.Messages.Count == 0, "Manually closing downloading toast did not remove it.");
+
+            downloadProgressGate.SetResult();
+            await WaitUntilAsync(() => Math.Abs(updateService.CurrentState.DownloadProgress - 0.75) < 0.01);
+            Drain(window);
+            Check(host.Toasts.Messages.Count == 0,
+                "Subsequent download progress updates reopened a user-dismissed downloading toast.");
+
+            downloadCompleteGate.SetResult(StoreUpdateOperationState.Completed);
+            await WaitUntilAsync(() => updateService.CurrentState.Status == AppUpdateStatus.ReadyToInstall);
+            Drain(window);
+            Check(host.Toasts.Messages.Count == 1 && host.Toasts.Messages[0].Title == "更新已准备就绪",
+                "Transitioning to ReadyToInstall did not display ready toast after downloading toast was dismissed.");
+
+            var readyToast = host.Toasts.Messages[0];
+            OnWindow(window, () => ((Button)readyToast.ActionContent!).RaiseClick());
+            await WaitUntilAsync(() => updateService.CurrentState.Status == AppUpdateStatus.Deploying);
+            Drain(window);
+
+            Check(host.Toasts.Messages.Count == 1, "Expected deploying toast.");
+            var deployingToast = host.Toasts.Messages[0];
+            Check(!deployingToast.AutoClose && deployingToast.CanUserClose,
+                "Deploying toast must be non-auto-closing and user-closable.");
+
+            OnWindow(window, deployingToast.Close);
+            Drain(window);
+            Check(host.Toasts.Messages.Count == 0, "Manually closing deploying toast did not remove it.");
+
+            deployProgressGate.SetResult();
+            await Task.Delay(20);
+            Drain(window);
+            Check(host.Toasts.Messages.Count == 0,
+                "Subsequent deploy progress updates reopened a user-dismissed deploying toast.");
+
+            deployCompleteGate.SetResult(StoreUpdateOperationState.Completed);
+            await WaitUntilAsync(() => updateService.CurrentState.Status == AppUpdateStatus.UpToDate);
             await app.ExitAsync();
         });
     }
@@ -600,6 +761,7 @@ internal static class AppUpdateTests
     {
         public Uri StorePageUri { get; } = new("ms-windows-store://pdp/?ProductId=9PNH2X9K2V25");
         public bool CanSilentlyDownload { get; set; }
+        public Func<CancellationToken, Task<bool>>? CapabilityHandler { get; set; }
         public IStoreUpdatePackageBatch? NextCheckResult { get; set; }
         public Exception? CheckException { get; set; }
         public Func<IStoreUpdatePackageBatch, IProgress<StoreUpdateDownloadProgress>?, CancellationToken, Task<StoreUpdateOperationState>>? DownloadHandler { get; set; }
@@ -611,7 +773,10 @@ internal static class AppUpdateTests
         public int OpenStoreCalls { get; private set; }
         public Uri? LastOpenedStoreUri { get; private set; }
 
-        public bool CanSilentlyDownloadUpdates() => CanSilentlyDownload;
+        public Task<bool> CanSilentlyDownloadUpdatesAsync(CancellationToken cancellationToken = default) =>
+            CapabilityHandler is not null
+                ? CapabilityHandler(cancellationToken)
+                : Task.FromResult(CanSilentlyDownload);
 
         public Task<IStoreUpdatePackageBatch?> CheckUpdatesAsync(CancellationToken cancellationToken = default)
         {

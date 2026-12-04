@@ -97,6 +97,7 @@ public sealed partial class GeneralSettingsPage : SettingsPageBase
     private readonly IAppUpdateService? _updateService;
     private Window? _window;
     private bool _isConfirmingMcpEnable;
+    private bool _isHandlingUpdateAction;
 
     public Settings Settings { get; }
 
@@ -205,7 +206,7 @@ public sealed partial class GeneralSettingsPage : SettingsPageBase
         {
             _updateService.StateChanged -= OnUpdateStateChanged;
             _updateService.StateChanged += OnUpdateStateChanged;
-            _updateService.RefreshSystemCapability();
+            _ = RefreshUpdateCapabilityAsync();
         }
 
         UpdateMcpState();
@@ -332,43 +333,58 @@ public sealed partial class GeneralSettingsPage : SettingsPageBase
 
     internal async Task HandleUpdateActionClickAsync()
     {
-        if (_updateService is null)
+        if (_updateService is null || _isHandlingUpdateAction)
         {
             return;
         }
 
-        var canAutoUpdate = _updateService.RefreshSystemCapability();
-        UpdateAppUpdateState();
-        if (!canAutoUpdate)
+        _isHandlingUpdateAction = true;
+        if (IsLoaded)
         {
-            await _updateService.OpenStorePageAsync();
-            return;
+            UpdateAppUpdateState();
         }
 
-        var current = _updateService.CurrentState;
-        switch (current.Status)
+        try
         {
-            case AppUpdateStatus.UpdateAvailable:
-                await _updateService.DownloadAvailableUpdatesAsync();
-                break;
+            var canAutoUpdate = await _updateService.RefreshSystemCapabilityAsync();
+            DispatchUpdateAppUpdateState();
 
-            case AppUpdateStatus.ReadyToInstall:
-                await _updateService.DeployDownloadedUpdatesAsync();
-                break;
+            if (!canAutoUpdate)
+            {
+                await _updateService.OpenStorePageAsync();
+                return;
+            }
 
-            case AppUpdateStatus.Failed when current.CanRetryDeploy:
-                await _updateService.DeployDownloadedUpdatesAsync();
-                break;
+            var current = _updateService.CurrentState;
+            switch (current.Status)
+            {
+                case AppUpdateStatus.UpdateAvailable:
+                    await _updateService.DownloadAvailableUpdatesAsync();
+                    break;
 
-            case AppUpdateStatus.Failed when current.CanRetryDownload:
-                await _updateService.DownloadAvailableUpdatesAsync();
-                break;
+                case AppUpdateStatus.ReadyToInstall:
+                    await _updateService.DeployDownloadedUpdatesAsync();
+                    break;
 
-            case AppUpdateStatus.Idle:
-            case AppUpdateStatus.UpToDate:
-            case AppUpdateStatus.Failed:
-                await _updateService.CheckForUpdatesAsync(isManual: true);
-                break;
+                case AppUpdateStatus.Failed when current.CanRetryDeploy:
+                    await _updateService.DeployDownloadedUpdatesAsync();
+                    break;
+
+                case AppUpdateStatus.Failed when current.CanRetryDownload:
+                    await _updateService.DownloadAvailableUpdatesAsync();
+                    break;
+
+                case AppUpdateStatus.Idle:
+                case AppUpdateStatus.UpToDate:
+                case AppUpdateStatus.Failed:
+                    await _updateService.CheckForUpdatesAsync(isManual: true);
+                    break;
+            }
+        }
+        finally
+        {
+            _isHandlingUpdateAction = false;
+            DispatchUpdateAppUpdateState();
         }
     }
 
@@ -393,8 +409,18 @@ public sealed partial class GeneralSettingsPage : SettingsPageBase
             return;
         }
 
-        _updateService?.RefreshSystemCapability();
-        UpdateAppUpdateState();
+        _ = RefreshUpdateCapabilityAsync();
+    }
+
+    private async Task RefreshUpdateCapabilityAsync()
+    {
+        if (_updateService is null)
+        {
+            return;
+        }
+
+        await _updateService.RefreshSystemCapabilityAsync();
+        DispatchUpdateAppUpdateState();
     }
 
     private void OnMcpStateChanged(object? sender, EventArgs args) => DispatchUpdateMcpState();
@@ -451,12 +477,25 @@ public sealed partial class GeneralSettingsPage : SettingsPageBase
         }
 
         var snapshot = _updateService.CurrentState;
+        if (!snapshot.IsCapabilityKnown)
+        {
+            CanAutoUpdate = false;
+            CanAutoDownloadUpdates = false;
+            IsUpdateBusy = true;
+            CanInvokeUpdateAction = false;
+            UpdateActionButtonText = "正在获取状态…";
+            UpdateSectionDescription = "正在获取系统更新状态…";
+            HasUpdateError = false;
+            UpdateErrorMessage = string.Empty;
+            return;
+        }
+
         if (!snapshot.CanAutoUpdate)
         {
             CanAutoUpdate = false;
             CanAutoDownloadUpdates = false;
-            IsUpdateBusy = false;
-            CanInvokeUpdateAction = true;
+            IsUpdateBusy = _isHandlingUpdateAction;
+            CanInvokeUpdateAction = !_isHandlingUpdateAction;
             UpdateActionButtonText = "前往商店检查更新";
             UpdateSectionDescription = AutoUpdateDisabledDescription;
             HasUpdateError = false;
@@ -549,6 +588,12 @@ public sealed partial class GeneralSettingsPage : SettingsPageBase
                 HasUpdateError = false;
                 UpdateErrorMessage = string.Empty;
                 break;
+        }
+
+        if (_isHandlingUpdateAction && !IsUpdateBusy)
+        {
+            IsUpdateBusy = true;
+            CanInvokeUpdateAction = false;
         }
     }
 }

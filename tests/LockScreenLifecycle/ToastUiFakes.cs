@@ -166,7 +166,8 @@ namespace OhMyLockScreen.Services.Update
         }
 
         public Uri StorePageUri => DefaultStorePageUri;
-        public bool CanSilentlyDownloadUpdates() => false;
+        public Task<bool> CanSilentlyDownloadUpdatesAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult(false);
 
         public Task<OhMyLockScreen.Models.Update.IStoreUpdatePackageBatch?> CheckUpdatesAsync(
             CancellationToken cancellationToken = default) =>

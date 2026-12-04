@@ -13,27 +13,32 @@ public sealed class WindowsStoreUpdateSource(ILogger<WindowsStoreUpdateSource> l
 
     public Uri StorePageUri => DefaultStorePageUri;
 
-    public bool CanSilentlyDownloadUpdates()
-    {
-        try
+    public Task<bool> CanSilentlyDownloadUpdatesAsync(CancellationToken cancellationToken = default) =>
+        Task.Run(() =>
         {
-            return TryGetContext()?.CanSilentlyDownloadStorePackageUpdates ?? false;
-        }
-        catch (Exception exception) when (exception is COMException or InvalidOperationException or UnauthorizedAccessException)
-        {
-            logger.LogWarning(exception, "读取系统自动更新权限失败。");
-            return false;
-        }
-    }
+            cancellationToken.ThrowIfCancellationRequested();
+            try
+            {
+                return TryGetContext()?.CanSilentlyDownloadStorePackageUpdates ?? false;
+            }
+            catch (Exception exception) when (exception is COMException or InvalidOperationException or UnauthorizedAccessException)
+            {
+                logger.LogWarning(exception, "读取系统自动更新权限失败。");
+                return false;
+            }
+        }, cancellationToken);
 
     public async Task<IStoreUpdatePackageBatch?> CheckUpdatesAsync(CancellationToken cancellationToken = default)
     {
-        var context = TryGetContext()
-            ?? throw new InvalidOperationException("无法初始化 Microsoft Store 上下文。");
+        var updates = await Task.Run(async () =>
+        {
+            var context = TryGetContext()
+                ?? throw new InvalidOperationException("无法初始化 Microsoft Store 上下文。");
 
-        var updates = await context.GetAppAndOptionalStorePackageUpdatesAsync()
-            .AsTask(cancellationToken)
-            .ConfigureAwait(false);
+            return await context.GetAppAndOptionalStorePackageUpdatesAsync()
+                .AsTask(cancellationToken)
+                .ConfigureAwait(false);
+        }, cancellationToken).ConfigureAwait(false);
         if (updates is not { Count: > 0 })
         {
             return null;
@@ -48,16 +53,19 @@ public sealed class WindowsStoreUpdateSource(ILogger<WindowsStoreUpdateSource> l
         CancellationToken cancellationToken = default)
     {
         var storeBatch = UnwrapBatch(batch);
-        var context = TryGetContext()
-            ?? throw new InvalidOperationException("无法初始化 Microsoft Store 上下文。");
-
-        var operation = context.TrySilentDownloadStorePackageUpdatesAsync(storeBatch.Updates);
-        if (progress is not null)
+        var result = await Task.Run(async () =>
         {
-            operation.Progress = (_, status) => progress.Report(MapProgress(status));
-        }
+            var context = TryGetContext()
+                ?? throw new InvalidOperationException("无法初始化 Microsoft Store 上下文。");
 
-        var result = await operation.AsTask(cancellationToken).ConfigureAwait(false);
+            var operation = context.TrySilentDownloadStorePackageUpdatesAsync(storeBatch.Updates);
+            if (progress is not null)
+            {
+                operation.Progress = (_, status) => progress.Report(MapProgress(status));
+            }
+
+            return await operation.AsTask(cancellationToken).ConfigureAwait(false);
+        }, cancellationToken).ConfigureAwait(false);
         return MapState(result.OverallState);
     }
 
@@ -67,16 +75,19 @@ public sealed class WindowsStoreUpdateSource(ILogger<WindowsStoreUpdateSource> l
         CancellationToken cancellationToken = default)
     {
         var storeBatch = UnwrapBatch(batch);
-        var context = TryGetContext()
-            ?? throw new InvalidOperationException("无法初始化 Microsoft Store 上下文。");
-
-        var operation = context.TrySilentDownloadAndInstallStorePackageUpdatesAsync(storeBatch.Updates);
-        if (progress is not null)
+        var result = await Task.Run(async () =>
         {
-            operation.Progress = (_, status) => progress.Report(MapProgress(status));
-        }
+            var context = TryGetContext()
+                ?? throw new InvalidOperationException("无法初始化 Microsoft Store 上下文。");
 
-        var result = await operation.AsTask(cancellationToken).ConfigureAwait(false);
+            var operation = context.TrySilentDownloadAndInstallStorePackageUpdatesAsync(storeBatch.Updates);
+            if (progress is not null)
+            {
+                operation.Progress = (_, status) => progress.Report(MapProgress(status));
+            }
+
+            return await operation.AsTask(cancellationToken).ConfigureAwait(false);
+        }, cancellationToken).ConfigureAwait(false);
         return MapState(result.OverallState);
     }
 

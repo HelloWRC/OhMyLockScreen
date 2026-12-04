@@ -5,7 +5,7 @@ namespace OhMyLockScreen.Abstractions.Services.Update;
 public interface IStoreUpdateSource
 {
     Uri StorePageUri { get; }
-    bool CanSilentlyDownloadUpdates();
+    Task<bool> CanSilentlyDownloadUpdatesAsync(CancellationToken cancellationToken = default);
     Task<IStoreUpdatePackageBatch?> CheckUpdatesAsync(CancellationToken cancellationToken = default);
 
     Task<StoreUpdateOperationState> DownloadUpdatesAsync(
