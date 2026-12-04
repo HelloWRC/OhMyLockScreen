@@ -28,6 +28,9 @@
                     <toolkit:SettingsCard
                         Header="兼容解锁模式"
                         Description="开启后，不发送锁屏解锁事件，改用旧版退出应用方式解锁，以兼容无法响应解锁事件的系统。">
+                        <toolkit:SettingsCard.HeaderIcon>
+                            <icons:FluentIcon Icon="LockOpen" />
+                        </toolkit:SettingsCard.HeaderIcon>
                         <ToggleSwitch
                             AutomationProperties.Name="兼容解锁模式"
                             IsOn="{x:Bind Settings.CompatibilityUnlockMode, Mode=TwoWay}" />
@@ -37,6 +40,9 @@
                         Header="软件更新"
                         Description="{x:Bind UpdateSectionDescription, Mode=OneWay}"
                         IsExpanded="True">
+                        <toolkit:SettingsExpander.HeaderIcon>
+                            <icons:FluentIcon Icon="ArrowSync" />
+                        </toolkit:SettingsExpander.HeaderIcon>
                         <toolkit:SettingsExpander.Content>
                             <Button
                                 x:Name="UpdateActionButton"
@@ -92,6 +98,9 @@
                         Header="启用本地 MCP 服务"
                         Description="{x:Bind McpServiceDescription}"
                         IsExpanded="{x:Bind Settings.EnableMcpServer, Mode=OneWay}">
+                        <toolkit:SettingsExpander.HeaderIcon>
+                            <icons:FluentIcon Icon="PlugConnected" />
+                        </toolkit:SettingsExpander.HeaderIcon>
                         <toolkit:SettingsExpander.Content>
                             <ToggleSwitch
                                 x:Name="McpEnableToggleSwitch"
@@ -137,6 +146,9 @@
                     <toolkit:SettingsCard
                         Header="启用 Sentry 遥测"
                         Description="启用后，应用将向 Sentry 实例发送诊断数据，以助于改进此应用。关于遥测的更多信息，请参见隐私政策。此设置项将在重启应用后生效。">
+                        <toolkit:SettingsCard.HeaderIcon>
+                            <icons:FluentIcon Icon="Pulse" />
+                        </toolkit:SettingsCard.HeaderIcon>
                         <ToggleSwitch
                             AutomationProperties.Name="启用 Sentry 遥测"
                             IsOn="{x:Bind Settings.EnableSentryTelemetry, Mode=TwoWay}" />
