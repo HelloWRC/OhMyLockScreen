@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using OhMyLockScreen.Services;
 using OhMyLockScreen.Shared.Models;
 using Windows.ApplicationModel;
 using Windows.Storage;
@@ -113,8 +114,16 @@ public sealed partial class App
             Directory.CreateDirectory(directory);
             request = Path.Combine(directory, $"{Environment.ProcessId}-{Guid.NewGuid():N}{EditorWindowRecoveryProtocol.RequestExtension}");
             File.WriteAllText(request, string.Empty);
-            await FullTrustProcessLauncher.LaunchFullTrustProcessForCurrentAppAsync(
-                EditorWindowRecoveryParameterGroupId);
+            try
+            {
+                await FullTrustProcessLauncher.LaunchFullTrustProcessForCurrentAppAsync(
+                    EditorWindowRecoveryParameterGroupId);
+            }
+            catch (Exception exception)
+            {
+                NativeHostLaunchMonitor.ReportCurrentFailure(exception);
+                throw;
+            }
         }
         catch (Exception exception)
         {

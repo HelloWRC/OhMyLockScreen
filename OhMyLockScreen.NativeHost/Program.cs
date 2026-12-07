@@ -19,6 +19,8 @@ internal static class Program
                 return await EditorWindowRecovery.RunAsync();
             case McpHttpQueueProtocol.CommandLineArgument:
                 return await McpHttpQueueHost.RunAsync();
+            case "":
+                return 0;
             default:
                 return 2;
         }
@@ -31,6 +33,11 @@ internal static class Program
         if (parameters is ["/InvokerPRAID:", "App", ..])
         {
             parameters = parameters[2..];
+        }
+
+        if (parameters.IsEmpty)
+        {
+            return string.Empty;
         }
 
         return parameters is [var mode] ? mode : null;

@@ -85,6 +85,7 @@ public sealed partial class App
         services.AddSingleton<IStoreUpdateSource, WindowsStoreUpdateSource>();
         services.AddSingleton<AppUpdateService>();
         services.AddSingleton<IAppUpdateService>(provider => provider.GetRequiredService<AppUpdateService>());
+        services.AddSingleton<NativeHostLaunchMonitor>();
         services.AddSingleton<ILockScreenHelperClient, LockScreenHelperClient>();
         services.AddSingleton<ILockScreenUnlockService, LockScreenUnlockService>();
         services.AddSingleton<LockScreenReplacementService>();

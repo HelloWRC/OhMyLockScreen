@@ -51,8 +51,16 @@ public sealed class LockScreenHelperClient : ILockScreenHelperClient, IDisposabl
                         LockScreenProviderJsonContext.Default.LockScreenProviderRequest),
                     cancellationToken).ConfigureAwait(false);
 
-                await FullTrustProcessLauncher.LaunchFullTrustProcessForCurrentAppAsync(
-                    LockScreenProviderProtocol.HelperParameterGroupId);
+                try
+                {
+                    await FullTrustProcessLauncher.LaunchFullTrustProcessForCurrentAppAsync(
+                        LockScreenProviderProtocol.HelperParameterGroupId);
+                }
+                catch (Exception exception)
+                {
+                    NativeHostLaunchMonitor.ReportCurrentFailure(exception);
+                    throw;
+                }
 
                 using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
                 timeout.CancelAfter(ResponseTimeout);

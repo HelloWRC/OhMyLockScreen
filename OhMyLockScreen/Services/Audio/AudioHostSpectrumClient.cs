@@ -21,7 +21,15 @@ internal static class AudioHostSpectrumClient
             // The pipe exists before the request becomes visible to the helper.
             await File.WriteAllTextAsync(request, requestId, cancellationToken).ConfigureAwait(false);
             AudioSpectrumTrace.Write($"Requesting audio host: {requestId}");
-            await FullTrustProcessLauncher.LaunchFullTrustProcessForCurrentAppAsync("AudioSpectrum");
+            try
+            {
+                await FullTrustProcessLauncher.LaunchFullTrustProcessForCurrentAppAsync("AudioSpectrum");
+            }
+            catch (Exception exception)
+            {
+                NativeHostLaunchMonitor.ReportCurrentFailure(exception);
+                throw;
+            }
             using var connection = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             connection.CancelAfter(TimeSpan.FromSeconds(10));
             await pipe.WaitForConnectionAsync(connection.Token).ConfigureAwait(false);

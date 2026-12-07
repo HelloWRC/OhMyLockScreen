@@ -41,8 +41,16 @@ internal sealed class NativeHostMcpHttpQueueController : IMcpHttpQueueController
             var json = JsonSerializer.Serialize(request, McpHttpQueueJsonContext.Default.McpHttpQueueRequest);
             await WriteAtomicAsync(requestPath, json, cancellationToken).ConfigureAwait(false);
 
-            await FullTrustProcessLauncher.LaunchFullTrustProcessForCurrentAppAsync(
-                McpHttpQueueProtocol.ParameterGroupId);
+            try
+            {
+                await FullTrustProcessLauncher.LaunchFullTrustProcessForCurrentAppAsync(
+                    McpHttpQueueProtocol.ParameterGroupId);
+            }
+            catch (Exception exception)
+            {
+                NativeHostLaunchMonitor.ReportCurrentFailure(exception);
+                throw;
+            }
             cancellationToken.ThrowIfCancellationRequested();
 
             using var connectTimeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -81,6 +89,10 @@ internal sealed class NativeHostMcpHttpQueueController : IMcpHttpQueueController
         catch (McpHttpQueueException)
         {
             throw;
+        }
+        catch (Exception exception) when (NativeHostLaunchMonitor.IsUntrustedMountPoint(exception))
+        {
+            throw new McpHttpQueueException(NativeHostLaunchMonitor.FormatFailureMessage(exception), innerException: exception);
         }
         catch (Exception exception)
         {

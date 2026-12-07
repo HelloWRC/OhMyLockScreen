@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Runtime.InteropServices;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using OhMyLockScreen.Controls.Components;
@@ -280,6 +281,25 @@ internal static class AudioSpectrumTests
             Check(source.MaximumActive == 1, "Rapid reload overlapped native resources.");
             await service.StopAsync(default);
         });
+
+        await run("AudioSpectrumService stops retrying permanently on untrusted mount point", async () =>
+        {
+            var clock = new RetryClock();
+            var source = new Source
+            {
+                FailureException = new COMException(
+                    "Simulated untrusted mount point.",
+                    OhMyLockScreen.Services.NativeHostLaunchMonitor.ErrorUntrustedMountPointHResult)
+            };
+            using var service = new AudioSpectrumService(source, NullLogger<AudioSpectrumService>.Instance, clock);
+            using var lease = service.Acquire();
+            await Until(() => Volatile.Read(ref source.Starts) == 1);
+            await Task.Delay(50);
+            Check(Volatile.Read(ref source.Starts) == 1 && clock.Delays.Count == 0,
+                "AudioSpectrumService scheduled a retry after ERROR_UNTRUSTED_MOUNT_POINT.");
+            Check(!service.State.IsAvailable, "AudioSpectrumService state remained available after failure.");
+            await service.StopAsync(default);
+        });
     }
 
     private static byte[] Format(int bits, bool floating, bool extended = false)
@@ -345,6 +365,7 @@ internal static class AudioSpectrumTests
         {
             get; init;
         }
+        public Exception? FailureException { get; init; }
         public Task Cleanup { get; init; } = Task.CompletedTask;
         public int Starts;
         public int Stops;
@@ -357,6 +378,10 @@ internal static class AudioSpectrumTests
         {
             Publish = publish;
             Interlocked.Increment(ref Starts);
+            if (FailureException is not null)
+            {
+                throw FailureException;
+            }
             if (Fail)
             {
                 throw new InvalidOperationException("Simulated capture failure.");

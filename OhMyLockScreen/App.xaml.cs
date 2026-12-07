@@ -58,6 +58,8 @@ public sealed partial class App : Application
         internal bool IsDesktop { get; set; }
         internal bool WeatherForegroundPending { get; set; }
         internal bool HasCheckedUpdateOnOpen { get; set; }
+        internal bool HasShownNativeHostWarning { get; set; }
+        internal EventHandler<Exception>? NativeHostFailureHandler { get; set; }
         internal DispatcherTimer? EditorWindowProbe { get; set; }
         internal Queue<IReadOnlyList<IStorageItem>> PendingFileImports { get; } = new();
         internal IDisposable? DesktopMcpWindowRegistration { get; set; }
@@ -148,6 +150,69 @@ public sealed partial class App : Application
         }
     }
 
+    private void AttachNativeHostLaunchWarning(Window window, ViewActivation activation)
+    {
+        if (_isExiting || activation.IsClosed ||
+            IAppHost.TryGetService<NativeHostLaunchMonitor>() is not { } monitor)
+        {
+            return;
+        }
+
+        if (activation.NativeHostFailureHandler is null)
+        {
+            var dispatcher = window.Dispatcher;
+            EventHandler<Exception> handler = (_, exception) =>
+            {
+                if (_isExiting || activation.IsClosed)
+                {
+                    return;
+                }
+
+                if (dispatcher.HasThreadAccess)
+                {
+                    TryShowNativeHostWarningToast(window, activation, exception);
+                }
+                else
+                {
+                    _ = dispatcher.RunAsync(
+                        CoreDispatcherPriority.Normal,
+                        () => TryShowNativeHostWarningToast(window, activation, exception));
+                }
+            };
+            activation.NativeHostFailureHandler = handler;
+            monitor.LaunchFailed += handler;
+        }
+
+        if (monitor.LastFailure is { } failure)
+        {
+            TryShowNativeHostWarningToast(window, activation, failure);
+        }
+        else
+        {
+            _ = Task.Run(monitor.EnsureStartupProbeAsync);
+        }
+    }
+
+    private void TryShowNativeHostWarningToast(Window window, ViewActivation activation, Exception exception)
+    {
+        if (_isExiting || activation.IsClosed || activation.HasShownNativeHostWarning ||
+            window.Content is not WindowToastHost)
+        {
+            return;
+        }
+
+        activation.HasShownNativeHostWarning = true;
+        try
+        {
+            window.ShowToast(NativeHostLaunchMonitor.CreateWarningToast(exception));
+        }
+        catch (Exception toastException)
+        {
+            activation.HasShownNativeHostWarning = false;
+            Debug.WriteLine($"显示本机宿主启动失败提示失败: {toastException}");
+        }
+    }
+
     /// <inheritdoc/>
     protected override void OnLaunched(LaunchActivatedEventArgs e)
     {
@@ -204,6 +269,15 @@ public sealed partial class App : Application
                 state.DesktopUpdatePresenter = null;
                 state.DesktopCloseHooks?.Dispose();
                 state.DesktopCloseHooks = null;
+                if (state.NativeHostFailureHandler is { } nativeHostHandler)
+                {
+                    if (IAppHost.TryGetService<NativeHostLaunchMonitor>() is { } nativeHostMonitor)
+                    {
+                        nativeHostMonitor.LaunchFailed -= nativeHostHandler;
+                    }
+
+                    state.NativeHostFailureHandler = null;
+                }
                 IAppHost.TryGetService<ScenePackageImportQueue>()?.Clear(currentWindow);
                 StopEditorWindowProbe(state);
                 if (state.IsDesktop && !_isExiting)
@@ -341,6 +415,7 @@ public sealed partial class App : Application
             {
                 toastHost.Clear();
             }
+            activation.HasShownNativeHostWarning = false;
             rootFrame.Navigate(pageType);
             rootFrame.BackStack.Clear();
         }
@@ -357,6 +432,7 @@ public sealed partial class App : Application
 
         ShowPendingUnhandledException(window);
         window.Activate();
+        AttachNativeHostLaunchWarning(window, activation);
         if (hasPendingFileImports && IAppHost.TryGetService<ScenePackageImportQueue>() is { } importQueue)
         {
             while (activation.PendingFileImports.TryDequeue(out var batch))

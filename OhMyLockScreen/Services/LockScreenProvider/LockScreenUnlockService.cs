@@ -71,6 +71,11 @@ public sealed class LockScreenUnlockService(
         catch (Exception exception)
         {
             logger.LogWarning(exception, "锁屏解锁管道通信失败");
+            if (NativeHostLaunchMonitor.IsUntrustedMountPoint(exception))
+            {
+                NativeHostLaunchMonitor.ReportCurrentFailure(exception);
+                return false;
+            }
         }
 
         // A missing reply can follow a successful signal, so only retry before sending.
@@ -110,9 +115,19 @@ public sealed class LockScreenUnlockService(
         }
     }
 
-    private static async Task LaunchPipeHostAsync() =>
-        await FullTrustProcessLauncher.LaunchFullTrustProcessForCurrentAppAsync(
-            LockScreenProviderProtocol.UnlockPipeParameterGroupId);
+    private static async Task LaunchPipeHostAsync()
+    {
+        try
+        {
+            await FullTrustProcessLauncher.LaunchFullTrustProcessForCurrentAppAsync(
+                LockScreenProviderProtocol.UnlockPipeParameterGroupId);
+        }
+        catch (Exception exception)
+        {
+            NativeHostLaunchMonitor.ReportCurrentFailure(exception);
+            throw;
+        }
+    }
 
     public Task<bool> TryUnlockAsync(CancellationToken cancellationToken = default) =>
         TryFileUnlockAsync(null, cancellationToken);
@@ -135,6 +150,11 @@ public sealed class LockScreenUnlockService(
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             logger.LogWarning("发送系统解锁事件已取消");
+        }
+        catch (Exception exception) when (NativeHostLaunchMonitor.IsUntrustedMountPoint(exception))
+        {
+            NativeHostLaunchMonitor.ReportCurrentFailure(exception);
+            logger.LogWarning(exception, "系统阻止启动锁屏辅助进程，将回退兼容解锁模式");
         }
         catch (Exception exception)
         {

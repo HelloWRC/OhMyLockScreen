@@ -108,6 +108,21 @@ public sealed class AudioSpectrumService(IAudioSpectrumSource source, ILogger<Au
             {
                 failures = 0;
             }
+            catch (Exception exception) when (IsUntrustedMountPoint(exception))
+            {
+                AudioSpectrumTrace.Write($"Capture permanently unavailable (untrusted mount point): {exception}");
+                logger.LogWarning(exception, "无法采集系统音频频谱：系统阻止启动本机宿主，已停止重试");
+                Publish(entry, version, AudioSpectrumSnapshot.Unavailable);
+                try
+                {
+                    await Task.Delay(Timeout.InfiniteTimeSpan, entry.Stop.Token).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (entry.Stop.IsCancellationRequested)
+                {
+                }
+
+                return;
+            }
             catch (Exception exception)
             {
                 AudioSpectrumTrace.Write($"Capture failed: {exception}");
@@ -196,6 +211,35 @@ public sealed class AudioSpectrumService(IAudioSpectrumSource source, ILogger<Au
                 ClearEntry();
             }
         }
+    }
+
+    private static bool IsUntrustedMountPoint(Exception? exception)
+    {
+        const int errorUntrustedMountPointHResult = unchecked((int)0x800701C0);
+        if (exception is null)
+        {
+            return false;
+        }
+
+        if (exception.HResult == errorUntrustedMountPointHResult)
+        {
+            return true;
+        }
+
+        if (exception is AggregateException aggregate)
+        {
+            foreach (var inner in aggregate.InnerExceptions)
+            {
+                if (IsUntrustedMountPoint(inner))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        return IsUntrustedMountPoint(exception.InnerException);
     }
 
     private sealed class Entry

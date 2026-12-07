@@ -1,5 +1,6 @@
 using Microsoft.UI.Xaml.Controls;
 using OhMyLockScreen.Helpers.UI;
+using OhMyLockScreen.Services;
 using OhMyLockScreen.Services.LockScreenProvider;
 using OhMyLockScreen.Services.Scene;
 using OhMyLockScreen.Shared;
@@ -148,6 +149,12 @@ public sealed partial class SceneManagerPage : Page
         }
         catch (Exception exception)
         {
+            if (NativeHostLaunchMonitor.IsUntrustedMountPoint(exception))
+            {
+                NativeHostLaunchMonitor.ReportCurrentFailure(exception);
+                return;
+            }
+
             await OnViewAsync(() =>
             {
                 if (request == _lockScreenStatusRequest)

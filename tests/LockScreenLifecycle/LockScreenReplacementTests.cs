@@ -1,15 +1,25 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.IO.Pipes;
+using System.Runtime.InteropServices;
 using System.Text.Json;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.UI.Xaml.Controls;
+using OhMyLockScreen;
+using OhMyLockScreen.Hosting;
 using OhMyLockScreen.NativeHost;
 using OhMyLockScreen.Models;
 using OhMyLockScreen.Services;
 using OhMyLockScreen.Services.LockScreenProvider;
+using OhMyLockScreen.Shared.Controls.UI;
 using OhMyLockScreen.Shared.Helpers;
 using OhMyLockScreen.Shared.Models.LockScreenProvider;
+using Windows.ApplicationModel.Activation;
 using Windows.Storage;
+using Windows.UI.Xaml;
 
 internal static class LockScreenReplacementTests
 {
@@ -358,6 +368,128 @@ internal static class LockScreenReplacementTests
 
             Check(!await service.TryUnlockAsync(), "System unlock exception did not request the legacy exit.");
         });
+
+        await runAsync("Untrusted mount point on unlock pipe skips file fallback and logs warning only", async () =>
+        {
+            var client = new FakeClient(_ => throw new InvalidOperationException("File fallback must not run."));
+            using var settings = CreateSettingsService();
+            var logger = new RecordingLogger<LockScreenUnlockService>();
+            var service = new LockScreenUnlockService(settings, client, logger);
+
+            Windows.ApplicationModel.FullTrustProcessLauncher.Launch = _ =>
+                throw new COMException("Simulated untrusted mount point.", NativeHostLaunchMonitor.ErrorUntrustedMountPointHResult);
+
+            var requestUnlock = service.PrepareUnlock();
+            Check(!await requestUnlock(), "Untrusted mount point did not fall back to legacy exit.");
+            Check(client.Operations.IsEmpty, "Untrusted mount point still invoked the file fallback helper.");
+            Check(logger.Levels.Contains(LogLevel.Warning), "Untrusted mount point did not log a warning.");
+            Check(!logger.Levels.Contains(LogLevel.Error), "Untrusted mount point logged an Error event.");
+        });
+
+        await runAsync("Untrusted mount point on direct file unlock logs warning instead of error", async () =>
+        {
+            var client = new FakeClient(_ =>
+                throw new COMException("Simulated untrusted mount point.", NativeHostLaunchMonitor.ErrorUntrustedMountPointHResult));
+            using var settings = CreateSettingsService();
+            var logger = new RecordingLogger<LockScreenUnlockService>();
+            var service = new LockScreenUnlockService(settings, client, logger);
+
+            Check(!await service.TryUnlockAsync(), "Direct file unlock did not fall back to legacy exit.");
+            Check(logger.Levels.Contains(LogLevel.Warning), "Direct file unlock did not log a warning.");
+            Check(!logger.Levels.Contains(LogLevel.Error), "Direct file unlock logged an Error event.");
+        });
+
+        await runAsync("Startup NativeHost launch failure shows non-auto-closing warning toast on desktop and lock screen", async () =>
+        {
+            var probeCompleted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            Windows.ApplicationModel.FullTrustProcessLauncher.Launch = group =>
+            {
+                if (string.IsNullOrEmpty(group))
+                {
+                    probeCompleted.TrySetResult();
+                }
+
+                return Task.FromException(new COMException(
+                    "Simulated untrusted mount point.",
+                    NativeHostLaunchMonitor.ErrorUntrustedMountPointHResult));
+            };
+
+            var app = new App(() => new HostBuilder()
+                .ConfigureServices(services =>
+                {
+                    services.AddSingleton<IHostLifetime, UwpHostLifetime>();
+                    services.AddSingleton(_ => CreateSettingsService());
+                    services.AddSingleton<ILogger<NativeHostLaunchMonitor>>(NullLogger<NativeHostLaunchMonitor>.Instance);
+                    services.AddSingleton<NativeHostLaunchMonitor>();
+                })
+                .Build());
+
+            LockScreenHosting.IsHosted = () => false;
+            var desktopWindow = Window.Current = new Window();
+            app.Launch(new LaunchActivatedEventArgs());
+            await probeCompleted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await WaitUntilAsync(() =>
+            {
+                desktopWindow.Dispatcher.Drain();
+                return desktopWindow.Content is WindowToastHost { Toasts.Messages.Count: 1 };
+            });
+
+            var desktopHost = (WindowToastHost)desktopWindow.Content!;
+            var desktopToast = desktopHost.Toasts.Messages.Single();
+            Check(desktopToast.Severity == InfoBarSeverity.Warning && !desktopToast.AutoClose,
+                "Desktop NativeHost failure toast did not use non-auto-closing Warning severity.");
+            Check(
+                desktopToast.Message.Contains("本机宿主启动失败，部分功能将不可用：Simulated untrusted mount point.", StringComparison.Ordinal) &&
+                desktopToast.Message.Contains(NativeHostLaunchMonitor.UntrustedMountPointNotice, StringComparison.Ordinal),
+                $"Unexpected desktop NativeHost failure toast message: {desktopToast.Message}");
+
+            app.Launch(new LaunchActivatedEventArgs());
+            Check(desktopHost.Toasts.Messages.Count == 1, "Repeated desktop activation duplicated the NativeHost warning toast.");
+
+            LockScreenHosting.IsHosted = () => true;
+            var lockWindow = Window.Current = new Window();
+            app.Activate(new ActivatedEventArgs(ActivationKind.LockScreen));
+            await WaitUntilAsync(() => lockWindow.Content is WindowToastHost { Toasts.Messages.Count: 1 });
+
+            var lockHost = (WindowToastHost)lockWindow.Content!;
+            var lockToast = lockHost.Toasts.Messages.Single();
+            Check(lockToast.Severity == InfoBarSeverity.Warning && !lockToast.AutoClose,
+                "Lock-screen NativeHost failure toast did not use non-auto-closing Warning severity.");
+            Check(lockToast.Message == desktopToast.Message, "Lock-screen warning toast message differed from desktop.");
+
+            await app.ExitAsync();
+        });
+    }
+
+    private static async Task WaitUntilAsync(Func<bool> condition)
+    {
+        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(5);
+        while (!condition())
+        {
+            if (DateTime.UtcNow >= deadline)
+            {
+                throw new TimeoutException("Timed out waiting for expected test state.");
+            }
+
+            await Task.Delay(20);
+        }
+    }
+
+    private sealed class RecordingLogger<T> : ILogger<T>
+    {
+        internal ConcurrentQueue<LogLevel> Levels { get; } = new();
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(
+            LogLevel logLevel,
+            EventId eventId,
+            TState state,
+            Exception? exception,
+            Func<TState, Exception?, string> formatter) =>
+            Levels.Enqueue(logLevel);
     }
 
     private static async Task<(NamedPipeClientStream Pipe, string Id)> ConnectTestUnlockPipeAsync(

@@ -85,6 +85,9 @@ namespace Windows.ApplicationModel
     {
         internal static Func<string, Task> Launch { get; set; } = _ => Task.CompletedTask;
 
+        public static Task LaunchFullTrustProcessForCurrentAppAsync() =>
+            Launch(string.Empty);
+
         public static Task LaunchFullTrustProcessForCurrentAppAsync(string parameterGroupId) =>
             Launch(parameterGroupId);
     }
