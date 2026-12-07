@@ -25,6 +25,8 @@ internal sealed class TestEnvironment : IDisposable
     {
         App.SentryDsnOverride = string.Empty;
         App.CurrentSentryLifetime = null;
+        App.CurrentSentryUid = null;
+        OhMyLockScreen.Services.DiagnosticService.StartupDurationMs = -1;
         OhMyLockScreen.SceneEditorPage.OnNavigatedToHook = null;
         Application.Current = null;
         IAppHost.Host = null;
@@ -62,6 +64,8 @@ internal sealed class TestEnvironment : IDisposable
     {
         App.SentryDsnOverride = null;
         App.CurrentSentryLifetime = null;
+        App.CurrentSentryUid = null;
+        OhMyLockScreen.Services.DiagnosticService.StartupDurationMs = -1;
         OhMyLockScreen.SceneEditorPage.OnNavigatedToHook = null;
         var host = IAppHost.Host;
         IAppHost.Host = null;

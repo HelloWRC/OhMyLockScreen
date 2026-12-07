@@ -204,11 +204,35 @@
                 <Button
                     Style="{StaticResource EditorToolbarIconButtonStyle}"
                     ToolTipService.ToolTip="问题反馈…"
-                    AutomationProperties.Name="问题反馈"
-                    Click="OnFeedbackClick">
+                    AutomationProperties.Name="问题反馈">
                     <icons:FluentIcon
                         Icon="PersonFeedback"
                         FontSize="16" />
+                    <Button.Flyout>
+                        <MenuFlyout Placement="BottomEdgeAlignedRight">
+                            <MenuFlyoutItem
+                                Text="反馈 Bug"
+                                Click="OnReportBugClick">
+                                <MenuFlyoutItem.Icon>
+                                    <icons:FluentIcon Icon="Bug" />
+                                </MenuFlyoutItem.Icon>
+                            </MenuFlyoutItem>
+                            <MenuFlyoutItem
+                                Text="功能请求"
+                                Click="OnFeatureRequestClick">
+                                <MenuFlyoutItem.Icon>
+                                    <icons:FluentIcon Icon="Lightbulb" />
+                                </MenuFlyoutItem.Icon>
+                            </MenuFlyoutItem>
+                            <MenuFlyoutItem
+                                Text="其它问题"
+                                Click="OnOtherIssuesClick">
+                                <MenuFlyoutItem.Icon>
+                                    <icons:FluentIcon Icon="Chat" />
+                                </MenuFlyoutItem.Icon>
+                            </MenuFlyoutItem>
+                        </MenuFlyout>
+                    </Button.Flyout>
                 </Button>
                 <Button
                     Style="{StaticResource EditorToolbarIconButtonStyle}"

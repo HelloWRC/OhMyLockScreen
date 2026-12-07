@@ -1,6 +1,6 @@
 # OhMyLockScreen 隐私政策
 
-最后更新于 2026 年 12 月 2 日
+最后更新于 2026 年 12 月 7 日
 
 本政策适用于 HelloWRC.Dev 发布的 OhMyLockScreen Windows 应用。应用在你的设备上处理运行锁屏和场景编辑器所需的数据。使用应用无需注册账户。应用不使用广告或用户画像追踪。天气查询会直接连接小米天气服务，不经过开发者的服务器；主应用还会向 Sentry 发送错误、诊断日志与性能遥测数据以协助排查故障，详见下文说明。
 
@@ -26,7 +26,7 @@
 
 为及时定位崩溃与运行异常，主应用 `OhMyLockScreen` 集成了 Sentry（`Sentry.Extensions.Hosting`）监控服务：
 
-- **收集范围。** 当主应用发生未处理异常或记录 `Error` / `Critical` 级别日志时，会向 Sentry 上报异常类型、错误消息、调用堆栈、`Information` 及以上级别的运行上下文面包屑，以及应用版本与发布标识（`Release`）、运行环境（`Environment`）和当前激活生命周期标签（`lifetime`：`editor` 或 `lockscreen`）。主应用同时启用了结构化日志（`ILogger`）、应用主机启动性能追踪（调试版本全量采样，发布版本按 10% 比例采样）与 Release Health 会话健康度统计。`OhMyLockScreen.NativeHost` 辅助进程当前未接入 Sentry。
+- **收集范围。** 当主应用发生未处理异常或记录 `Error` / `Critical` 级别日志时，会向 Sentry 上报异常类型、错误消息、调用堆栈、`Information` 及以上级别的运行上下文面包屑，以及应用版本与发布标识（`Release`）、运行环境（`Environment`）、当前激活生命周期标签（`lifetime`：`editor` 或 `lockscreen`）和由本应用在本地随机生成的实例唯一匿名标识（`SentryUid`，以 GUID 形式持久化在 `Settings.json` 中并作为 Sentry 的 `user.id` 上报，用于在排查问题时关联同一安装实例的错误报告）。主应用同时启用了结构化日志（`ILogger`）、应用主机启动性能追踪（调试版本全量采样，发布版本按 10% 比例采样）与 Release Health 会话健康度统计。`OhMyLockScreen.NativeHost` 辅助进程当前未接入 Sentry。
 - **隐私最小化与本地脱敏。** 主应用已关闭默认个人身份信息收集（`SendDefaultPii = false`），不会主动附带你的计算机名称、Windows 用户名、系统凭据或场景中的文字、图片、视频与媒体信息。与其他网络请求一样，接收请求的 Sentry 服务器可以看到请求来源的 IP 地址。事件消息、异常内容和面包屑中若出现 `latitude=` 或 `longitude=` 坐标参数，会在发送前于本地自动替换为 `***`；包含坐标参数的结构化日志会在本地丢弃而不上传。未能即时发送的遥测数据会暂存于本地目录 `LocalState/SentryCache`，并在后续运行期间尝试送达。
 - **跨境数据传输说明。** 本应用所使用的 Sentry 服务由位于**美国**的 Functional Software, Inc. 提供与运营，主应用产生的错误报告、结构化日志与性能遥测数据将通过 HTTPS 加密连接传输至 Sentry 美国区域节点（`*.ingest.us.sentry.io`）并在美国境内存储与处理。如你位于中国大陆或其他对数据跨境传输有相应规定的地区，继续使用本应用即表示你知悉并了解上述故障诊断数据将传输至美国服务器；这些数据仅用于错误排查与稳定性改进，不会被出售或用于广告营销。
 - **控制与停用方式。** 应用默认开启 Sentry 遥测；你可以在应用设置中的「通用」页面关闭「启用 Sentry 遥测」，关闭后应用将在下次启动时不再初始化 Sentry 组件。你也可以通过系统或路由器的防火墙规则屏蔽对 `sentry.io` 的访问，或在启动环境中将 `SENTRY_DSN` 环境变量设置为空字符串以关闭上报。

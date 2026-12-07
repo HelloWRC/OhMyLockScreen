@@ -26,10 +26,10 @@ namespace OhMyLockScreen.Views;
 public sealed partial class SceneManagerPage : Page
 {
     private static readonly Uri SponsorUri = new("https://afdian.com/a/HelloWRC");
-    private static readonly Uri FeedbackUri = new("https://github.com/HelloWRC/OhMyLockScreen/issues");
-    private static readonly Uri DiscussionsUri = new("https://github.com/HelloWRC/OhMyLockScreen/discussions/categories/%E4%BD%9C%E5%93%81%E5%B1%95%E7%A4%BA");
+    private static readonly Uri DiscussionsShowcaseUri = new("https://github.com/HelloWRC/OhMyLockScreen/discussions/categories/%E4%BD%9C%E5%93%81%E5%B1%95%E7%A4%BA");
 
     private readonly ISceneService _scenes;
+    private readonly DiagnosticService _diagnostics;
     private readonly LockScreenReplacementService _lockScreenReplacement;
     private readonly ScenePackageImportQueue _importQueue;
     private readonly SceneListMotionController _listMotion;
@@ -47,6 +47,7 @@ public sealed partial class SceneManagerPage : Page
     public SceneManagerPage()
     {
         _scenes = IAppHost.GetRequiredService<ISceneService>();
+        _diagnostics = IAppHost.GetRequiredService<DiagnosticService>();
         _lockScreenReplacement = IAppHost.GetRequiredService<LockScreenReplacementService>();
         _importQueue = IAppHost.GetRequiredService<ScenePackageImportQueue>();
         ViewModel = IAppHost.GetRequiredService<SceneManagerViewModel>();
@@ -550,11 +551,17 @@ public sealed partial class SceneManagerPage : Page
     private async void OnSponsorClick(object sender, RoutedEventArgs args) =>
         await OpenExternalUriAsync(SponsorUri, "无法打开支持开发者页面");
 
-    private async void OnFeedbackClick(object sender, RoutedEventArgs args) =>
-        await OpenExternalUriAsync(FeedbackUri, "无法打开问题反馈页面");
+    private async void OnReportBugClick(object sender, RoutedEventArgs args) =>
+        await OpenExternalUriAsync(_diagnostics.BuildBugReportUri(), "无法打开 Bug 反馈页面");
+
+    private async void OnFeatureRequestClick(object sender, RoutedEventArgs args) =>
+        await OpenExternalUriAsync(DiagnosticService.FeatureRequestUri, "无法打开功能请求页面");
+
+    private async void OnOtherIssuesClick(object sender, RoutedEventArgs args) =>
+        await OpenExternalUriAsync(DiagnosticService.DiscussionsUri, "无法打开讨论区页面");
 
     private async void OnOpenDiscussionsClick(object sender, RoutedEventArgs args) =>
-        await OpenExternalUriAsync(DiscussionsUri, "无法打开讨论区页面");
+        await OpenExternalUriAsync(DiscussionsShowcaseUri, "无法打开讨论区页面");
 
     private async Task OpenExternalUriAsync(Uri uri, string failureTitle)
     {

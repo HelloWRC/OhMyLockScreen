@@ -24,6 +24,7 @@ public sealed partial class App
     internal const string SentryEditorLifetime = "editor";
     internal const string SentryLockScreenLifetime = "lockscreen";
     private static volatile string? _currentSentryLifetime;
+    private static volatile string? _sentryUid;
 
     internal static string? SentryDsnOverride { get; set; }
 
@@ -31,6 +32,12 @@ public sealed partial class App
     {
         get => _currentSentryLifetime;
         set => _currentSentryLifetime = value;
+    }
+
+    internal static string? CurrentSentryUid
+    {
+        get => _sentryUid;
+        set => _sentryUid = value;
     }
 
     internal static void UpdateSentryLifetimeTag(bool isLockScreen)
@@ -142,8 +149,111 @@ public sealed partial class App
         }
     }
 
+    internal static bool TryNormalizeSentryUid(string? raw, out string normalized)
+    {
+        if (Guid.TryParse(raw, out var parsed) && parsed != Guid.Empty)
+        {
+            normalized = parsed.ToString("D");
+            return true;
+        }
+
+        normalized = string.Empty;
+        return false;
+    }
+
+    internal static string? ReadPersistedSentryUid(string settingsPath)
+    {
+        if (TryReadSentryUidFromFile(settingsPath, out var uid))
+        {
+            return uid;
+        }
+
+        if (TryReadSentryUidFromFile(settingsPath + ".bak", out uid))
+        {
+            return uid;
+        }
+
+        return null;
+    }
+
+    private static bool TryReadSentryUidFromFile(string path, out string uid)
+    {
+        uid = string.Empty;
+        try
+        {
+            if (!File.Exists(path))
+            {
+                return false;
+            }
+
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            using var document = JsonDocument.Parse(stream);
+            if (document.RootElement.ValueKind != JsonValueKind.Object)
+            {
+                return false;
+            }
+
+            if (document.RootElement.TryGetProperty(nameof(Settings.SentryUid), out var property) &&
+                property.ValueKind == JsonValueKind.String &&
+                TryNormalizeSentryUid(property.GetString(), out var normalized))
+            {
+                uid = normalized;
+                return true;
+            }
+
+            return false;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException)
+        {
+            return false;
+        }
+    }
+
+    internal static string EnsureSentryUid(string settingsPath)
+    {
+        if (TryNormalizeSentryUid(_sentryUid, out var existing))
+        {
+            _sentryUid = existing;
+            return existing;
+        }
+
+        var resolved = ReadPersistedSentryUid(settingsPath) ?? Guid.NewGuid().ToString("D");
+        _sentryUid = resolved;
+        return resolved;
+    }
+
+    internal static string SyncSentryUidWithSettings(Services.SettingsService settingsService)
+    {
+        ArgumentNullException.ThrowIfNull(settingsService);
+        string resolved;
+        if (TryNormalizeSentryUid(settingsService.Settings.SentryUid, out var persisted))
+        {
+            resolved = persisted;
+            if (!string.Equals(settingsService.Settings.SentryUid, persisted, StringComparison.Ordinal))
+            {
+                settingsService.Settings.SentryUid = persisted;
+            }
+        }
+        else
+        {
+            resolved = TryNormalizeSentryUid(_sentryUid, out var current)
+                ? current
+                : Guid.NewGuid().ToString("D");
+            settingsService.Settings.SentryUid = resolved;
+        }
+
+        _sentryUid = resolved;
+        if (SentrySdk.IsEnabled)
+        {
+            SentrySdk.ConfigureScope(scope => scope.User = new SentryUser { Id = resolved });
+        }
+
+        return resolved;
+    }
+
     private static void ConfigureSentryHost(IHostBuilder builder, string settingsPath)
     {
+        EnsureSentryUid(settingsPath);
         if (!ReadPersistedSentryTelemetryEnabled(settingsPath))
         {
             return;
@@ -188,9 +298,22 @@ public sealed partial class App
         options.SetBeforeSend(static (sentryEvent, _) => ScrubSentryEvent(sentryEvent));
         options.SetBeforeBreadcrumb(static (breadcrumb, _) => ScrubSentryBreadcrumb(breadcrumb));
         options.SetBeforeSendLog(static log => FileLoggerProvider.ContainsCoordinates(log.Message) ? null : log);
-        if (_currentSentryLifetime is { } initialLifetime)
+        var initialLifetime = _currentSentryLifetime;
+        var initialUid = _sentryUid;
+        if (initialLifetime is not null || !string.IsNullOrWhiteSpace(initialUid))
         {
-            options.ConfigureScope(scope => scope.SetTag(SentryLifetimeTagKey, initialLifetime));
+            options.ConfigureScope(scope =>
+            {
+                if (initialLifetime is not null)
+                {
+                    scope.SetTag(SentryLifetimeTagKey, initialLifetime);
+                }
+
+                if (!string.IsNullOrWhiteSpace(initialUid))
+                {
+                    scope.User = new SentryUser { Id = initialUid };
+                }
+            });
         }
     }
 
@@ -199,6 +322,11 @@ public sealed partial class App
         if (_currentSentryLifetime is { } lifetime && !sentryEvent.Tags.ContainsKey(SentryLifetimeTagKey))
         {
             sentryEvent.SetTag(SentryLifetimeTagKey, lifetime);
+        }
+
+        if (_sentryUid is { } sentryUid && string.IsNullOrWhiteSpace(sentryEvent.User.Id))
+        {
+            sentryEvent.User.Id = sentryUid;
         }
         if (sentryEvent.Message is { } message)
         {

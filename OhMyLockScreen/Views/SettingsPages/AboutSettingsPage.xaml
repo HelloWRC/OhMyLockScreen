@@ -6,104 +6,174 @@
     xmlns:muxc="using:Microsoft.UI.Xaml.Controls"
     xmlns:toolkit="using:CommunityToolkit.WinUI.Controls"
     xmlns:settings="using:OhMyLockScreen.Shared.Abstractions.Controls">
-    <ScrollViewer HorizontalContentAlignment="Stretch">
-        <Grid>
-            <StackPanel Style="{StaticResource SettingsStackPanelStyle}">
-                <toolkit:SettingsExpander
-                    Header="OhMyLockScreen"
-                    Description="你的锁屏，如你所想。"
-                    IsExpanded="True">
-                    <toolkit:SettingsExpander.HeaderIcon>
-                        <muxc:ImageIcon Source="ms-appx:///Assets/Logo.png" />
-                    </toolkit:SettingsExpander.HeaderIcon>
-                    <toolkit:SettingsExpander.Content>
-                        <TextBlock
-                            AutomationProperties.Name="应用版本"
-                            FontSize="12"
-                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                            Text="{x:Bind DisplayVersion}" />
-                    </toolkit:SettingsExpander.Content>
-                    <toolkit:SettingsExpander.Items>
-                        <toolkit:SettingsCard
-                            Header="Copyright (c) 2026 HelloWRC"
-                            Description="本项目基于 GNU General Public License v3.0 获得许可。"
-                            ContentAlignment="Right"
-                            Tapped="OnCopyrightTapped"
-                            DoubleTapped="OnCopyrightTapped">
-                            <StackPanel Orientation="Horizontal">
-                                <HyperlinkButton
-                                    Content="开放源代码许可"
-                                    Margin="2"
-                                    NavigateUri="https://github.com/HelloWRC/OhMyLockScreen/blob/master/LICENSE"
-                                    Padding="4" />
-                                <HyperlinkButton
-                                    Content="隐私政策"
-                                    Margin="2"
-                                    NavigateUri="https://github.com/HelloWRC/OhMyLockScreen/blob/master/docs/PRIVACY.md"
-                                    Padding="4" />
-                            </StackPanel>
-                        </toolkit:SettingsCard>
-                        <toolkit:SettingsCard
-                            Header="常用链接"
-                            ContentAlignment="Right">
-                            <StackPanel Orientation="Horizontal">
-                                <HyperlinkButton
-                                    Content="项目主页"
-                                    Margin="2"
-                                    NavigateUri="https://github.com/HelloWRC/OhMyLockScreen"
-                                    Padding="4" />
-                                <HyperlinkButton
-                                    Content="问题反馈"
-                                    Margin="2"
-                                    NavigateUri="https://github.com/HelloWRC/OhMyLockScreen/issues"
-                                    Padding="4" />
-                            </StackPanel>
-                        </toolkit:SettingsCard>
-                    </toolkit:SettingsExpander.Items>
-                </toolkit:SettingsExpander>
-                <toolkit:SettingsExpander
-                    Header="鸣谢"
-                    IsExpanded="True">
-                    <toolkit:SettingsExpander.HeaderIcon>
-                        <icons:FluentIcon Icon="Heart" />
-                    </toolkit:SettingsExpander.HeaderIcon>
-                    <toolkit:SettingsExpander.Items>
-                        <toolkit:SettingsCard
-                            Header="贡献人员"
-                            IsClickEnabled="True"
-                            Click="OnContributorsClick">
-                            <toolkit:SettingsCard.ActionIcon>
-                                <icons:FluentIcon Icon="Open" />
-                            </toolkit:SettingsCard.ActionIcon>
-                        </toolkit:SettingsCard>
-                        <toolkit:SettingsCard
-                            Header="第三方库"
-                            IsClickEnabled="True"
-                            Click="OnThirdPartyLibsClick" />
-                        <toolkit:SettingsCard
-                            Header="ClassIsland"
-                            Description="本应用从 ClassIsland 移植了大量的基础设施，并参考了其许多实现。">
-                            <toolkit:SettingsCard.HeaderIcon>
-                                <muxc:ImageIcon Source="ms-appx:///Assets/ClassIslandLogo.png" />
-                            </toolkit:SettingsCard.HeaderIcon>
-                        </toolkit:SettingsCard>
-                        <toolkit:SettingsCard
-                            Header="小米天气"
-                            Description="内置天气数据源。">
-                            <toolkit:SettingsCard.HeaderIcon>
-                                <icons:FluentIcon Icon="WeatherCloudy" />
-                            </toolkit:SettingsCard.HeaderIcon>
-                        </toolkit:SettingsCard>
-                        <toolkit:SettingsCard
-                            Header="协助参与早期测试的用户"
-                            Description="感谢他们对发现应用早期的关键缺陷做出的贡献。">
-                            <toolkit:SettingsCard.HeaderIcon>
-                                <icons:FluentIcon Icon="People" />
-                            </toolkit:SettingsCard.HeaderIcon>
-                        </toolkit:SettingsCard>
-                    </toolkit:SettingsExpander.Items>
-                </toolkit:SettingsExpander>
-            </StackPanel>
-        </Grid>
-    </ScrollViewer>
+    <Grid x:Name="PageRoot">
+        <ContentDialog
+            x:Name="DiagnosticInfoDialog"
+            Title="诊断信息"
+            PrimaryButtonText="确定"
+            SecondaryButtonText="复制"
+            DefaultButton="Primary"
+            SecondaryButtonClick="OnCopyDiagnosticInfoClick">
+            <TextBox
+                x:Name="DiagnosticInfoTextBox"
+                MinWidth="460"
+                Height="320"
+                AcceptsReturn="True"
+                IsReadOnly="True"
+                TextWrapping="NoWrap"
+                ScrollViewer.HorizontalScrollBarVisibility="Auto"
+                ScrollViewer.VerticalScrollBarVisibility="Auto"
+                FontFamily="Consolas"
+                Text="{x:Bind DiagnosticInfoText, Mode=OneWay}" />
+        </ContentDialog>
+        <ScrollViewer HorizontalContentAlignment="Stretch">
+            <Grid>
+                <StackPanel Style="{StaticResource SettingsStackPanelStyle}">
+                    <toolkit:SettingsExpander
+                        Header="OhMyLockScreen"
+                        Description="你的锁屏，如你所想。"
+                        IsExpanded="True">
+                        <toolkit:SettingsExpander.HeaderIcon>
+                            <muxc:ImageIcon Source="ms-appx:///Assets/Logo.png" />
+                        </toolkit:SettingsExpander.HeaderIcon>
+                        <toolkit:SettingsExpander.Content>
+                            <TextBlock
+                                AutomationProperties.Name="应用版本"
+                                FontSize="12"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                Text="{x:Bind DisplayVersion}" />
+                        </toolkit:SettingsExpander.Content>
+                        <toolkit:SettingsExpander.Items>
+                            <toolkit:SettingsCard
+                                Header="Copyright (c) 2026 HelloWRC"
+                                Description="本项目基于 GNU General Public License v3.0 获得许可。"
+                                ContentAlignment="Right"
+                                Tapped="OnCopyrightTapped"
+                                DoubleTapped="OnCopyrightTapped">
+                                <StackPanel Orientation="Horizontal">
+                                    <HyperlinkButton
+                                        Content="开放源代码许可"
+                                        Margin="2"
+                                        NavigateUri="https://github.com/HelloWRC/OhMyLockScreen/blob/master/LICENSE"
+                                        Padding="4" />
+                                    <HyperlinkButton
+                                        Content="隐私政策"
+                                        Margin="2"
+                                        NavigateUri="https://github.com/HelloWRC/OhMyLockScreen/blob/master/docs/PRIVACY.md"
+                                        Padding="4" />
+                                </StackPanel>
+                            </toolkit:SettingsCard>
+                            <toolkit:SettingsCard
+                                Header="常用链接"
+                                ContentAlignment="Right">
+                                <StackPanel Orientation="Horizontal">
+                                    <HyperlinkButton
+                                        Content="项目主页"
+                                        Margin="2"
+                                        NavigateUri="https://github.com/HelloWRC/OhMyLockScreen"
+                                        Padding="4" />
+                                </StackPanel>
+                            </toolkit:SettingsCard>
+                        </toolkit:SettingsExpander.Items>
+                    </toolkit:SettingsExpander>
+                    <toolkit:SettingsExpander
+                        Header="遇到问题？"
+                        IsExpanded="True">
+                        <toolkit:SettingsExpander.HeaderIcon>
+                            <icons:FluentIcon Icon="QuestionCircle" />
+                        </toolkit:SettingsExpander.HeaderIcon>
+                        <toolkit:SettingsExpander.Items>
+                            <toolkit:SettingsCard
+                                Header="反馈 Bug"
+                                Description="遇到了程序错误？前往 GitHub 提交反馈（自动附带诊断信息）。"
+                                IsClickEnabled="True"
+                                Click="OnReportBugClick">
+                                <toolkit:SettingsCard.HeaderIcon>
+                                    <icons:FluentIcon Icon="Bug" />
+                                </toolkit:SettingsCard.HeaderIcon>
+                                <toolkit:SettingsCard.ActionIcon>
+                                    <icons:FluentIcon Icon="Open" />
+                                </toolkit:SettingsCard.ActionIcon>
+                            </toolkit:SettingsCard>
+                            <toolkit:SettingsCard
+                                Header="功能请求"
+                                Description="有新想法或改进建议？前往 GitHub 提交功能请求。"
+                                IsClickEnabled="True"
+                                Click="OnFeatureRequestClick">
+                                <toolkit:SettingsCard.HeaderIcon>
+                                    <icons:FluentIcon Icon="Lightbulb" />
+                                </toolkit:SettingsCard.HeaderIcon>
+                                <toolkit:SettingsCard.ActionIcon>
+                                    <icons:FluentIcon Icon="Open" />
+                                </toolkit:SettingsCard.ActionIcon>
+                            </toolkit:SettingsCard>
+                            <toolkit:SettingsCard
+                                Header="其它问题"
+                                Description="使用疑问、作品分享或其它讨论请前往 GitHub 讨论区。"
+                                IsClickEnabled="True"
+                                Click="OnOtherIssuesClick">
+                                <toolkit:SettingsCard.HeaderIcon>
+                                    <icons:FluentIcon Icon="Chat" />
+                                </toolkit:SettingsCard.HeaderIcon>
+                                <toolkit:SettingsCard.ActionIcon>
+                                    <icons:FluentIcon Icon="Open" />
+                                </toolkit:SettingsCard.ActionIcon>
+                            </toolkit:SettingsCard>
+                            <toolkit:SettingsCard
+                                Header="查看诊断信息"
+                                Description="查看并复制系统版本、应用版本与 Sentry UID 等诊断信息。"
+                                IsClickEnabled="True"
+                                Click="OnViewDiagnosticInfoClick">
+                                <toolkit:SettingsCard.HeaderIcon>
+                                    <icons:FluentIcon Icon="DocumentText" />
+                                </toolkit:SettingsCard.HeaderIcon>
+                            </toolkit:SettingsCard>
+                        </toolkit:SettingsExpander.Items>
+                    </toolkit:SettingsExpander>
+                    <toolkit:SettingsExpander
+                        Header="鸣谢"
+                        IsExpanded="True">
+                        <toolkit:SettingsExpander.HeaderIcon>
+                            <icons:FluentIcon Icon="Heart" />
+                        </toolkit:SettingsExpander.HeaderIcon>
+                        <toolkit:SettingsExpander.Items>
+                            <toolkit:SettingsCard
+                                Header="贡献人员"
+                                IsClickEnabled="True"
+                                Click="OnContributorsClick">
+                                <toolkit:SettingsCard.ActionIcon>
+                                    <icons:FluentIcon Icon="Open" />
+                                </toolkit:SettingsCard.ActionIcon>
+                            </toolkit:SettingsCard>
+                            <toolkit:SettingsCard
+                                Header="第三方库"
+                                IsClickEnabled="True"
+                                Click="OnThirdPartyLibsClick" />
+                            <toolkit:SettingsCard
+                                Header="ClassIsland"
+                                Description="本应用从 ClassIsland 移植了大量的基础设施，并参考了其许多实现。">
+                                <toolkit:SettingsCard.HeaderIcon>
+                                    <muxc:ImageIcon Source="ms-appx:///Assets/ClassIslandLogo.png" />
+                                </toolkit:SettingsCard.HeaderIcon>
+                            </toolkit:SettingsCard>
+                            <toolkit:SettingsCard
+                                Header="小米天气"
+                                Description="内置天气数据源。">
+                                <toolkit:SettingsCard.HeaderIcon>
+                                    <icons:FluentIcon Icon="WeatherCloudy" />
+                                </toolkit:SettingsCard.HeaderIcon>
+                            </toolkit:SettingsCard>
+                            <toolkit:SettingsCard
+                                Header="协助参与早期测试的用户"
+                                Description="感谢他们对发现应用早期的关键缺陷做出的贡献。">
+                                <toolkit:SettingsCard.HeaderIcon>
+                                    <icons:FluentIcon Icon="People" />
+                                </toolkit:SettingsCard.HeaderIcon>
+                            </toolkit:SettingsCard>
+                        </toolkit:SettingsExpander.Items>
+                    </toolkit:SettingsExpander>
+                </StackPanel>
+            </Grid>
+        </ScrollViewer>
+    </Grid>
 </settings:SettingsPageBase>

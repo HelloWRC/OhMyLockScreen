@@ -16,14 +16,19 @@ namespace Windows.ApplicationModel.DataTransfer
     public static class Clipboard
     {
         public static string? LastText { get; private set; }
+        public static int SetContentCalls { get; private set; }
         public static int FlushCalls { get; private set; }
         public static Exception? NextError { get; set; }
+        public static Func<int, Exception?>? SetContentErrorProvider { get; set; }
+        public static Func<int, Exception?>? FlushErrorProvider { get; set; }
 
         public static void SetContent(DataPackage content)
         {
-            if (NextError is not null)
+            var attempt = ++SetContentCalls;
+            var error = SetContentErrorProvider?.Invoke(attempt) ?? NextError;
+            if (error is not null)
             {
-                throw NextError;
+                throw error;
             }
 
             LastText = content.Text;
@@ -31,19 +36,22 @@ namespace Windows.ApplicationModel.DataTransfer
 
         public static void Flush()
         {
-            if (NextError is not null)
+            var attempt = ++FlushCalls;
+            var error = FlushErrorProvider?.Invoke(attempt) ?? NextError;
+            if (error is not null)
             {
-                throw NextError;
+                throw error;
             }
-
-            FlushCalls++;
         }
 
         internal static void Reset()
         {
             LastText = null;
+            SetContentCalls = 0;
             FlushCalls = 0;
             NextError = null;
+            SetContentErrorProvider = null;
+            FlushErrorProvider = null;
         }
     }
 }
@@ -55,6 +63,11 @@ namespace Windows.UI.Xaml.Controls
         None,
         Primary,
         Secondary
+    }
+
+    public sealed class ContentDialogButtonClickEventArgs
+    {
+        public bool Cancel { get; set; }
     }
 
     public sealed class ContentDialog : FrameworkElement
@@ -169,12 +182,27 @@ namespace OhMyLockScreen.Views.SettingsPages
 
     public sealed partial class AboutSettingsPage
     {
+        internal Grid PageRoot { get; } = new();
+        internal ContentDialog DiagnosticInfoDialog { get; } = new();
+
         private void InitializeComponent() { }
 
         public void TapCopyright(Windows.UI.Xaml.DependencyObject card, Windows.UI.Xaml.DependencyObject source) =>
             OnCopyrightTapped(card, new() { OriginalSource = source });
 
         public Task ClickContributorsAsync() => LaunchContributorsAsync();
+
+        public Task ClickReportBugAsync() => LaunchBugReportAsync();
+
+        public Task ClickFeatureRequestAsync() => LaunchFeatureRequestAsync();
+
+        public Task ClickOtherIssuesAsync() => LaunchOtherIssuesAsync();
+
+        public Task ClickViewDiagnosticInfoAsync() => ShowDiagnosticInfoAsync();
+
+        public void ClickCopyDiagnosticInfo() => CopyDiagnosticInfoAsync().GetAwaiter().GetResult();
+
+        public Task ClickCopyDiagnosticInfoAsync() => CopyDiagnosticInfoAsync();
 
         public void ClickThirdPartyLibs() => OnThirdPartyLibsClick(this, new());
     }

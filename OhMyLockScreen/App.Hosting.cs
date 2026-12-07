@@ -24,6 +24,7 @@ public sealed partial class App
     private volatile bool _isExiting;
     private async Task StartHostAsync(Func<IHost> hostFactory)
     {
+        var startupStopwatch = Stopwatch.StartNew();
         _host = hostFactory();
         IAppHost.Host = _host;
         var startupTransaction = SentrySdk.StartTransaction("app.host.start", "app.lifecycle");
@@ -38,9 +39,13 @@ public sealed partial class App
                     CaptureUnhandledExceptionForSentry(exception);
                 }
             }
-            await _host.Services.GetRequiredService<SettingsService>().LoadSettingsAsync();
+            var settingsService = _host.Services.GetRequiredService<SettingsService>();
+            await settingsService.LoadSettingsAsync();
+            SyncSentryUidWithSettings(settingsService);
             _host.Services.GetService<ISceneService>()?.Initialize();
             await _host.StartAsync();
+            startupStopwatch.Stop();
+            DiagnosticService.StartupDurationMs = startupStopwatch.ElapsedMilliseconds;
             startupTransaction.Finish(SpanStatus.Ok);
         }
         catch (Exception ex)

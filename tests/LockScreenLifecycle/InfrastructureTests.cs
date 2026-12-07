@@ -1056,6 +1056,189 @@ internal static class InfrastructureTests
             }
         });
 
+        await runAsync("Sentry UID persists per-instance GUID, attaches to Sentry events, and populates diagnostics & feedback URIs", async () =>
+        {
+            Check(App.ReadPersistedSentryUid(SettingsPath) is null,
+                "Missing Settings.json should not report a persisted Sentry UID.");
+
+            var firstUid = App.EnsureSentryUid(SettingsPath);
+            Check(Guid.TryParse(firstUid, out var parsedFirst) && parsedFirst != Guid.Empty && firstUid == parsedFirst.ToString("D"),
+                $"Generated Sentry UID was not a normalized non-empty GUID: {firstUid}");
+
+            var options = new Sentry.Extensions.Hosting.SentryGenericHostOptions();
+            App.ConfigureSentry(options, "https://public@example.ingest.sentry.io/1");
+            Check(!options.SendDefaultPii, "Sentry must keep SendDefaultPii disabled when attaching instance UID.");
+
+            var transport = new RecordingSentryTransport();
+            options.Transport = transport;
+            using (var client = new Sentry.SentryClient(options))
+            {
+                client.CaptureMessage("SentryUidProbe");
+                await client.FlushAsync(TimeSpan.FromSeconds(2));
+            }
+
+            var probePayload = transport.Payloads.LastOrDefault(p => p.Contains("SentryUidProbe", StringComparison.Ordinal));
+            Check(probePayload is not null && probePayload.Contains($"\"id\":\"{firstUid}\"", StringComparison.Ordinal),
+                "Captured Sentry payload did not include the per-instance Sentry UID as user.id.");
+
+            var settingsService = new SettingsService(Microsoft.Extensions.Logging.Abstractions.NullLogger<SettingsService>.Instance, SettingsPath);
+            try
+            {
+                await settingsService.LoadSettingsAsync();
+                var syncedUid = App.SyncSentryUidWithSettings(settingsService);
+                Check(syncedUid == firstUid && settingsService.Settings.SentryUid == firstUid,
+                    "SyncSentryUidWithSettings did not persist the generated Sentry UID into Settings.");
+                Check(App.ReadPersistedSentryUid(SettingsPath) == firstUid,
+                    "Persisted Sentry UID could not be read back from Settings.json.");
+
+                // Simulate a subsequent launch: reset in-memory UID and confirm the same persisted GUID is restored.
+                App.CurrentSentryUid = null;
+                Check(App.EnsureSentryUid(SettingsPath) == firstUid,
+                    "Subsequent launch did not reuse the persisted Sentry UID.");
+
+                var diagnosticService = new DiagnosticService(settingsService);
+                DiagnosticService.StartupDurationMs = 123;
+                var info = diagnosticService.GetDiagnosticInfo();
+                Check(info.Contains($"AppVersion: {App.AppVersionLong}", StringComparison.Ordinal),
+                    "Diagnostic info missing AppVersion.");
+                Check(info.Contains($"SystemOsVersion: {System.Runtime.InteropServices.RuntimeInformation.OSDescription}", StringComparison.Ordinal),
+                    "Diagnostic info missing SystemOsVersion.");
+                Check(info.Contains($"SentryUid: {firstUid}", StringComparison.Ordinal),
+                    "Diagnostic info missing SentryUid.");
+                Check(info.Contains("AppStartupDurationMs: 123", StringComparison.Ordinal),
+                    "Diagnostic info missing AppStartupDurationMs.");
+
+                var bugUri = diagnosticService.BuildBugReportUri();
+                Check(bugUri.AbsoluteUri.StartsWith(DiagnosticService.BugReportTemplateBaseUrl + "&diagnostics=", StringComparison.Ordinal),
+                    $"Unexpected BugReport URI prefix: {bugUri}");
+                var decodedDiagnostics = Uri.UnescapeDataString(bugUri.Query.Split("&diagnostics=", 2)[1]);
+                Check(decodedDiagnostics.Contains($"AppVersion: {App.AppVersionLong}", StringComparison.Ordinal) &&
+                    decodedDiagnostics.Contains($"SystemOsVersion: {System.Runtime.InteropServices.RuntimeInformation.OSDescription}", StringComparison.Ordinal) &&
+                    decodedDiagnostics.Contains($"SentryUid: {firstUid}", StringComparison.Ordinal) &&
+                    decodedDiagnostics.Contains("AppStartupDurationMs: 123", StringComparison.Ordinal),
+                    "BugReport URI diagnostics query parameter did not decode to the expected diagnostic fields.");
+                Check(DiagnosticService.FeatureRequestUri == new Uri("https://github.com/HelloWRC/OhMyLockScreen/issues/new?template=FeatureRequest.yml"),
+                    "FeatureRequestUri mismatch.");
+                Check(DiagnosticService.DiscussionsUri == new Uri("https://github.com/HelloWRC/OhMyLockScreen/discussions"),
+                    "DiscussionsUri mismatch.");
+
+                using var host = new HostBuilder()
+                    .ConfigureServices(services =>
+                    {
+                        services.AddSingleton(settingsService);
+                        services.AddSingleton(diagnosticService);
+                    })
+                    .Build();
+                var previousHost = IAppHost.Host;
+                var previousLauncher = Windows.System.Launcher.LaunchHandler;
+                IAppHost.Host = host;
+                try
+                {
+                    var view = new ViewContext();
+                    WindowToastHost? toastHost = null;
+                    AboutSettingsPage? about = null;
+                    view.Invoke(() =>
+                    {
+                        toastHost = new WindowToastHost(view.Window, new Frame());
+                        view.Window.Content = toastHost;
+                        about = new AboutSettingsPage();
+                        toastHost.Children.Add(about);
+                        about.Load();
+                    });
+
+                    Uri? launchedUri = null;
+                    Windows.System.Launcher.LaunchHandler = uri =>
+                    {
+                        launchedUri = uri;
+                        return Task.FromResult(true);
+                    };
+
+                    await about!.ClickReportBugAsync();
+                    Check(launchedUri is not null &&
+                        launchedUri.AbsoluteUri.StartsWith(DiagnosticService.BugReportTemplateBaseUrl + "&diagnostics=", StringComparison.Ordinal) &&
+                        Uri.UnescapeDataString(launchedUri.Query.Split("&diagnostics=", 2)[1]).Contains($"SentryUid: {firstUid}", StringComparison.Ordinal),
+                        $"AboutSettingsPage BugReport launch produced unexpected URI: {launchedUri}");
+
+                    await about.ClickFeatureRequestAsync();
+                    Check(launchedUri == DiagnosticService.FeatureRequestUri,
+                        $"AboutSettingsPage FeatureRequest launch produced unexpected URI: {launchedUri}");
+
+                    await about.ClickOtherIssuesAsync();
+                    Check(launchedUri == DiagnosticService.DiscussionsUri,
+                        $"AboutSettingsPage Discussions launch produced unexpected URI: {launchedUri}");
+
+                    Task showTask = Task.CompletedTask;
+                    view.Invoke(() => showTask = about.ClickViewDiagnosticInfoAsync());
+                    await showTask;
+                    Check(about.DiagnosticInfoDialog.ShowCalls == 1 &&
+                        about.DiagnosticInfoText.Contains($"SentryUid: {firstUid}", StringComparison.Ordinal),
+                        "AboutSettingsPage diagnostic info dialog did not show populated diagnostic text.");
+
+                    Windows.ApplicationModel.DataTransfer.Clipboard.Reset();
+                    view.Invoke(() => about.ClickCopyDiagnosticInfo());
+                    Check(Windows.ApplicationModel.DataTransfer.Clipboard.LastText == about.DiagnosticInfoText &&
+                        Windows.ApplicationModel.DataTransfer.Clipboard.FlushCalls == 1,
+                        "Copying diagnostic info did not write the diagnostic text to clipboard and flush.");
+                    Check(toastHost!.Toasts.Messages.Any(toast => toast.Message == "已复制诊断信息"),
+                        "Copying diagnostic info did not show a success toast.");
+
+                    // Simulate transient OpenClipboard contention (0x800401D0) on both SetContent and Flush.
+                    Windows.ApplicationModel.DataTransfer.Clipboard.Reset();
+                    Windows.ApplicationModel.DataTransfer.Clipboard.SetContentErrorProvider = attempt =>
+                        attempt <= 2
+                            ? new System.Runtime.InteropServices.COMException("OpenClipboard 失败", OhMyLockScreen.Shared.Helpers.UI.ClipboardHelper.ClipbrdECantOpenHResult)
+                            : null;
+                    Windows.ApplicationModel.DataTransfer.Clipboard.FlushErrorProvider = attempt =>
+                        attempt <= 2
+                            ? new System.Runtime.InteropServices.COMException("OpenClipboard 失败", OhMyLockScreen.Shared.Helpers.UI.ClipboardHelper.ClipbrdECantOpenHResult)
+                            : null;
+
+                    Task retryCopyTask = Task.CompletedTask;
+                    view.Invoke(() => retryCopyTask = OhMyLockScreen.Shared.Helpers.UI.ClipboardHelper.CopyTextAsync(view.Window.Dispatcher, "retry-text", [1, 1, 1]));
+                    var retryDeadline = Environment.TickCount64 + 3000;
+                    while (!retryCopyTask.IsCompleted)
+                    {
+                        Check(Environment.TickCount64 < retryDeadline, "ClipboardHelper retry test timed out.");
+                        view.Drain();
+                        await Task.Delay(5);
+                    }
+                    await retryCopyTask;
+                    Check(Windows.ApplicationModel.DataTransfer.Clipboard.LastText == "retry-text" &&
+                        Windows.ApplicationModel.DataTransfer.Clipboard.SetContentCalls == 3 &&
+                        Windows.ApplicationModel.DataTransfer.Clipboard.FlushCalls == 3,
+                        "ClipboardHelper did not retry transient CLIPBRD_E_CANT_OPEN errors cleanly.");
+
+                    // If SetContent succeeds but Flush continuously hits 0x800401D0, CopyTextAsync still succeeds.
+                    Windows.ApplicationModel.DataTransfer.Clipboard.Reset();
+                    Windows.ApplicationModel.DataTransfer.Clipboard.FlushErrorProvider = _ =>
+                        new System.Runtime.InteropServices.COMException("OpenClipboard 失败", OhMyLockScreen.Shared.Helpers.UI.ClipboardHelper.ClipbrdECantOpenHResult);
+                    Task flushSuppressedTask = Task.CompletedTask;
+                    view.Invoke(() => flushSuppressedTask = OhMyLockScreen.Shared.Helpers.UI.ClipboardHelper.CopyTextAsync(view.Window.Dispatcher, "flush-locked", [1, 1]));
+                    var flushDeadline = Environment.TickCount64 + 3000;
+                    while (!flushSuppressedTask.IsCompleted)
+                    {
+                        Check(Environment.TickCount64 < flushDeadline, "ClipboardHelper flush-suppressed test timed out.");
+                        view.Drain();
+                        await Task.Delay(5);
+                    }
+                    await flushSuppressedTask;
+                    Check(Windows.ApplicationModel.DataTransfer.Clipboard.LastText == "flush-locked" &&
+                        Windows.ApplicationModel.DataTransfer.Clipboard.FlushCalls == 3,
+                        "ClipboardHelper should suppress persistent Flush 0x800401D0 after SetContent succeeded.");
+                    Windows.ApplicationModel.DataTransfer.Clipboard.Reset();
+                }
+                finally
+                {
+                    Windows.System.Launcher.LaunchHandler = previousLauncher;
+                    IAppHost.Host = previousHost;
+                }
+            }
+            finally
+            {
+                settingsService.Dispose();
+            }
+        });
+
         run("Third-party dependencies manifest loader validates URIs and opens About drawer", () =>
         {
             var manifestPath = Path.Combine(Windows.ApplicationModel.Package.Current.InstalledLocation.Path, "Assets", "dependencies.g.json");

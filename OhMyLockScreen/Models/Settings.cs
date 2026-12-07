@@ -32,6 +32,10 @@ public partial class Settings : ObservableObject
     [ObservableProperty]
     private bool _enableSentryTelemetry = true;
     [ObservableProperty]
+    private string _sentryUid = App.TryNormalizeSentryUid(App.CurrentSentryUid, out var existingUid)
+        ? existingUid
+        : Guid.NewGuid().ToString("D");
+    [ObservableProperty]
     private bool _autoCheckUpdates = true;
     [ObservableProperty]
     private bool _autoDownloadUpdates = true;

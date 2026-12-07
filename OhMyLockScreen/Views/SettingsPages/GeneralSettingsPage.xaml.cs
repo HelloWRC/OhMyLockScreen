@@ -12,7 +12,6 @@ using OhMyLockScreen.Shared.Attributes;
 using OhMyLockScreen.Shared.Enums.SettingsPages;
 using OhMyLockScreen.Shared.Helpers.UI;
 using OhMyLockScreen.Shared.Models.Mcp;
-using Windows.ApplicationModel.DataTransfer;
 using Windows.UI.Core;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
@@ -298,7 +297,10 @@ public sealed partial class GeneralSettingsPage : SettingsPageBase
         }
     }
 
-    private void OnCopyMcpEndpointClick(object sender, RoutedEventArgs args)
+    private async void OnCopyMcpEndpointClick(object sender, RoutedEventArgs args) =>
+        await CopyMcpEndpointAsync();
+
+    internal async Task CopyMcpEndpointAsync()
     {
         if (!Settings.EnableMcpServer)
         {
@@ -307,25 +309,15 @@ public sealed partial class GeneralSettingsPage : SettingsPageBase
 
         try
         {
-            var package = new DataPackage();
-            package.SetText(McpEndpointUrl);
-            Clipboard.SetContent(package);
-            Clipboard.Flush();
+            await ClipboardHelper.CopyTextAsync(Dispatcher, McpEndpointUrl);
         }
         catch (Exception exception)
         {
-            if (IsLoaded)
-            {
-                this.ShowErrorToast("复制 MCP 端点地址失败", exception);
-            }
-
+            DispatchIfLoaded(() => this.ShowErrorToast("复制 MCP 端点地址失败", exception));
             return;
         }
 
-        if (IsLoaded)
-        {
-            this.ShowSuccessToast("已复制 MCP 端点地址");
-        }
+        DispatchIfLoaded(() => this.ShowSuccessToast("已复制 MCP 端点地址"));
     }
 
     private async void OnUpdateActionClick(object sender, RoutedEventArgs args) =>
