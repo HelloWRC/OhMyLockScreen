@@ -190,6 +190,22 @@ public sealed partial class App
             Check(NearColor(zeroCenter, 64, 128, 192, 5) && NearColor(zeroBelow, 64, 128, 192, 5),
                 $"Normal 0% hides both box and shadow (center={zeroCenter}, below={zeroBelow})");
 
+            // 回归检查：从 0% 恢复至非 100% 半透明（及后续继续调整）不得回退为完全不透明或双层叠加。
+            boxOpacity.Opacity = 0.5;
+            await Task.Delay(200);
+            var restoredHalf = await CaptureComposedPixelsAsync(captureRoot);
+            var restoredHalfCenter = SampleDip(restoredHalf, captureRoot, 140, 90);
+            var restoredHalfShadowEdge = SampleDip(restoredHalf, captureRoot, 140, 122);
+            Check(NearColor(restoredHalfCenter, 128, 96, 160, 6) && restoredHalfShadowEdge.R < 58 && restoredHalfShadowEdge.B < 180,
+                $"Normal 0% -> 50% restores unified 50% opacity without snapping to opaque (center={restoredHalfCenter}, below={restoredHalfShadowEdge})");
+
+            boxOpacity.Opacity = 0.25;
+            await Task.Delay(200);
+            var restoredQuarter = await CaptureComposedPixelsAsync(captureRoot);
+            var restoredQuarterCenter = SampleDip(restoredQuarter, captureRoot, 140, 90);
+            Check(NearColor(restoredQuarterCenter, 96, 112, 176, 6),
+                $"Normal 50% -> 25% after 0% adjusts opacity smoothly (center={restoredQuarterCenter})");
+
             // 2. 全部 21 种混合方式编译与代表性精确像素检验
             boxModel.Features.Remove(boxShadowFeature);
             boxOpacity.Opacity = 1.0;

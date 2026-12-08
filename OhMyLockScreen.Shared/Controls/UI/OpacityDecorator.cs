@@ -44,7 +44,7 @@ public sealed class OpacityDecorator : ContentControl, IVisualOutsetProvider
     private FrameworkElement? _blendHost;
     private IVisualOutsetProvider? _observedOutsetProvider;
     private XamlRoot? _observedXamlRoot;
-    private Visual? _hiddenOriginalVisual;
+    private Visual? _overriddenOriginalVisual;
     private PipelineKey? _activeKey;
     private CompositeDisposable? _resources;
     private CompositionPropertySet? _props;
@@ -89,7 +89,7 @@ public sealed class OpacityDecorator : ContentControl, IVisualOutsetProvider
     protected override void OnApplyTemplate()
     {
         base.OnApplyTemplate();
-        ReleaseBlendVisualsOnly();
+        ReleaseBlend();
         _original = GetTemplateChild("PART_Original") as FrameworkElement;
         _contentPresenter = GetTemplateChild("PART_Content") as FrameworkElement;
         _blendHost = GetTemplateChild("PART_BlendHost") as FrameworkElement;
@@ -189,14 +189,13 @@ public sealed class OpacityDecorator : ContentControl, IVisualOutsetProvider
     {
         if (!_isLoaded || _original is not { } original || _blendHost is not { } blendHost)
         {
-            ReleaseBlendVisualsOnly();
+            ReleaseBlend();
             return;
         }
 
         if (OpacitySpec is not { } spec)
         {
-            ReleaseBlendVisualsOnly();
-            SetOriginalXamlOpacity(original, 1.0);
+            ReleaseBlend();
             return;
         }
 
@@ -218,7 +217,7 @@ public sealed class OpacityDecorator : ContentControl, IVisualOutsetProvider
             || (isBlendMode && !CompositionCapabilities.GetForCurrentView().AreEffectsSupported()))
         {
             ReleaseBlendVisualsOnly();
-            SetOriginalXamlOpacity(original, opacity);
+            UpdateOriginalVisualOpacity(original, (float)opacity);
             return;
         }
 
@@ -226,7 +225,7 @@ public sealed class OpacityDecorator : ContentControl, IVisualOutsetProvider
         if (source == null)
         {
             ReleaseBlendVisualsOnly();
-            SetOriginalXamlOpacity(original, opacity);
+            UpdateOriginalVisualOpacity(original, (float)opacity);
             return;
         }
 
@@ -234,17 +233,18 @@ public sealed class OpacityDecorator : ContentControl, IVisualOutsetProvider
         var effectiveScale = (float)GetRasterizationScale();
         var key = new PipelineKey(blendHost, source, blendMode, effectiveScale);
 
-        // XAML Opacity=0 会剔除源子树，离屏编组与混合路径均必须在合成层隐藏 PART_Original。
-        SetOriginalXamlOpacity(original, 1.0);
-
         if (!Equals(_activeKey, key) || _resources == null)
         {
             ReleaseBlendVisualsOnly();
             if (!CreateSurfaceVisuals(key, isBlendMode ? (BlendEffectMode?)win2DMode : null, original))
             {
-                SetOriginalXamlOpacity(original, opacity);
+                UpdateOriginalVisualOpacity(original, (float)opacity);
                 return;
             }
+        }
+        else
+        {
+            UpdateOriginalVisualOpacity(original, 0f);
         }
 
         ApplyParameters(key, opacity, outset);
@@ -340,9 +340,7 @@ public sealed class OpacityDecorator : ContentControl, IVisualOutsetProvider
             sprite.Scale = Vector3.One;
             sprite.StartAnimation(nameof(Visual.Size), logicalSizeAnim);
 
-            var originalVisual = ElementCompositionPreview.GetElementVisual(original);
-            originalVisual.Opacity = 0f;
-            _hiddenOriginalVisual = originalVisual;
+            UpdateOriginalVisualOpacity(original, 0f);
 
             ElementCompositionPreview.SetElementChildVisual(key.Host, sprite);
 
@@ -356,7 +354,7 @@ public sealed class OpacityDecorator : ContentControl, IVisualOutsetProvider
         }
         catch
         {
-            RestoreOriginalVisualVisibility();
+            RestoreOriginalVisualOpacity();
             resources.Dispose();
             throw;
         }
@@ -392,10 +390,7 @@ public sealed class OpacityDecorator : ContentControl, IVisualOutsetProvider
     private void ReleaseBlend()
     {
         ReleaseBlendVisualsOnly();
-        if (_original != null)
-        {
-            SetOriginalXamlOpacity(_original, 1.0);
-        }
+        RestoreOriginalVisualOpacity();
     }
 
     private void ReleaseBlendVisualsOnly()
@@ -408,8 +403,6 @@ public sealed class OpacityDecorator : ContentControl, IVisualOutsetProvider
         _contentSurface = null;
         _spriteVisual = null;
         _appliedOutset = new Thickness(double.NaN);
-
-        RestoreOriginalVisualVisibility();
 
         if (host != null)
         {
@@ -426,30 +419,42 @@ public sealed class OpacityDecorator : ContentControl, IVisualOutsetProvider
         resources?.Dispose();
     }
 
-    private static void SetOriginalXamlOpacity(FrameworkElement original, double opacity)
+    // 始终通过合成层 Visual.Opacity 控制 PART_Original 的可见性，避免修改 XAML Opacity
+    // 后在帧末提交时覆盖同帧写入的 Visual.Opacity（例如从 0% 调回半透明时出现双层叠加）。
+    private void UpdateOriginalVisualOpacity(FrameworkElement original, float opacity)
     {
-        if (original.Opacity != opacity)
+        if (opacity >= 1f)
         {
-            original.Opacity = opacity;
+            RestoreOriginalVisualOpacity();
+            return;
         }
+
+        var visual = ElementCompositionPreview.GetElementVisual(original);
+        if (!ReferenceEquals(_overriddenOriginalVisual, visual))
+        {
+            RestoreOriginalVisualOpacity();
+            _overriddenOriginalVisual = visual;
+        }
+
+        visual.Opacity = opacity;
     }
 
-    private void RestoreOriginalVisualVisibility()
+    private void RestoreOriginalVisualOpacity()
     {
-        if (_hiddenOriginalVisual == null)
+        if (_overriddenOriginalVisual == null)
         {
             return;
         }
 
         try
         {
-            _hiddenOriginalVisual.Opacity = 1f;
+            _overriddenOriginalVisual.Opacity = 1f;
         }
         catch
         {
         }
 
-        _hiddenOriginalVisual = null;
+        _overriddenOriginalVisual = null;
     }
 
     private void UpdateObservedXamlRoot()
