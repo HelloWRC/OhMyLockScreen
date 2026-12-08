@@ -4,5 +4,6 @@ public enum SettingsPageCategory
 {
     Internal,
     External,
-    About
+    About,
+    Debug
 }

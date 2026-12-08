@@ -39,4 +39,6 @@ public partial class Settings : ObservableObject
     private bool _autoCheckUpdates = true;
     [ObservableProperty]
     private bool _autoDownloadUpdates = true;
+    [ObservableProperty]
+    private bool _isDebugOptionsEnabled;
 }

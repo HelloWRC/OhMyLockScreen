@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Text;
 using Sentry;
 using Windows.ApplicationModel;
 
@@ -49,10 +50,96 @@ public sealed class DiagnosticService(SettingsService settingsService)
         return string.Join(Environment.NewLine, items.Select(pair => $"{pair.Key}: {pair.Value}"));
     }
 
-    public Uri BuildBugReportUri()
+    public Uri BuildBugReportUri(string? stacktrace = null)
     {
         var diagnostics = GetDiagnosticInfo();
-        return new Uri($"{BugReportTemplateBaseUrl}&diagnostics={Uri.EscapeDataString(diagnostics)}");
+        return BuildBugReportUri(stacktrace, diagnostics);
+    }
+
+    internal static Uri BuildBugReportUri(string? stacktrace, string? diagnostics)
+    {
+        var builder = new StringBuilder(BugReportTemplateBaseUrl);
+        if (!string.IsNullOrWhiteSpace(diagnostics))
+        {
+            builder.Append("&diagnostics=");
+            builder.Append(Uri.EscapeDataString(diagnostics));
+        }
+
+        if (!string.IsNullOrWhiteSpace(stacktrace))
+        {
+            const int maxUriLength = 7500;
+            const string truncationNotice = "\n...(truncated)";
+            const string prefix = "&stacktrace=";
+            var remainingBudget = maxUriLength - builder.Length - prefix.Length;
+            if (remainingBudget > 0)
+            {
+                var encodedStacktrace = EscapeWithLengthLimit(stacktrace, remainingBudget, truncationNotice);
+                if (encodedStacktrace.Length > 0)
+                {
+                    builder.Append(prefix);
+                    builder.Append(encodedStacktrace);
+                }
+            }
+        }
+
+        return new Uri(builder.ToString());
+    }
+
+    public string FormatExceptionDetails(Exception exception)
+    {
+        ArgumentNullException.ThrowIfNull(exception);
+        return FormatExceptionDetails(exception, GetDiagnosticInfo());
+    }
+
+    internal static string FormatExceptionDetails(Exception exception, string? diagnostics)
+    {
+        ArgumentNullException.ThrowIfNull(exception);
+        var stacktrace = exception.ToString();
+        return string.IsNullOrWhiteSpace(diagnostics)
+            ? stacktrace
+            : $"{stacktrace}{Environment.NewLine}{Environment.NewLine}{diagnostics}";
+    }
+
+    private static string EscapeWithLengthLimit(string value, int maxEncodedLength, string truncationNotice)
+    {
+        var escaped = Uri.EscapeDataString(value);
+        if (escaped.Length <= maxEncodedLength)
+        {
+            return escaped;
+        }
+
+        var escapedNotice = Uri.EscapeDataString(truncationNotice);
+        if (escapedNotice.Length >= maxEncodedLength)
+        {
+            return string.Empty;
+        }
+
+        var contentBudget = maxEncodedLength - escapedNotice.Length;
+        var low = 0;
+        var high = value.Length;
+        while (low < high)
+        {
+            var mid = (low + high + 1) / 2;
+            var candidateLength = Uri.EscapeDataString(value[..mid]).Length;
+            if (candidateLength <= contentBudget)
+            {
+                low = mid;
+            }
+            else
+            {
+                high = mid - 1;
+            }
+        }
+
+        // Avoid splitting a UTF-16 surrogate pair at the truncation boundary.
+        if (low > 0 && char.IsHighSurrogate(value[low - 1]))
+        {
+            low--;
+        }
+
+        return low == 0
+            ? string.Empty
+            : Uri.EscapeDataString(value[..low]) + escapedNotice;
     }
 
     private static string ResolveSentryUid(string? configuredUid)

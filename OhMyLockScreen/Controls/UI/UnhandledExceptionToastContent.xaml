@@ -1,0 +1,18 @@
+<UserControl
+    x:Class="OhMyLockScreen.Controls.UI.UnhandledExceptionToastContent"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <StackPanel
+        Margin="0,0,0,12"
+        Orientation="Horizontal"
+        Spacing="8">
+        <Button
+            x:Name="CreateIssueButton"
+            Content="前往提交反馈"
+            Click="OnCreateIssueClick" />
+        <HyperlinkButton
+            x:Name="CopyDetailsButton"
+            Content="复制详细信息"
+            Click="OnCopyDetailsClick" />
+    </StackPanel>
+</UserControl>

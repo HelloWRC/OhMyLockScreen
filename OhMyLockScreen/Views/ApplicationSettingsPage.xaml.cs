@@ -1,9 +1,14 @@
+using System.ComponentModel;
 using FluentIcons.Common;
 using FluentIcons.Uwp;
+using OhMyLockScreen.Models;
+using OhMyLockScreen.Services;
 using OhMyLockScreen.Shared;
 using OhMyLockScreen.Shared.Abstractions.Controls;
 using OhMyLockScreen.Shared.Controls.UI;
+using OhMyLockScreen.Shared.Enums.SettingsPages;
 using OhMyLockScreen.Shared.Helpers.UI;
+using OhMyLockScreen.Shared.Models.SettingsPages;
 using OhMyLockScreen.Shared.Services.Registry;
 using Windows.UI.Core;
 using Windows.UI.Xaml;
@@ -16,6 +21,7 @@ namespace OhMyLockScreen.Views;
 public sealed partial class ApplicationSettingsPage : Page
 {
     private readonly SettingsPageRegistry _registry;
+    private readonly Settings _settings;
     private readonly Dictionary<string, Muxc.NavigationViewItem> _menuItems = new(StringComparer.Ordinal);
     private bool _keepHistory;
     private Window? _window;
@@ -29,6 +35,7 @@ public sealed partial class ApplicationSettingsPage : Page
     public ApplicationSettingsPage()
     {
         _registry = IAppHost.GetRequiredService<SettingsPageRegistry>();
+        _settings = IAppHost.GetRequiredService<SettingsService>().Settings;
         InitializeComponent();
 
         SettingsFrame.Tag = (Func<string, bool, bool>)NavigateToSettingsPage;
@@ -43,10 +50,16 @@ public sealed partial class ApplicationSettingsPage : Page
         Unloaded += OnUnloaded;
     }
 
+    private bool IsPageVisible(SettingsPageRegistration page) =>
+        page.Info.Category != SettingsPageCategory.Debug || _settings.IsDebugOptionsEnabled;
+
     private void PopulateMenu()
     {
+        SettingsNavigation.MenuItems.Clear();
+        _menuItems.Clear();
+
         var iconStyle = (Style)Resources["SettingsNavigationIconStyle"];
-        foreach (var group in _registry.Pages.GroupBy(page => page.Info.Category))
+        foreach (var group in _registry.Pages.Where(IsPageVisible).GroupBy(page => page.Info.Category))
         {
             if (SettingsNavigation.MenuItems.Count > 0)
             {
@@ -80,12 +93,45 @@ public sealed partial class ApplicationSettingsPage : Page
 
     private void OnLoaded(object sender, RoutedEventArgs args)
     {
+        _settings.PropertyChanged -= OnSettingsPropertyChanged;
+        _settings.PropertyChanged += OnSettingsPropertyChanged;
+        PopulateMenu();
+        UpdatePagePresentation(SettingsFrame.Content?.GetType());
+
         AttachSystemNavigation();
         if (SettingsFrame.Content == null)
         {
             var returningFromEasterPage = Frame.ForwardStack.FirstOrDefault()?.SourcePageType == typeof(EasterPage);
             NavigateToSettingsPage(returningFromEasterPage ? "about" : "general");
         }
+    }
+
+    private void OnSettingsPropertyChanged(object? sender, PropertyChangedEventArgs args)
+    {
+        if (!string.IsNullOrEmpty(args.PropertyName) &&
+            !string.Equals(args.PropertyName, nameof(Settings.IsDebugOptionsEnabled), StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        if (Dispatcher.HasThreadAccess)
+        {
+            RefreshMenuAndSelection();
+            return;
+        }
+
+        _ = Dispatcher.RunAsync(CoreDispatcherPriority.Normal, RefreshMenuAndSelection);
+    }
+
+    private void RefreshMenuAndSelection()
+    {
+        if (!IsLoaded)
+        {
+            return;
+        }
+
+        PopulateMenu();
+        UpdatePagePresentation(SettingsFrame.Content?.GetType());
     }
 
     private void OnSettingsItemInvoked(Muxc.NavigationView sender, Muxc.NavigationViewItemInvokedEventArgs args)
@@ -98,7 +144,7 @@ public sealed partial class ApplicationSettingsPage : Page
 
     internal bool NavigateToSettingsPage(string id, bool keepHistory = false)
     {
-        if (_registry.Find(id) is not { } registration)
+        if (_registry.Find(id) is not { } registration || !IsPageVisible(registration))
         {
             return false;
         }
@@ -143,7 +189,7 @@ public sealed partial class ApplicationSettingsPage : Page
     private void UpdatePagePresentation(Type? pageType)
     {
         var info = pageType == null ? null : _registry.Find(pageType)?.Info;
-        SettingsNavigation.SelectedItem = info == null ? null : _menuItems[info.Id];
+        SettingsNavigation.SelectedItem = info != null && _menuItems.TryGetValue(info.Id, out var item) ? item : null;
         SettingsTitle.Text = info?.Name ?? string.Empty;
         TitleArea.Visibility = info is { HidePageTitle: false } ? Visibility.Visible : Visibility.Collapsed;
         if (info is { UseFullWidth: true })
@@ -177,11 +223,18 @@ public sealed partial class ApplicationSettingsPage : Page
 
     private void OnUnloaded(object sender, RoutedEventArgs args)
     {
+        if (IsLoaded)
+        {
+            return;
+        }
+
+        _settings.PropertyChanged -= OnSettingsPropertyChanged;
         DetachSystemNavigation();
     }
 
     private void OnWindowClosed(object sender, CoreWindowEventArgs args)
     {
+        _settings.PropertyChanged -= OnSettingsPropertyChanged;
         DetachSystemNavigation();
     }
 

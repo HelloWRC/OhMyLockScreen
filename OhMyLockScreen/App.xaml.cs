@@ -12,9 +12,12 @@ using Windows.UI.Xaml.Controls;
 using Windows.UI.Xaml.Navigation;
 using Windows.UI.Xaml.Media;
 using Windows.UI.Core;
+using OhMyLockScreen.Controls.UI;
 using OhMyLockScreen.Shared.Controls.UI;
 using OhMyLockScreen.Shared.Helpers.UI;
+using OhMyLockScreen.Shared.Models.UI;
 using OhMyLockScreen.Shared;
+using Microsoft.UI.Xaml.Controls;
 using OhMyLockScreen.Abstractions.Services.Mcp;
 using OhMyLockScreen.Abstractions.Services.Update;
 using OhMyLockScreen.Services;
@@ -128,7 +131,7 @@ public sealed partial class App : Application
             return;
         }
 
-        window.ShowErrorToast(UnhandledExceptionToastTitle, exception);
+        window.ShowToast(CreateUnhandledExceptionToast(window, exception));
     }
 
     private void ShowPendingUnhandledException(Window window)
@@ -142,13 +145,28 @@ public sealed partial class App : Application
         pending.Exception = null;
         try
         {
-            window.ShowErrorToast(UnhandledExceptionToastTitle, exception);
+            window.ShowToast(CreateUnhandledExceptionToast(window, exception));
         }
         catch (Exception toastException)
         {
             Debug.WriteLine($"显示启动阶段未处理异常提示失败: {toastException}");
         }
     }
+
+    internal static string BuildUnhandledExceptionMessage(Exception exception, bool isTelemetryEnabled)
+    {
+        ArgumentNullException.ThrowIfNull(exception);
+        var telemetryNotice = isTelemetryEnabled ? "此异常已自动上报给开发者。" : string.Empty;
+        return $"{exception.GetType().Name}: {exception.Message}{Environment.NewLine}{Environment.NewLine}{telemetryNotice}你也可以前往 GitHub 创建 Bug 反馈。";
+    }
+
+    private static ToastMessage CreateUnhandledExceptionToast(Window window, Exception exception) =>
+        new(UnhandledExceptionToastTitle, BuildUnhandledExceptionMessage(exception, SentrySdk.IsEnabled))
+        {
+            Severity = InfoBarSeverity.Error,
+            AutoClose = false,
+            Content = new UnhandledExceptionToastContent(window, exception)
+        };
 
     private void AttachNativeHostLaunchWarning(Window window, ViewActivation activation)
     {

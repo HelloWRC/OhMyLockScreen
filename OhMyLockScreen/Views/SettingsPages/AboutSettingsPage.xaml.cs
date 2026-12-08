@@ -27,10 +27,15 @@ public sealed partial class AboutSettingsPage : SettingsPageBase
         typeof(AboutSettingsPage),
         new PropertyMetadata(string.Empty));
 
+    private const string DebugConfirmPhrase =
+        "我已知晓并同意，开发者不对以非开发用途使用此页面功能造成的任何后果负责，也不接受以非开发用途使用此页面功能产生的 Bug 的反馈";
     private static readonly Uri ContributorsUri = new("https://github.com/HelloWRC/OhMyLockScreen/graphs/contributors");
     private int _copyrightTapCount;
+    private int _debugEntryTapCount;
+    private int _debugWarningTapCount;
     private IReadOnlyList<NuGetLicenseInfo>? _thirdPartyLibs;
     private bool _isShowingDiagnosticDialog;
+    private bool _isConfirmingDebugEnable;
 
     public string DisplayVersion => App.AppVersionLong;
 
@@ -57,6 +62,93 @@ public sealed partial class AboutSettingsPage : SettingsPageBase
         {
             DiagnosticInfoDialog.Hide();
         }
+
+        if (_isConfirmingDebugEnable)
+        {
+            EnableDebugDialog.Hide();
+        }
+    }
+
+    private async void OnDebugEntryTapped(object sender, RoutedEventArgs args)
+    {
+#if DEBUG
+        const bool requireConfirmation = false;
+#else
+        const bool requireConfirmation = true;
+#endif
+        await HandleDebugEntryTapAsync(requireConfirmation);
+    }
+
+    private void OnDebugWarningTextTapped(object sender, RoutedEventArgs args)
+    {
+        _debugWarningTapCount++;
+    }
+
+    internal async Task HandleDebugEntryTapAsync(bool requireConfirmation)
+    {
+        if (_isConfirmingDebugEnable)
+        {
+            return;
+        }
+
+        if (IAppHost.TryGetService<SettingsService>()?.Settings is not { } settings)
+        {
+            return;
+        }
+
+        _debugEntryTapCount++;
+        if (settings.IsDebugOptionsEnabled)
+        {
+            DispatchToast(() => this.ShowToast("您已启用调试菜单，无需继续操作。"));
+            return;
+        }
+
+        if (_debugEntryTapCount < 10)
+        {
+            return;
+        }
+
+        _debugEntryTapCount = 0;
+        if (requireConfirmation)
+        {
+            _isConfirmingDebugEnable = true;
+            _debugWarningTapCount = 0;
+            DebugConfirmTextBox.Text = string.Empty;
+            ContentDialogResult result;
+            try
+            {
+                if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 18362))
+                {
+                    EnableDebugDialog.XamlRoot = PageRoot.XamlRoot;
+                }
+
+                result = await EnableDebugDialog.ShowAsync();
+            }
+            catch (Exception exception)
+            {
+                DispatchToast(() => this.ShowErrorToast("无法显示启用调试菜单确认窗口", exception));
+                return;
+            }
+            finally
+            {
+                _isConfirmingDebugEnable = false;
+            }
+
+            if (result != ContentDialogResult.Primary)
+            {
+                return;
+            }
+
+            if (_debugWarningTapCount != 3 &&
+                !string.Equals(DebugConfirmTextBox.Text, DebugConfirmPhrase, StringComparison.Ordinal))
+            {
+                DispatchToast(() => this.ShowWarningToast("验证结果不正确，请重新输入。"));
+                return;
+            }
+        }
+
+        settings.IsDebugOptionsEnabled = true;
+        DispatchToast(() => this.ShowSuccessToast("已启用调试菜单。"));
     }
 
     private void OnCopyrightTapped(object sender, RoutedEventArgs args)

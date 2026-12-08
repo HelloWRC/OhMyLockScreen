@@ -536,9 +536,17 @@ internal static class InfrastructureTests
 
         await runAsync("Unhandled exceptions stay handled and appear in the window Toast host", async () =>
         {
-            var app = new App(() => BuildHost(new HostedProbe()));
+            var app = new App(() => BuildHost(new HostedProbe(), configureServices: services => services.AddSingleton<DiagnosticService>()));
             var view = new ViewContext();
-            var exception = new InvalidOperationException("模拟未处理异常");
+            Exception exception;
+            try
+            {
+                throw new InvalidOperationException("模拟未处理异常");
+            }
+            catch (Exception caught)
+            {
+                exception = caught;
+            }
             Windows.UI.Xaml.UnhandledExceptionEventArgs? startupNotice = null;
 
             view.Invoke(() =>
@@ -561,17 +569,72 @@ internal static class InfrastructureTests
             }
 
             var startupToast = host.Toasts.Messages[0];
+            var expectedNoTelemetry = $"InvalidOperationException: 模拟未处理异常{Environment.NewLine}{Environment.NewLine}你也可以前往 GitHub 创建 Bug 反馈。";
+            var expectedWithTelemetry = $"InvalidOperationException: 模拟未处理异常{Environment.NewLine}{Environment.NewLine}此异常已自动上报给开发者。你也可以前往 GitHub 创建 Bug 反馈。";
             Check(startupNotice!.Handled, "The unhandled exception was not marked as handled.");
             Check(startupToast.Title == "应用发生未处理异常" &&
-                startupToast.Message == exception.Message &&
+                startupToast.Message == expectedNoTelemetry &&
+                App.BuildUnhandledExceptionMessage(exception, isTelemetryEnabled: true) == expectedWithTelemetry &&
                 startupToast.Severity == Microsoft.UI.Xaml.Controls.InfoBarSeverity.Error &&
-                !startupToast.AutoClose,
+                !startupToast.AutoClose &&
+                startupToast.Content is OhMyLockScreen.Controls.UI.UnhandledExceptionToastContent,
                 "The startup exception did not use the persistent error Toast contract.");
             Check(CoreApplication.ExitCalls == 0, "An unhandled exception exited the application.");
 
+            var toastContent = (OhMyLockScreen.Controls.UI.UnhandledExceptionToastContent)startupToast.Content!;
+            var previousLauncher = Windows.System.Launcher.LaunchHandler;
+            try
+            {
+                Uri? launchedUri = null;
+                Windows.System.Launcher.LaunchHandler = uri =>
+                {
+                    launchedUri = uri;
+                    return Task.FromResult(true);
+                };
+
+                await toastContent.CreateIssueAsync();
+                Check(launchedUri is not null &&
+                    launchedUri.AbsoluteUri.StartsWith(DiagnosticService.BugReportTemplateBaseUrl + "&diagnostics=", StringComparison.Ordinal),
+                    $"Create Issue did not launch the GitHub BugReport template URI: {launchedUri}");
+                var queryParts = launchedUri!.Query.TrimStart('?').Split('&')
+                    .Select(part => part.Split('=', 2))
+                    .ToDictionary(pair => pair[0], pair => pair.Length > 1 ? Uri.UnescapeDataString(pair[1]) : string.Empty);
+                Check(queryParts.TryGetValue("diagnostics", out var decodedDiag) &&
+                    decodedDiag.Contains($"AppVersion: {App.AppVersionLong}", StringComparison.Ordinal) &&
+                    queryParts.TryGetValue("stacktrace", out var decodedStack) &&
+                    decodedStack == exception.ToString(),
+                    "Create Issue URI did not prefill both diagnostics and stacktrace fields.");
+
+                var truncatedUri = DiagnosticService.BuildBugReportUri(new string('x', 20000), "AppVersion: 1.0");
+                Check(truncatedUri.AbsoluteUri.Length <= 7500 &&
+                    Uri.UnescapeDataString(truncatedUri.Query).Contains("AppVersion: 1.0", StringComparison.Ordinal) &&
+                    Uri.UnescapeDataString(truncatedUri.Query).Contains("...(truncated)", StringComparison.Ordinal),
+                    "Oversized stacktrace was not safely truncated within URI length budget.");
+            }
+            finally
+            {
+                Windows.System.Launcher.LaunchHandler = previousLauncher;
+            }
+
+            Windows.ApplicationModel.DataTransfer.Clipboard.Reset();
+            Task copyTask = Task.CompletedTask;
+            view.Invoke(() => copyTask = toastContent.CopyDetailsAsync());
+            await copyTask;
+            view.Drain();
+            var expectedPrefix = $"{exception}{Environment.NewLine}{Environment.NewLine}";
+            Check(Windows.ApplicationModel.DataTransfer.Clipboard.LastText is { } copiedText &&
+                copiedText.StartsWith(expectedPrefix, StringComparison.Ordinal) &&
+                copiedText[expectedPrefix.Length..].Contains($"AppVersion: {App.AppVersionLong}", StringComparison.Ordinal) &&
+                copiedText[expectedPrefix.Length..].Contains("AppCurrentMemoryUsage: ", StringComparison.Ordinal) &&
+                Windows.ApplicationModel.DataTransfer.Clipboard.FlushCalls == 1,
+                "Copy Details did not copy stacktrace followed by diagnostic info.");
+            Check(host.Toasts.Messages.Any(toast => toast.Message == "已复制详细信息"),
+                "Copy Details did not show a success toast.");
+
+            var toastCountBeforeSecond = host.Toasts.Messages.Count;
             Windows.UI.Xaml.UnhandledExceptionEventArgs? activeNotice = null;
             view.Invoke(() => activeNotice = app.RaiseUnhandledException(new InvalidOperationException("第二个异常")));
-            Check(activeNotice!.Handled && host.Toasts.Messages.Count == 2,
+            Check(activeNotice!.Handled && host.Toasts.Messages.Count == toastCountBeforeSecond + 1,
                 "An active-window exception was not added to the Toast host.");
             await app.ExitAsync();
         });
@@ -639,19 +702,136 @@ internal static class InfrastructureTests
         run("Settings registration sorts by category and rejects duplicate IDs per host", () =>
         {
             var services = new ServiceCollection();
+            services.AddSettingsPage<DebugSettingsPage>();
             services.AddSettingsPage<AboutSettingsPage>();
             services.AddSettingsPage<GeneralSettingsPage>();
             Throws<ArgumentException>(() => services.AddSettingsPage<GeneralSettingsPage>());
             using var host = services.BuildServiceProvider();
             var registry = host.GetRequiredService<SettingsPageRegistry>();
-            Check(registry.Pages.Select(page => page.Info.Id).SequenceEqual(["general", "about"]),
+            Check(registry.Pages.Select(page => page.Info.Id).SequenceEqual(["general", "about", "debug"]),
                 "Settings registration did not sort by category.");
             Check(registry.Find("general")?.PageType == typeof(GeneralSettingsPage),
                 "General settings did not resolve to its Frame page type.");
+            Check(registry.Find("debug")?.PageType == typeof(DebugSettingsPage),
+                "Debug settings did not resolve to its Frame page type.");
 
             using var secondHost = new ServiceCollection().AddSettingsPage<AboutSettingsPage>().BuildServiceProvider();
             Check(secondHost.GetRequiredService<SettingsPageRegistry>().Pages.Count == 1,
                 "Page metadata leaked between hosts.");
+        });
+
+        await runAsync("DebugSettingsPage crash helpers and AboutSettingsPage debug unlock flow behave as expected", async () =>
+        {
+            var settingsPath = Path.Combine(Path.GetTempPath(), $"omls-debug-settings-{Guid.NewGuid():N}.json");
+            using var host = new HostBuilder()
+                .ConfigureServices(services =>
+                {
+                    services.AddLogging();
+                    services.AddSingleton(provider =>
+                        new SettingsService(provider.GetRequiredService<ILogger<SettingsService>>(), settingsPath));
+                })
+                .Build();
+            IAppHost.Host = host;
+            try
+            {
+                var settings = host.Services.GetRequiredService<SettingsService>().Settings;
+                Check(!settings.IsDebugOptionsEnabled, "IsDebugOptionsEnabled should default to false.");
+
+                var window = new Window();
+                Window.Current = window;
+                var toastHost = new WindowToastHost(window, new Frame());
+                window.Content = toastHost;
+
+                var about = new AboutSettingsPage();
+                toastHost.Children.Add(about);
+                about.Load();
+
+                // Release confirmation rejects wrong phrase.
+                about.EnableDebugDialog.ShowHandler = () =>
+                {
+                    about.DebugConfirmTextBox.Text = "wrong";
+                    return Task.FromResult(ContentDialogResult.Primary);
+                };
+                for (var i = 0; i < 10; i++)
+                {
+                    await about.TapDebugEntryAsync(requireConfirmation: true);
+                }
+
+                Check(!settings.IsDebugOptionsEnabled, "Wrong confirmation text should not enable debug options.");
+                Check(about.EnableDebugDialog.ShowCalls == 1, "Release confirmation dialog should open on the 10th tap.");
+
+                // Release confirmation accepts exact phrase.
+                about.EnableDebugDialog.ShowHandler = () =>
+                {
+                    about.DebugConfirmTextBox.Text =
+                        "我已知晓并同意，开发者不对以非开发用途使用此页面功能造成的任何后果负责，也不接受以非开发用途使用此页面功能产生的 Bug 的反馈";
+                    return Task.FromResult(ContentDialogResult.Primary);
+                };
+                for (var i = 0; i < 10; i++)
+                {
+                    await about.TapDebugEntryAsync(requireConfirmation: true);
+                }
+
+                Check(settings.IsDebugOptionsEnabled, "Exact confirmation phrase should enable debug options.");
+
+                // Turning off and unlocking via 3 warning-text taps shortcut.
+                settings.IsDebugOptionsEnabled = false;
+                about.EnableDebugDialog.ShowHandler = () =>
+                {
+                    about.TapDebugWarningText();
+                    about.TapDebugWarningText();
+                    about.TapDebugWarningText();
+                    return Task.FromResult(ContentDialogResult.Primary);
+                };
+                for (var i = 0; i < 10; i++)
+                {
+                    await about.TapDebugEntryAsync(requireConfirmation: true);
+                }
+
+                Check(settings.IsDebugOptionsEnabled, "Three warning-text taps should allow enabling debug options.");
+
+                // Debug build skips confirmation dialog.
+                settings.IsDebugOptionsEnabled = false;
+                var callsBeforeDebugUnlock = about.EnableDebugDialog.ShowCalls;
+                for (var i = 0; i < 10; i++)
+                {
+                    await about.TapDebugEntryAsync(requireConfirmation: false);
+                }
+
+                Check(settings.IsDebugOptionsEnabled, "Debug unlock without confirmation should enable debug options.");
+                Check(about.EnableDebugDialog.ShowCalls == callsBeforeDebugUnlock,
+                    "Debug unlock without confirmation should not show confirmation dialog.");
+
+                var debugPage = new DebugSettingsPage();
+                Check(ReferenceEquals(debugPage.Settings, settings), "DebugSettingsPage should bind to host Settings.");
+                Throws<Exception>(DebugSettingsPage.TriggerCrash);
+                var faultedTask = DebugSettingsPage.TriggerTaskCrash();
+                var caughtTaskCrash = false;
+                try
+                {
+                    await faultedTask;
+                }
+                catch (Exception ex) when (ex.Message == "Crash test.")
+                {
+                    caughtTaskCrash = true;
+                }
+
+                Check(caughtTaskCrash, "TriggerTaskCrash did not throw expected crash test exception.");
+            }
+            finally
+            {
+                IAppHost.Host = null;
+                if (File.Exists(settingsPath))
+                {
+                    File.Delete(settingsPath);
+                }
+
+                var backupPath = settingsPath + ".bak";
+                if (File.Exists(backupPath))
+                {
+                    File.Delete(backupPath);
+                }
+            }
         });
 
         run("Settings registration reads independent title width and visibility markers", () =>

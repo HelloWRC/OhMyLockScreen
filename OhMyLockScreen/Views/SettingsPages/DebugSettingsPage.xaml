@@ -1,0 +1,60 @@
+<settings:SettingsPageBase
+    x:Class="OhMyLockScreen.Views.SettingsPages.DebugSettingsPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:icons="using:FluentIcons.Uwp"
+    xmlns:muxc="using:Microsoft.UI.Xaml.Controls"
+    xmlns:toolkit="using:CommunityToolkit.WinUI.Controls"
+    xmlns:settings="using:OhMyLockScreen.Shared.Abstractions.Controls">
+    <ScrollViewer HorizontalContentAlignment="Stretch">
+        <Grid>
+            <StackPanel Style="{StaticResource SettingsStackPanelStyle}">
+                <muxc:InfoBar
+                    Severity="Error"
+                    IsOpen="True"
+                    IsClosable="False"
+                    Message="仅供调试，除非你能知道您在做什么，请不要使用以下按钮。" />
+                <toolkit:SettingsCard
+                    Header="启用调试菜单"
+                    Description="关闭后将从设置导航栏中隐藏调试页面。">
+                    <toolkit:SettingsCard.HeaderIcon>
+                        <icons:FluentIcon Icon="Bug" />
+                    </toolkit:SettingsCard.HeaderIcon>
+                    <ToggleSwitch
+                        AutomationProperties.Name="启用调试菜单"
+                        IsOn="{x:Bind Settings.IsDebugOptionsEnabled, Mode=TwoWay}" />
+                </toolkit:SettingsCard>
+                <toolkit:SettingsExpander
+                    Header="危险操作"
+                    Description="没事别按。"
+                    IsExpanded="True">
+                    <toolkit:SettingsExpander.HeaderIcon>
+                        <icons:FluentIcon Icon="Warning" />
+                    </toolkit:SettingsExpander.HeaderIcon>
+                    <toolkit:SettingsExpander.Items>
+                        <toolkit:SettingsCard
+                            Header="崩溃测试"
+                            IsClickEnabled="True"
+                            Click="OnCrashClick" />
+                        <toolkit:SettingsCard
+                            Header="崩溃测试（延迟3秒）"
+                            IsClickEnabled="True"
+                            Click="OnDelayCrashClick" />
+                        <toolkit:SettingsCard
+                            Header="崩溃测试（Task）"
+                            IsClickEnabled="True"
+                            Click="OnCrashOnTaskClick" />
+                        <toolkit:SettingsCard
+                            Header="崩溃测试（扔到栈顶）"
+                            IsClickEnabled="True"
+                            Click="OnCrashOnThreadClick" />
+                        <toolkit:SettingsCard
+                            Header="Environment.FailFast();"
+                            IsClickEnabled="True"
+                            Click="OnFailFastClick" />
+                    </toolkit:SettingsExpander.Items>
+                </toolkit:SettingsExpander>
+            </StackPanel>
+        </Grid>
+    </ScrollViewer>
+</settings:SettingsPageBase>

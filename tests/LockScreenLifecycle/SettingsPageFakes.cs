@@ -133,6 +133,11 @@ namespace Windows.UI.Xaml.Controls
 
         public event UwpEventHandler<RoutedEventArgs>? Toggled;
     }
+
+    public sealed class TextBox : FrameworkElement
+    {
+        public string Text { get; set; } = string.Empty;
+    }
 }
 
 namespace OhMyLockScreen.Controls.Settings
@@ -184,11 +189,19 @@ namespace OhMyLockScreen.Views.SettingsPages
     {
         internal Grid PageRoot { get; } = new();
         internal ContentDialog DiagnosticInfoDialog { get; } = new();
+        internal ContentDialog EnableDebugDialog { get; } = new();
+        internal TextBox DebugConfirmTextBox { get; } = new();
 
         private void InitializeComponent() { }
 
         public void TapCopyright(Windows.UI.Xaml.DependencyObject card, Windows.UI.Xaml.DependencyObject source) =>
             OnCopyrightTapped(card, new() { OriginalSource = source });
+
+        public Task TapDebugEntryAsync(bool requireConfirmation) =>
+            HandleDebugEntryTapAsync(requireConfirmation);
+
+        public void TapDebugWarningText() =>
+            OnDebugWarningTextTapped(this, new());
 
         public Task ClickContributorsAsync() => LaunchContributorsAsync();
 
@@ -205,6 +218,11 @@ namespace OhMyLockScreen.Views.SettingsPages
         public Task ClickCopyDiagnosticInfoAsync() => CopyDiagnosticInfoAsync();
 
         public void ClickThirdPartyLibs() => OnThirdPartyLibsClick(this, new());
+    }
+
+    public sealed partial class DebugSettingsPage
+    {
+        private void InitializeComponent() { }
     }
 
     [SettingsPageInfo("wide-title", "Wide title", Icon.Settings)]

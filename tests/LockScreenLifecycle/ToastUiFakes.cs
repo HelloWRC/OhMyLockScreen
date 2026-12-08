@@ -143,6 +143,16 @@ namespace OhMyLockScreen.Shared.Controls.UI
     }
 }
 
+namespace OhMyLockScreen.Controls.UI
+{
+    public sealed partial class UnhandledExceptionToastContent
+    {
+        private void InitializeComponent()
+        {
+        }
+    }
+}
+
 namespace OhMyLockScreen.Controls.Update
 {
     public sealed partial class UpdateDownloadProgressContent
