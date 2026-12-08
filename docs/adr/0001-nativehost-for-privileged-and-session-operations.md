@@ -1,0 +1,25 @@
+# ADR-0001：以统一 Full-Trust `NativeHost` 承接特权与会话级能力
+
+## 状态
+
+已采用
+
+## 背景
+
+主应用运行在 UWP AppContainer 沙箱及锁屏宿主中，受限于以下平台约束：
+- UWP 无法直接触发会话级系统解锁事件 `Local\LockAppHostGlobalUnlockEvent`；
+- 无法只读查询当前用户注册表的 `LockAppAumId`；
+- 锁屏 UWP 宿主下音频 loopback 采集会被静音；
+- 桌面场景编辑器异常时需要独立进程提示用户并重启当前会话的 Explorer；
+- AppContainer 内无法创建 HTTP.sys Server Session 及 Controller 请求队列。
+
+## 决策
+
+- 通过单一 `full-trust` 扩展打包 `OhMyLockScreen.NativeHost`，按启动参数组路由不同职责（一次性锁屏命令、音频频谱采集、桌面编辑器恢复、本地 MCP HTTP.sys Controller 队列）。
+- 各类职责独立管理进程生命周期：一次性命令执行后退出；音频采集与 MCP 队列基于包内管道租约运行，无客户端时自动释放资源并退出。
+- `NativeHost` 保持独立诊断文件与日志，不接入 Sentry，不依赖 WPF/WinForms 调度器。
+
+## 后果与约束
+
+- 主应用与 `NativeHost` 之间以包内命名管道为主通信渠道（锁屏解锁在管道异常时回退文件请求）。
+- 涉及宿主授权、系统解锁与注册表检测的功能必须通过实机部署验证，不能仅凭模拟测试验收。

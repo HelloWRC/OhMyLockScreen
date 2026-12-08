@@ -1,0 +1,24 @@
+# 应用宿主、多视图与导航
+
+## 宿主与多视图生命周期
+
+- 应用结合 `Microsoft.Extensions.Hosting` 与 UWP 生命周期；重复激活与多视图共用同一个应用主机。
+- 主包 `App` 同时承接开始菜单（桌面）激活与系统锁屏激活，按激活类型与当前窗口宿主识别锁屏视图。
+- 激活时先捕获目标窗口的 `Dispatcher`，异步初始化完成后显式切回该窗口的 UI 线程显示页面，不依赖 `SynchronizationContext`；若窗口已关闭或应用已退出则跳过显示。
+- 桌面激活时显式关闭 `ExtendViewIntoTitleBar`，用于覆盖 UWP 跨启动持久化的标题栏扩展状态。
+
+## 导航结构与设置页
+
+- 桌面启动进入场景管理器（`SceneManagerPage`），通过根 `Frame` 导航至场景编辑器、全屏预览页（`ScenePreviewPage`）、应用设置页与彩蛋页。
+- 彩蛋入口仅在关于页版权行累计点击十次后静默触发，系统返回时回到关于页。
+- 应用设置页通过 `SettingsPageInfoAttribute` 与 `AddSettingsPage<T>` 注册，由 UWP `Frame` 实例化具有公开无参构造函数的 `SettingsPageBase` 子类。
+- 设置页通过 `SettingsPageBase.OpenDrawer` / `CloseDrawer` 使用 `OhMyLockScreen.Shared` 中的 `DrawerHost`，每个设置窗口拥有独立抽屉。
+- 系统标题栏返回键的优先级：先关闭当前窗口抽屉，再处理设置内容 `Frame`，最后返回根 `Frame`。
+
+## 设置、日志与未处理异常
+
+- 应用设置通过 `SettingsService` 统一管理，依靠 MVVM 属性变更通知自动持久化。
+- 主宿主的各视图共享同一份本地磁盘日志；日志归档仅管理 `LocalState/Logs` 中本写入器产生的文件，不触碰 `NativeHost` 的专用诊断文件。
+- `App` 在构造阶段订阅 `Application.UnhandledException`：
+  - 以 `Critical` 级别记录原异常与堆栈（主宿主尚未建立时在建立后补记）；
+  - 将异常标记为已处理，并复用当前窗口的 Toast 宿主展示不可自动关闭的错误提示（Toast 宿主尚未建立时在窗口内容就绪后补显示）。
