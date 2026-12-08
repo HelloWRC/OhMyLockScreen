@@ -85,7 +85,16 @@ public sealed partial class BrushEditControl : UserControl
         ImagePicker.ValidateAsync = async uri => { await SceneImageDecoder.ReadSizeAsync(uri); };
         ImagePicker.PickFailed += (_, exception) => ShowError(exception);
         // NumberBox supplies a local default formatter, so a style setter cannot replace it.
-        var formatter = new PercentFormatter { FractionDigits = 0 };
+        var formatter = new PercentFormatter
+        {
+            FractionDigits = 0,
+            NumberRounder = new IncrementNumberRounder
+            {
+                // Brush.Opacity round-trips through single precision in UWP; round the ratio before multiplying by 100.
+                Increment = 0.001,
+                RoundingAlgorithm = RoundingAlgorithm.RoundHalfAwayFromZero
+            }
+        };
         OffsetInput.NumberFormatter = new PercentFormatter
         {
             FractionDigits = 1,

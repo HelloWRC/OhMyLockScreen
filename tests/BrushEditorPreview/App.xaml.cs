@@ -123,7 +123,11 @@ public sealed partial class App : Application
             opacity.Value = 0.42;
             Check(test.Source.Value is SolidColorBrush solid && Math.Abs(solid.Opacity - 0.42) < 0.00001 && solid.Color.A == 222,
                 $"opacity and color alpha stay independent (opacity={test.Source.Value?.Opacity}, alpha={(test.Source.Value as SolidColorBrush)?.Color.A})");
-            Check(opacity.Text.Contains('%'), "native opacity input displays percentages");
+            Check(opacity.Text == opacity.NumberFormatter.FormatDouble(0.42) && !opacity.Text.Contains('.'),
+                $"native opacity input displays clean percentages without float noise (text={opacity.Text})");
+            opacity.Value = 0.26;
+            Check(opacity.Text == opacity.NumberFormatter.FormatDouble(0.26) && !opacity.Text.Contains('.'),
+                $"native opacity input displays 26% cleanly after UWP float round-trip (value={opacity.Value}, text={opacity.Text})");
             var gradient = _cases[2];
             var original = gradient.Source.Value;
             ((Muxc.NumberBox)gradient.Editor.FindName("OffsetInput")).Value = 0.25;
@@ -142,6 +146,10 @@ public sealed partial class App : Application
             ((ComboBox)image.Editor.FindName("StretchSelector")).SelectedIndex = (int)Stretch.Uniform;
             Check(image.Source.Value is ImageBrush { Stretch: Stretch.Uniform, ImageSource: not null }, "image stretch preserves the image source");
             var acrylic = _cases[5];
+            var tintOpacity = (Muxc.NumberBox)acrylic.Editor.FindName("TintOpacityInput");
+            tintOpacity.Value = 0.26;
+            Check(tintOpacity.Text == tintOpacity.NumberFormatter.FormatDouble(0.26) && !tintOpacity.Text.Contains('.'),
+                $"native acrylic tint opacity input displays 26% cleanly (value={tintOpacity.Value}, text={tintOpacity.Text})");
             ((CheckBox)acrylic.Editor.FindName("FallbackCheckBox")).IsChecked = true;
             await Task.Delay(50);
             Check(acrylic.Source.Value is AcrylicBrush { AlwaysUseFallback: true },
