@@ -982,6 +982,7 @@
                     <Border
                         x:Name="ComponentRightPanel"
                         Grid.Column="2"
+                        ui:BrushEditControl.IsDismissBoundary="True"
                         Background="{ThemeResource SystemControlBackgroundChromeMediumLowBrush}"
                         Padding="8,0">
                         <Border.RenderTransform>

@@ -62,6 +62,111 @@ internal static class BrushEditorOperations
         return brush;
     }
 
+    internal static string FormatSummary(Brush? brush) => Kind(brush) switch
+    {
+        BrushEditorKind.None => "空",
+        BrushEditorKind.Solid => FormatSolidColor(((SolidColorBrush)brush!).Color),
+        BrushEditorKind.Linear => "线性渐变",
+        BrushEditorKind.Radial => "径向渐变",
+        BrushEditorKind.Image => "图像",
+        BrushEditorKind.Acrylic => "亚克力",
+        _ => "不支持"
+    };
+
+    private static string FormatSolidColor(Color color) => color.A == 255
+        ? $"#{color.R:X2}{color.G:X2}{color.B:X2}"
+        : $"#{color.A:X2}{color.R:X2}{color.G:X2}{color.B:X2}";
+
+    internal static Brush? CreatePreviewBrush(Brush? brush, ImageBrush? resolvedImage)
+    {
+        switch (brush)
+        {
+            case null:
+                return null;
+            case SolidColorBrush solid:
+                return new SolidColorBrush(solid.Color) { Opacity = solid.Opacity };
+            case LinearGradientBrush linear:
+                var linearPreview = new LinearGradientBrush
+                {
+                    Opacity = linear.Opacity,
+                    SpreadMethod = linear.SpreadMethod,
+                    ColorInterpolationMode = linear.ColorInterpolationMode
+                };
+                if (linear.MappingMode == BrushMappingMode.RelativeToBoundingBox)
+                {
+                    linearPreview.MappingMode = BrushMappingMode.RelativeToBoundingBox;
+                    linearPreview.StartPoint = linear.StartPoint;
+                    linearPreview.EndPoint = linear.EndPoint;
+                    linearPreview.RelativeTransform = CopyTransform(linear.RelativeTransform);
+                }
+                else
+                {
+                    // Normalize absolute pixel coordinates into swatch-local relative coordinates.
+                    linearPreview.MappingMode = BrushMappingMode.RelativeToBoundingBox;
+                    var dx = linear.EndPoint.X - linear.StartPoint.X;
+                    var dy = linear.EndPoint.Y - linear.StartPoint.Y;
+                    var length = Math.Sqrt(dx * dx + dy * dy);
+                    if (length > 0 && double.IsFinite(length))
+                    {
+                        var ux = dx / length * 0.5;
+                        var uy = dy / length * 0.5;
+                        linearPreview.StartPoint = new Point(0.5 - ux, 0.5 - uy);
+                        linearPreview.EndPoint = new Point(0.5 + ux, 0.5 + uy);
+                    }
+                    else
+                    {
+                        linearPreview.StartPoint = new Point(0, 0);
+                        linearPreview.EndPoint = new Point(1, 1);
+                    }
+                }
+                foreach (var stop in linear.GradientStops)
+                {
+                    linearPreview.GradientStops.Add(new GradientStop { Color = stop.Color, Offset = stop.Offset });
+                }
+                return linearPreview;
+            case RadialGradientBrush radial:
+                var radialPreview = new RadialGradientBrush
+                {
+                    Opacity = radial.Opacity,
+                    SpreadMethod = radial.SpreadMethod,
+                    InterpolationSpace = radial.InterpolationSpace,
+                    FallbackColor = radial.FallbackColor,
+                    MappingMode = BrushMappingMode.RelativeToBoundingBox
+                };
+                if (radial.MappingMode == BrushMappingMode.RelativeToBoundingBox)
+                {
+                    radialPreview.Center = radial.Center;
+                    radialPreview.GradientOrigin = radial.GradientOrigin;
+                    radialPreview.RadiusX = radial.RadiusX;
+                    radialPreview.RadiusY = radial.RadiusY;
+                }
+                else
+                {
+                    radialPreview.Center = new Point(0.5, 0.5);
+                    radialPreview.GradientOrigin = new Point(0.5, 0.5);
+                    radialPreview.RadiusX = 0.5;
+                    radialPreview.RadiusY = 0.5;
+                }
+                foreach (var stop in radial.GradientStops)
+                {
+                    radialPreview.GradientStops.Add(new GradientStop { Color = stop.Color, Offset = stop.Offset });
+                }
+                return radialPreview;
+            case ImageBrush image:
+                var source = resolvedImage?.ImageSource ?? image.ImageSource;
+                return source == null
+                    ? null
+                    : new ImageBrush { ImageSource = source, Stretch = Stretch.UniformToFill, Opacity = image.Opacity };
+            case AcrylicBrush acrylic:
+                var acrylicPreview = CopyAcrylic(acrylic);
+                acrylicPreview.BackgroundSource = AcrylicBackgroundSource.Backdrop;
+                acrylicPreview.Opacity = acrylic.Opacity;
+                return acrylicPreview;
+            default:
+                return null;
+        }
+    }
+
     internal static Color White => Color.FromArgb(255, 255, 255, 255);
 
     internal static IList<GradientStop>? Stops(Brush? brush) => brush switch

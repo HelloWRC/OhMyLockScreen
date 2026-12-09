@@ -7,15 +7,14 @@
     xmlns:ui="using:OhMyLockScreen.Shared.Controls.UI"
     Loaded="OnLoaded"
     Unloaded="OnUnloaded">
-    <StackPanel Spacing="8">
+    <StackPanel
+        Style="{StaticResource EditorFormStyle}"
+        DataContext="{x:Bind Values, Mode=OneWay}">
         <ui:BrushEditControl
             BlobUriConverter="{x:Bind BlobUriConverter, Mode=OneWay}"
             Brush="{x:Bind Settings.BorderBrush, Mode=TwoWay}"
             TargetElement="{x:Bind TargetElement, Mode=OneWay}" />
-        <StackPanel
-            Style="{StaticResource EditorFormStyle}"
-            DataContext="{x:Bind Values, Mode=OneWay}">
-            <TextBlock Text="框线粗细" />
+        <TextBlock Text="框线粗细" />
             <Grid ColumnSpacing="4">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
@@ -115,14 +114,13 @@
                     ToolTipService.ToolTip="右内边距"
                     AutomationProperties.Name="右内边距"
                     Value="{Binding PaddingRight, Mode=TwoWay, Converter={StaticResource FiniteNumberConverter}}" />
-                <muxc:NumberBox
-                    Grid.Column="3"
-                    Header="下"
-                    Style="{StaticResource EditorNumberStyle}"
-                    ToolTipService.ToolTip="下内边距"
-                    AutomationProperties.Name="下内边距"
-                    Value="{Binding PaddingBottom, Mode=TwoWay, Converter={StaticResource FiniteNumberConverter}}" />
-            </Grid>
-        </StackPanel>
+            <muxc:NumberBox
+                Grid.Column="3"
+                Header="下"
+                Style="{StaticResource EditorNumberStyle}"
+                ToolTipService.ToolTip="下内边距"
+                AutomationProperties.Name="下内边距"
+                Value="{Binding PaddingBottom, Mode=TwoWay, Converter={StaticResource FiniteNumberConverter}}" />
+        </Grid>
     </StackPanel>
 </local:BorderSettingsControlBase>

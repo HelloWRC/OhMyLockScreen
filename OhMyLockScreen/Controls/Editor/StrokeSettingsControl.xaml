@@ -21,16 +21,15 @@
         </Style>
     </local:StrokeSettingsControlBase.Resources>
 
-    <StackPanel Spacing="8">
+    <StackPanel
+        Style="{StaticResource EditorFormStyle}"
+        Spacing="12"
+        DataContext="{x:Bind Values, Mode=OneWay}">
         <ui:BrushEditControl
             BlobUriConverter="{x:Bind BlobUriConverter, Mode=OneWay}"
             Brush="{x:Bind Settings.StrokeBrush, Mode=TwoWay}"
             TargetElement="{x:Bind TargetElement, Mode=OneWay}" />
-        <StackPanel
-            Style="{StaticResource EditorFormStyle}"
-            Spacing="12"
-            DataContext="{x:Bind Values, Mode=OneWay}">
-            <!-- 描边粗细与重置 -->
+        <!-- 描边粗细与重置 -->
             <StackPanel Spacing="4">
                 <Grid>
                     <TextBlock
@@ -80,13 +79,12 @@
                 SelectedIndex="{Binding PositionIndex, Mode=TwoWay}"
                 AutomationProperties.Name="描边位置" />
 
-            <!-- 是否镂空 -->
-            <CheckBox
-                x:Name="HollowCheckBox"
-                Content="镂空（仅显示描边）"
-                IsChecked="{Binding IsHollow, Mode=TwoWay}"
-                ToolTipService.ToolTip="隐藏组件原始内容，仅保留描边轮廓"
-                AutomationProperties.Name="镂空" />
-        </StackPanel>
+        <!-- 是否镂空 -->
+        <CheckBox
+            x:Name="HollowCheckBox"
+            Content="镂空（仅显示描边）"
+            IsChecked="{Binding IsHollow, Mode=TwoWay}"
+            ToolTipService.ToolTip="隐藏组件原始内容，仅保留描边轮廓"
+            AutomationProperties.Name="镂空" />
     </StackPanel>
 </local:StrokeSettingsControlBase>

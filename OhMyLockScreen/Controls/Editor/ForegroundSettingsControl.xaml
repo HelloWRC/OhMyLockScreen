@@ -5,6 +5,7 @@
     xmlns:local="using:OhMyLockScreen.Controls.Editor"
     xmlns:ui="using:OhMyLockScreen.Shared.Controls.UI">
     <ui:BrushEditControl
+        Margin="12,2,12,8"
         BlobUriConverter="{x:Bind BlobUriConverter, Mode=OneWay}"
         Brush="{x:Bind Settings.Foreground, Mode=TwoWay}"
         TargetElement="{x:Bind TargetElement, Mode=OneWay}" />

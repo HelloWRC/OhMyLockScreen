@@ -9,13 +9,11 @@
     xmlns:toolkit="using:CommunityToolkit.WinUI.Controls"
     xmlns:icons="using:FluentIcons.Uwp"
     mc:Ignorable="d"
-    d:DesignWidth="325"
-    MinWidth="325"
+    d:DesignWidth="214"
     HorizontalContentAlignment="Stretch"
     Loaded="OnLoaded"
     Unloaded="OnUnloaded"
-    GotFocus="OnFocusChanged"
-    LostFocus="OnFocusChanged">
+    ActualThemeChanged="OnActualThemeChanged">
     <UserControl.Resources>
         <Style x:Key="BrushEditorHandleStyle" TargetType="Button">
             <Setter Property="MinWidth" Value="0" />
@@ -43,134 +41,257 @@
             <Setter Property="LargeChange" Value="0.1" />
             <Setter Property="SpinButtonPlacementMode" Value="Compact" />
         </Style>
+        <Storyboard x:Name="PopupEnterStoryboard">
+            <DoubleAnimation
+                Storyboard.TargetName="EditorPopupRoot"
+                Storyboard.TargetProperty="Opacity"
+                From="0"
+                To="1"
+                Duration="0:0:0.15" />
+            <DoubleAnimationUsingKeyFrames
+                Storyboard.TargetName="EditorPopupTransform"
+                Storyboard.TargetProperty="X">
+                <DiscreteDoubleKeyFrame x:Name="PopupEnterXFrom" KeyTime="0:0:0" Value="16" />
+                <SplineDoubleKeyFrame KeyTime="0:0:0.18" Value="0" KeySpline="0.1,0.9 0.2,1" />
+            </DoubleAnimationUsingKeyFrames>
+            <DoubleAnimationUsingKeyFrames
+                Storyboard.TargetName="EditorPopupTransform"
+                Storyboard.TargetProperty="Y">
+                <DiscreteDoubleKeyFrame x:Name="PopupEnterYFrom" KeyTime="0:0:0" Value="0" />
+                <SplineDoubleKeyFrame KeyTime="0:0:0.18" Value="0" KeySpline="0.1,0.9 0.2,1" />
+            </DoubleAnimationUsingKeyFrames>
+        </Storyboard>
     </UserControl.Resources>
-    <StackPanel x:Name="EditorPanel" Padding="8">
-        <local:AccessibleSegmented
-            x:Name="TypeSelector"
-            Margin="0,4"
+    <Grid>
+        <Button
+            x:Name="TriggerButton"
             HorizontalAlignment="Stretch"
-            SelectionMode="Single"
-            SelectionChanged="OnTypeChanged"
-            AutomationProperties.Name="笔刷类型">
-            <local:AccessibleSegmented.ItemsPanel>
-                <ItemsPanelTemplate>
-                    <toolkit:EqualPanel HorizontalAlignment="Stretch" Spacing="1" />
-                </ItemsPanelTemplate>
-            </local:AccessibleSegmented.ItemsPanel>
-            <toolkit:SegmentedItem MinWidth="0" Padding="8,4" ToolTipService.ToolTip="空" AutomationProperties.Name="空">
-                <toolkit:SegmentedItem.Icon>
-                    <icons:FluentIcon Icon="ColorOff" FontSize="20" />
-                </toolkit:SegmentedItem.Icon>
-            </toolkit:SegmentedItem>
-            <toolkit:SegmentedItem MinWidth="0" Padding="8,4" ToolTipService.ToolTip="纯色" AutomationProperties.Name="纯色">
-                <toolkit:SegmentedItem.Icon>
-                    <icons:FluentIcon Icon="Color" FontSize="20" />
-                </toolkit:SegmentedItem.Icon>
-            </toolkit:SegmentedItem>
-            <toolkit:SegmentedItem MinWidth="0" Padding="8,4" ToolTipService.ToolTip="线性渐变" AutomationProperties.Name="线性渐变">
-                <toolkit:SegmentedItem.Icon>
-                    <icons:FluentIcon Icon="ColorLine" FontSize="20" />
-                </toolkit:SegmentedItem.Icon>
-            </toolkit:SegmentedItem>
-            <toolkit:SegmentedItem MinWidth="0" Padding="8,4" ToolTipService.ToolTip="径向渐变" AutomationProperties.Name="径向渐变">
-                <toolkit:SegmentedItem.Icon>
-                    <icons:FluentIcon Icon="CircleMultipleConcentric" FontSize="20" />
-                </toolkit:SegmentedItem.Icon>
-            </toolkit:SegmentedItem>
-            <toolkit:SegmentedItem MinWidth="0" Padding="8,4" ToolTipService.ToolTip="图片" AutomationProperties.Name="图片">
-                <toolkit:SegmentedItem.Icon>
-                    <icons:FluentIcon Icon="Image" FontSize="20" />
-                </toolkit:SegmentedItem.Icon>
-            </toolkit:SegmentedItem>
-            <toolkit:SegmentedItem MinWidth="0" Padding="8,4" ToolTipService.ToolTip="亚克力" AutomationProperties.Name="亚克力">
-                <toolkit:SegmentedItem.Icon>
-                    <icons:FluentIcon Icon="CircleHalfFill" FontSize="20" />
-                </toolkit:SegmentedItem.Icon>
-            </toolkit:SegmentedItem>
-        </local:AccessibleSegmented>
-        <TextBlock x:Name="ErrorText" Visibility="Collapsed" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
-        <Pivot
-            x:Name="AcrylicColorSelector"
-            Height="48"
-            Visibility="Collapsed"
-            SelectedIndex="0"
-            HorizontalAlignment="Left"
-            IsHeaderItemsCarouselEnabled="False"
-            SelectionChanged="OnAcrylicColorChanged"
-            AutomationProperties.Name="亚克力颜色类型">
-            <Pivot.HeaderTemplate>
-                <DataTemplate>
-                    <TextBlock
-                        Text="{Binding}"
-                        FontSize="14" />
-                </DataTemplate>
-            </Pivot.HeaderTemplate>
-            <PivotItem Header="色调颜色" />
-            <PivotItem Header="回退颜色" />
-        </Pivot>
-        <muxc:ColorPicker
-            x:Name="Picker"
-            Visibility="Collapsed"
-            HorizontalAlignment="Stretch"
-            MinWidth="0"
-            IsAlphaEnabled="True"
-            IsAlphaSliderVisible="False"
-            IsAlphaTextInputVisible="False"
-            IsMoreButtonVisible="False"
-            ColorSpectrumShape="Box"
-            ColorSpectrumComponents="HueSaturation"
-            ColorChanged="OnColorChanged"
-            AutomationProperties.Name="笔刷颜色" />
-        <StackPanel x:Name="GradientPanel" Visibility="Collapsed" Spacing="8">
-            <Grid x:Name="StopStrip" Height="32" Tapped="OnStopStripTapped" DoubleTapped="OnStopStripDoubleTapped" SizeChanged="OnStopStripSizeChanged"
-                  ToolTipService.ToolTip="双击添加色标；拖动或使用方向键调整，Delete 删除">
-                <Border x:Name="StopTrack" Height="12" Margin="10,0" CornerRadius="6" VerticalAlignment="Center" />
-                <Canvas x:Name="StopHandles" Background="Transparent" />
+            HorizontalContentAlignment="Stretch"
+            VerticalContentAlignment="Center"
+            MinHeight="32"
+            Padding="11,4"
+            CornerRadius="{ThemeResource ControlCornerRadius}"
+            Click="OnTriggerButtonClick"
+            KeyDown="OnPopupKeyDown"
+            AutomationProperties.Name="编辑笔刷">
+            <Grid ColumnSpacing="8">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <Grid Width="16" Height="16" VerticalAlignment="Center">
+                    <Border
+                        x:Name="EmptySwatchBorder"
+                        BorderThickness="1"
+                        BorderBrush="{ThemeResource ControlStrongStrokeColorDefaultBrush}" />
+                    <Border
+                        x:Name="FilledSwatch"
+                        BorderThickness="1"
+                        BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}"
+                        Visibility="Collapsed" />
+                </Grid>
+                <TextBlock
+                    x:Name="SummaryText"
+                    Grid.Column="1"
+                    Text="空"
+                    VerticalAlignment="Center"
+                    TextTrimming="CharacterEllipsis" />
+                <icons:FluentIcon
+                    Grid.Column="2"
+                    Icon="ChevronDown"
+                    FontSize="12"
+                    VerticalAlignment="Center"
+                    Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
             </Grid>
-            <Grid>
-                <Button x:Name="ReverseButton" Width="40" Height="32" Padding="8" Style="{StaticResource TransparentButton}"
-                        Click="OnReverseClick" ToolTipService.ToolTip="反转渐变" AutomationProperties.Name="反转渐变">
-                    <icons:FluentIcon Icon="ArrowSync" FontSize="16" />
-                </Button>
-                <muxc:NumberBox x:Name="OffsetInput" HorizontalAlignment="Right"
-                                Style="{StaticResource PercentageNumberStyle}" ValueChanged="OnOffsetChanged"
-                                AutomationProperties.Name="当前色标位置" />
-            </Grid>
-        </StackPanel>
-        <StackPanel x:Name="ImagePanel" Visibility="Collapsed" Spacing="8">
-            <Grid x:Name="ImagePreview" Height="174" SizeChanged="OnImagePreviewSizeChanged" Background="{ThemeResource SystemControlBackgroundBaseLowBrush}">
-                <TextBlock x:Name="EmptyImageText" Text="请选择图片" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                <Rectangle x:Name="ImagePreviewSurface" />
-            </Grid>
-            <Grid>
-                <TextBlock Text="填充模式" VerticalAlignment="Center" />
-                <ComboBox x:Name="StretchSelector" Width="124" HorizontalAlignment="Right"
-                          SelectionChanged="OnStretchChanged" AutomationProperties.Name="填充模式">
-                    <ComboBoxItem Content="无" />
-                    <ComboBoxItem Content="填充" />
-                    <ComboBoxItem Content="等比适应" />
-                    <ComboBoxItem Content="等比填充" />
-                </ComboBox>
-            </Grid>
-            <local:BlobPicker
-                x:Name="ImagePicker"
-                BlobId="{x:Bind ImageBlobId, Mode=TwoWay}"
-                BlobUriConverter="{x:Bind BlobUriConverter, Mode=OneWay}"
-                SuggestedStartLocation="PicturesLibrary" />
-        </StackPanel>
-        <CheckBox x:Name="FallbackCheckBox" Visibility="Collapsed" Content="始终使用回退颜色"
-                  Checked="OnFallbackChanged" Unchecked="OnFallbackChanged" MinHeight="32" />
-        <Grid x:Name="TintOpacityRow" Visibility="Collapsed">
-            <TextBlock Text="色调不透明度" VerticalAlignment="Center" />
-            <muxc:NumberBox x:Name="TintOpacityInput" HorizontalAlignment="Right"
-                            Style="{StaticResource PercentageNumberStyle}" ValueChanged="OnTintOpacityChanged"
-                            AutomationProperties.Name="色调不透明度" />
-        </Grid>
-        <Grid x:Name="OpacityRow" Visibility="Collapsed">
-            <TextBlock Text="画刷不透明度" VerticalAlignment="Center" />
-            <muxc:NumberBox x:Name="OpacityInput" HorizontalAlignment="Right"
-                            Style="{StaticResource PercentageNumberStyle}" ValueChanged="OnOpacityChanged"
-                            AutomationProperties.Name="画刷不透明度" />
-        </Grid>
-    </StackPanel>
+        </Button>
+
+        <Popup
+            x:Name="EditorPopup"
+            IsLightDismissEnabled="False"
+            Opened="OnEditorPopupOpened"
+            Closed="OnEditorPopupClosed">
+            <Border
+                x:Name="EditorPopupRoot"
+                Width="336"
+                Background="{ThemeResource AcrylicInAppFillColorDefaultBrush}"
+                BorderBrush="{ThemeResource SurfaceStrokeColorFlyoutBrush}"
+                BorderThickness="1"
+                CornerRadius="{ThemeResource OverlayCornerRadius}"
+                SizeChanged="OnPopupRootSizeChanged"
+                KeyDown="OnPopupKeyDown">
+                <Border.RenderTransform>
+                    <TranslateTransform x:Name="EditorPopupTransform" />
+                </Border.RenderTransform>
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+                    <Grid
+                        x:Name="PopupHeader"
+                        Background="Transparent"
+                        ManipulationMode="None"
+                        Padding="14,8,10,0"
+                        PointerPressed="OnPopupHeaderPointerPressed"
+                        PointerMoved="OnPopupHeaderPointerMoved"
+                        PointerReleased="OnPopupHeaderPointerReleased"
+                        PointerCanceled="OnPopupHeaderPointerCanceled"
+                        PointerCaptureLost="OnPopupHeaderPointerCaptureLost">
+                        <TextBlock
+                            Text="画刷"
+                            FontWeight="SemiBold"
+                            VerticalAlignment="Center"
+                            IsHitTestVisible="False" />
+                        <Button
+                            x:Name="ClosePopupButton"
+                            HorizontalAlignment="Right"
+                            Width="28"
+                            Height="28"
+                            Padding="0"
+                            Style="{StaticResource TransparentButton}"
+                            Click="OnClosePopupClick"
+                            ToolTipService.ToolTip="关闭"
+                            AutomationProperties.Name="关闭画刷编辑器">
+                            <icons:FluentIcon Icon="Dismiss" FontSize="12" />
+                        </Button>
+                    </Grid>
+                    <ScrollViewer
+                        Grid.Row="1"
+                        VerticalScrollBarVisibility="Auto"
+                        HorizontalScrollBarVisibility="Disabled">
+                        <StackPanel x:Name="EditorPanel" Padding="14,8,14,12">
+                            <local:AccessibleSegmented
+                                x:Name="TypeSelector"
+                                Margin="0,4"
+                                HorizontalAlignment="Stretch"
+                                SelectionMode="Single"
+                                SelectionChanged="OnTypeChanged"
+                                AutomationProperties.Name="笔刷类型">
+                                <local:AccessibleSegmented.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <toolkit:EqualPanel HorizontalAlignment="Stretch" Spacing="1" />
+                                    </ItemsPanelTemplate>
+                                </local:AccessibleSegmented.ItemsPanel>
+                                <toolkit:SegmentedItem MinWidth="0" Padding="8,4" ToolTipService.ToolTip="空" AutomationProperties.Name="空">
+                                    <toolkit:SegmentedItem.Icon>
+                                        <icons:FluentIcon Icon="ColorOff" FontSize="20" />
+                                    </toolkit:SegmentedItem.Icon>
+                                </toolkit:SegmentedItem>
+                                <toolkit:SegmentedItem MinWidth="0" Padding="8,4" ToolTipService.ToolTip="纯色" AutomationProperties.Name="纯色">
+                                    <toolkit:SegmentedItem.Icon>
+                                        <icons:FluentIcon Icon="Color" FontSize="20" />
+                                    </toolkit:SegmentedItem.Icon>
+                                </toolkit:SegmentedItem>
+                                <toolkit:SegmentedItem MinWidth="0" Padding="8,4" ToolTipService.ToolTip="线性渐变" AutomationProperties.Name="线性渐变">
+                                    <toolkit:SegmentedItem.Icon>
+                                        <icons:FluentIcon Icon="ColorLine" FontSize="20" />
+                                    </toolkit:SegmentedItem.Icon>
+                                </toolkit:SegmentedItem>
+                                <toolkit:SegmentedItem MinWidth="0" Padding="8,4" ToolTipService.ToolTip="径向渐变" AutomationProperties.Name="径向渐变">
+                                    <toolkit:SegmentedItem.Icon>
+                                        <icons:FluentIcon Icon="CircleMultipleConcentric" FontSize="20" />
+                                    </toolkit:SegmentedItem.Icon>
+                                </toolkit:SegmentedItem>
+                                <toolkit:SegmentedItem MinWidth="0" Padding="8,4" ToolTipService.ToolTip="图片" AutomationProperties.Name="图片">
+                                    <toolkit:SegmentedItem.Icon>
+                                        <icons:FluentIcon Icon="Image" FontSize="20" />
+                                    </toolkit:SegmentedItem.Icon>
+                                </toolkit:SegmentedItem>
+                                <toolkit:SegmentedItem MinWidth="0" Padding="8,4" ToolTipService.ToolTip="亚克力" AutomationProperties.Name="亚克力">
+                                    <toolkit:SegmentedItem.Icon>
+                                        <icons:FluentIcon Icon="CircleHalfFill" FontSize="20" />
+                                    </toolkit:SegmentedItem.Icon>
+                                </toolkit:SegmentedItem>
+                            </local:AccessibleSegmented>
+                            <TextBlock x:Name="ErrorText" Visibility="Collapsed" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+                            <Pivot
+                                x:Name="AcrylicColorSelector"
+                                Height="48"
+                                Visibility="Collapsed"
+                                SelectedIndex="0"
+                                HorizontalAlignment="Left"
+                                IsHeaderItemsCarouselEnabled="False"
+                                SelectionChanged="OnAcrylicColorChanged"
+                                AutomationProperties.Name="亚克力颜色类型">
+                                <Pivot.HeaderTemplate>
+                                    <DataTemplate>
+                                        <TextBlock
+                                            Text="{Binding}"
+                                            FontSize="14" />
+                                    </DataTemplate>
+                                </Pivot.HeaderTemplate>
+                                <PivotItem Header="色调颜色" />
+                                <PivotItem Header="回退颜色" />
+                            </Pivot>
+                            <muxc:ColorPicker
+                                x:Name="Picker"
+                                Visibility="Collapsed"
+                                HorizontalAlignment="Stretch"
+                                MinWidth="0"
+                                IsAlphaEnabled="True"
+                                IsAlphaSliderVisible="False"
+                                IsAlphaTextInputVisible="False"
+                                IsMoreButtonVisible="False"
+                                ColorSpectrumShape="Box"
+                                ColorSpectrumComponents="HueSaturation"
+                                ColorChanged="OnColorChanged"
+                                AutomationProperties.Name="笔刷颜色" />
+                            <StackPanel x:Name="GradientPanel" Visibility="Collapsed" Spacing="8">
+                                <Grid x:Name="StopStrip" Height="32" Tapped="OnStopStripTapped" DoubleTapped="OnStopStripDoubleTapped" SizeChanged="OnStopStripSizeChanged"
+                                      ToolTipService.ToolTip="双击添加色标；拖动或使用方向键调整，Delete 删除">
+                                    <Border x:Name="StopTrack" Height="12" Margin="10,0" CornerRadius="6" VerticalAlignment="Center" />
+                                    <Canvas x:Name="StopHandles" Background="Transparent" />
+                                </Grid>
+                                <Grid>
+                                    <Button x:Name="ReverseButton" Width="40" Height="32" Padding="8" Style="{StaticResource TransparentButton}"
+                                            Click="OnReverseClick" ToolTipService.ToolTip="反转渐变" AutomationProperties.Name="反转渐变">
+                                        <icons:FluentIcon Icon="ArrowSync" FontSize="16" />
+                                    </Button>
+                                    <muxc:NumberBox x:Name="OffsetInput" HorizontalAlignment="Right"
+                                                    Style="{StaticResource PercentageNumberStyle}" ValueChanged="OnOffsetChanged"
+                                                    AutomationProperties.Name="当前色标位置" />
+                                </Grid>
+                            </StackPanel>
+                            <StackPanel x:Name="ImagePanel" Visibility="Collapsed" Spacing="8">
+                                <Grid x:Name="ImagePreview" Height="174" SizeChanged="OnImagePreviewSizeChanged" Background="{ThemeResource SystemControlBackgroundBaseLowBrush}">
+                                    <TextBlock x:Name="EmptyImageText" Text="请选择图片" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                    <Rectangle x:Name="ImagePreviewSurface" />
+                                </Grid>
+                                <Grid>
+                                    <TextBlock Text="填充模式" VerticalAlignment="Center" />
+                                    <ComboBox x:Name="StretchSelector" Width="124" HorizontalAlignment="Right"
+                                              SelectionChanged="OnStretchChanged" AutomationProperties.Name="填充模式">
+                                        <ComboBoxItem Content="无" />
+                                        <ComboBoxItem Content="填充" />
+                                        <ComboBoxItem Content="等比适应" />
+                                        <ComboBoxItem Content="等比填充" />
+                                    </ComboBox>
+                                </Grid>
+                                <local:BlobPicker
+                                    x:Name="ImagePicker"
+                                    BlobId="{x:Bind ImageBlobId, Mode=TwoWay}"
+                                    BlobUriConverter="{x:Bind BlobUriConverter, Mode=OneWay}"
+                                    SuggestedStartLocation="PicturesLibrary" />
+                            </StackPanel>
+                            <CheckBox x:Name="FallbackCheckBox" Visibility="Collapsed" Content="始终使用回退颜色"
+                                      Checked="OnFallbackChanged" Unchecked="OnFallbackChanged" MinHeight="32" />
+                            <Grid x:Name="TintOpacityRow" Visibility="Collapsed">
+                                <TextBlock Text="色调不透明度" VerticalAlignment="Center" />
+                                <muxc:NumberBox x:Name="TintOpacityInput" HorizontalAlignment="Right"
+                                                Style="{StaticResource PercentageNumberStyle}" ValueChanged="OnTintOpacityChanged"
+                                                AutomationProperties.Name="色调不透明度" />
+                            </Grid>
+                            <Grid x:Name="OpacityRow" Visibility="Collapsed">
+                                <TextBlock Text="画刷不透明度" VerticalAlignment="Center" />
+                                <muxc:NumberBox x:Name="OpacityInput" HorizontalAlignment="Right"
+                                                Style="{StaticResource PercentageNumberStyle}" ValueChanged="OnOpacityChanged"
+                                                AutomationProperties.Name="画刷不透明度" />
+                            </Grid>
+                        </StackPanel>
+                    </ScrollViewer>
+                </Grid>
+            </Border>
+        </Popup>
+    </Grid>
 </UserControl>

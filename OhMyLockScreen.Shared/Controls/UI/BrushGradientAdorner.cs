@@ -30,7 +30,7 @@ internal sealed class BrushGradientAdorner : IDisposable
     private uint _pointerId;
     private bool _updating;
     private bool _disposed;
-    private bool _ownedFocus;
+    private Rect? _lastClipRect;
     private Point _axisStart;
     private Point _axisEnd;
     private Point _grabOffset;
@@ -41,8 +41,6 @@ internal sealed class BrushGradientAdorner : IDisposable
         _popup = new Popup { Child = _surface, IsLightDismissEnabled = false };
         _surface.Children.Add(_axis);
         _surface.Children.Add(_radiusAxis);
-        _surface.GotFocus += OnFocusChanged;
-        _surface.LostFocus += OnFocusChanged;
     }
 
     private static Line NewLine() => new()
@@ -65,7 +63,7 @@ internal sealed class BrushGradientAdorner : IDisposable
             var target = _editor.TargetElement;
             var brush = _editor.Brush;
             var root = FindRoot(_editor);
-            if (target == null || brush == null || root == null || !ReferenceEquals(FindRoot(target), root)
+            if (!_editor.IsEditorOpen || target == null || brush == null || root == null || !ReferenceEquals(FindRoot(target), root)
                 || target.ActualWidth <= 0 || target.ActualHeight <= 0 || target.Visibility != Visibility.Visible)
             {
                 Hide();
@@ -84,22 +82,6 @@ internal sealed class BrushGradientAdorner : IDisposable
                     _popup.XamlRoot = root.XamlRoot;
                 }
             }
-            var focused = OperatingSystem.IsWindowsVersionAtLeast(10, 0, 18362) && root.XamlRoot != null
-                ? FocusManager.GetFocusedElement(root.XamlRoot) : FocusManager.GetFocusedElement();
-            var inEditor = IsWithin(focused as DependencyObject, _editor);
-            var inSurface = IsWithin(focused as DependencyObject, _surface);
-            // ComboBox and ColorPicker flyouts can have a separate visual tree. A popup
-            // owned by this editor keeps its logical focus while that flyout is active.
-            var inEditorPopup = VisualTreeHelper.GetOpenPopups(Window.Current)
-                .Any(popup => popup != _popup && popup.Child is DependencyObject child
-                    && IsWithin(focused as DependencyObject, child)
-                    && _ownedFocus);
-            _ownedFocus = inEditor || inSurface || inEditorPopup;
-            if (!inEditor && !inSurface && !inEditorPopup && _dragKey == null)
-            {
-                Hide();
-                return;
-            }
 
             var visual = target.TransformToVisual(root);
             var origin = visual.TransformPoint(new Point(0, 0));
@@ -114,10 +96,24 @@ internal sealed class BrushGradientAdorner : IDisposable
                 return;
             }
 
-            _surface.Width = root.ActualWidth;
-            _surface.Height = root.ActualHeight;
-            _surface.RequestedTheme = _editor.ActualTheme;
-            _surface.Clip = new RectangleGeometry { Rect = VisibleBounds(target, root) };
+            if (BrushEditorPopupLayout.NeedsUpdate(_surface.Width, root.ActualWidth))
+            {
+                _surface.Width = root.ActualWidth;
+            }
+            if (BrushEditorPopupLayout.NeedsUpdate(_surface.Height, root.ActualHeight))
+            {
+                _surface.Height = root.ActualHeight;
+            }
+            if (_surface.RequestedTheme != _editor.ActualTheme)
+            {
+                _surface.RequestedTheme = _editor.ActualTheme;
+            }
+            var clipRect = VisibleBounds(target, root);
+            if (_lastClipRect != clipRect)
+            {
+                _lastClipRect = clipRect;
+                _surface.Clip = new RectangleGeometry { Rect = clipRect };
+            }
             var active = new HashSet<string>();
             Point start;
             Point end;
@@ -161,7 +157,10 @@ internal sealed class BrushGradientAdorner : IDisposable
                 _surface.Children.Remove(_handles[key]);
                 _handles.Remove(key);
             }
-            _popup.IsOpen = true;
+            if (!_popup.IsOpen)
+            {
+                _popup.IsOpen = true;
+            }
         }
         catch (Exception exception) when (exception is ArgumentException or InvalidOperationException or NotSupportedException)
         {
@@ -187,18 +186,6 @@ internal sealed class BrushGradientAdorner : IDisposable
             current = parent;
         }
         return ReferenceEquals(current, Window.Current.Content) ? current as FrameworkElement : null;
-    }
-
-    private static bool IsWithin(DependencyObject? element, DependencyObject ancestor)
-    {
-        for (var current = element; current != null; current = VisualTreeHelper.GetParent(current))
-        {
-            if (ReferenceEquals(current, ancestor))
-            {
-                return true;
-            }
-        }
-        return false;
     }
 
     private static Rect VisibleBounds(FrameworkElement target, FrameworkElement root)
@@ -448,9 +435,6 @@ internal sealed class BrushGradientAdorner : IDisposable
         };
     }
 
-    private void OnFocusChanged(object sender, RoutedEventArgs args) =>
-        _ = _editor.Dispatcher.RunAsync(Windows.UI.Core.CoreDispatcherPriority.Low, Update);
-
     private void OnLayoutUpdated(object? sender, object args) => Update();
 
     internal void Hide()
@@ -467,8 +451,6 @@ internal sealed class BrushGradientAdorner : IDisposable
         }
 
         _disposed = true;
-        _surface.GotFocus -= OnFocusChanged;
-        _surface.LostFocus -= OnFocusChanged;
         Hide();
         if (_root != null)
         {

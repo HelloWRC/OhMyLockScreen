@@ -1,3 +1,4 @@
+using System.Numerics;
 using System.Reflection;
 using Windows.Devices.Input;
 using Windows.Foundation;
@@ -5,7 +6,9 @@ using Windows.Foundation.Metadata;
 using Windows.Globalization.NumberFormatting;
 using Windows.System;
 using Windows.UI;
+using Windows.UI.ViewManagement;
 using Windows.UI.Xaml;
+using Windows.UI.Xaml.Automation;
 using Windows.UI.Xaml.Controls;
 using Windows.UI.Xaml.Controls.Primitives;
 using Windows.UI.Xaml.Input;
@@ -37,6 +40,12 @@ public sealed partial class BrushEditControl : UserControl
     public static readonly DependencyProperty ImageBlobIdProperty = DependencyProperty.Register(
         nameof(ImageBlobId), typeof(string), typeof(BrushEditControl), new PropertyMetadata(null, OnImageBlobIdChanged));
 
+    public static readonly DependencyProperty IsDismissBoundaryProperty = DependencyProperty.RegisterAttached(
+        "IsDismissBoundary", typeof(bool), typeof(BrushEditControl), new PropertyMetadata(false));
+
+    public static bool GetIsDismissBoundary(DependencyObject element) => (bool)element.GetValue(IsDismissBoundaryProperty);
+    public static void SetIsDismissBoundary(DependencyObject element, bool value) => element.SetValue(IsDismissBoundaryProperty, value);
+
     public SceneBlobUriConverter? BlobUriConverter
     {
         get => (SceneBlobUriConverter?)GetValue(BlobUriConverterProperty);
@@ -63,24 +72,47 @@ public sealed partial class BrushEditControl : UserControl
 
     private readonly DispatcherTimer _collectionTimer = new() { Interval = TimeSpan.FromMilliseconds(100) };
     private readonly List<(DependencyObject Source, DependencyProperty Property, long Token)> _subscriptions = [];
+    private readonly UISettings _uiSettings = new();
+    private readonly PointerEventHandler _scopePointerPressedHandler;
     private GradientStop[] _observedStops = [];
     private BitmapImage? _observedImage;
     private ImageBrush? _previewImage;
     private BrushGradientAdorner? _adorner;
+    private UIElement? _dismissScope;
+    private ScrollViewer? _scrollHost;
+    private FrameworkElement? _popupLayoutRoot;
+    private BrushEditorPopupDirection _popupDirection = BrushEditorPopupDirection.Left;
     private bool _ready;
     private bool _loaded;
     private bool _synchronizing;
     private bool _publishing;
+    private bool _popupPositionScheduled;
+    private bool _popupCloseScheduled;
+    private bool _isPopupDragging;
+    private bool _isPopupManuallyPositioned;
+    private uint _popupDragPointerId;
+    private Point _popupDragStartPointer;
+    private Point _popupDragStartOrigin;
+    private Point _manualPopupOrigin;
     private int _loadVersion;
+    private int _popupOpenVersion;
     private int _selectedStop = -1;
     private Button? _dragHandle;
     private int _dragStop = -1;
     private uint _dragPointer;
     private double _dragGrabOffset;
 
+    internal bool IsEditorOpen => EditorPopup.IsOpen;
+
     public BrushEditControl()
     {
         InitializeComponent();
+        _scopePointerPressedHandler = OnDismissScopePointerPressed;
+        if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 18362))
+        {
+            EditorPopupRoot.Shadow = new ThemeShadow();
+            EditorPopupRoot.Translation = new Vector3(0, 0, 32);
+        }
         ImagePicker.FileTypes = BrushImageImport.Extensions;
         ImagePicker.ValidateAsync = async uri => { await SceneImageDecoder.ReadSizeAsync(uri); };
         ImagePicker.PickFailed += (_, exception) => ShowError(exception);
@@ -178,19 +210,678 @@ public sealed partial class BrushEditControl : UserControl
     {
         _loaded = false;
         ++_loadVersion;
+        CloseEditor();
         ImagePicker.InvalidateSelection();
         _collectionTimer.Stop();
         CancelStripDrag();
         Unobserve();
+        FilledSwatch.Background = null;
         ImagePreviewSurface.Fill = null;
         _adorner?.Dispose();
         _adorner = null;
     }
 
-    private void OnFocusChanged(object sender, RoutedEventArgs args)
+    private void OnActualThemeChanged(FrameworkElement sender, object args)
     {
-        // Focus is not finalized until the current routed event has finished.
-        _ = Dispatcher.RunAsync(Windows.UI.Core.CoreDispatcherPriority.Low, UpdateAdorner);
+        if (EditorPopup.IsOpen)
+        {
+            EditorPopupRoot.RequestedTheme = ActualTheme;
+        }
+    }
+
+    internal void OpenEditor()
+    {
+        if (!_ready || !_loaded)
+        {
+            return;
+        }
+
+        if (EditorPopup.IsOpen)
+        {
+            SchedulePopupPositionUpdate();
+            return;
+        }
+
+        EditorPopupRoot.RequestedTheme = ActualTheme;
+        AttachPopupTracking();
+        UpdatePopupPosition(useFallbackHeight: true);
+        PreparePopupEntrance();
+        EditorPopup.IsOpen = true;
+    }
+
+    internal void CloseEditor()
+    {
+        ++_popupOpenVersion;
+        _popupPositionScheduled = false;
+        _popupCloseScheduled = false;
+        CancelPopupDrag();
+        _isPopupManuallyPositioned = false;
+        ResetPopupEntrance();
+        DetachPopupTracking();
+        CancelStripDrag();
+        ImagePicker.InvalidateSelection();
+        if (EditorPopup.IsOpen)
+        {
+            EditorPopup.IsOpen = false;
+        }
+        UpdateAdorner();
+    }
+
+    private void OnTriggerButtonClick(object sender, RoutedEventArgs args)
+    {
+        if (EditorPopup.IsOpen)
+        {
+            CloseEditor();
+        }
+        else
+        {
+            OpenEditor();
+        }
+    }
+
+    private void OnClosePopupClick(object sender, RoutedEventArgs args)
+    {
+        CloseEditor();
+        TriggerButton.Focus(FocusState.Programmatic);
+    }
+
+    private void OnPopupKeyDown(object sender, KeyRoutedEventArgs args)
+    {
+        if (!args.Handled && args.Key == VirtualKey.Escape && EditorPopup.IsOpen)
+        {
+            args.Handled = true;
+            CloseEditor();
+            TriggerButton.Focus(FocusState.Keyboard);
+        }
+    }
+
+    private async void OnEditorPopupOpened(object sender, object args)
+    {
+        var version = ++_popupOpenVersion;
+        AttachPopupTracking();
+        EditorPopupRoot.RequestedTheme = ActualTheme;
+        Sync();
+        StartPopupEntrance();
+
+        // Allow controls inside the newly opened popup (e.g. Segmented and StopStrip) to finish template and layout setup.
+        await Dispatcher.RunAsync(Windows.UI.Core.CoreDispatcherPriority.Normal, () =>
+        {
+            if (version != _popupOpenVersion || !_loaded || !EditorPopup.IsOpen)
+            {
+                return;
+            }
+
+            Sync();
+            UpdatePopupPosition(useFallbackHeight: false);
+            UpdateAdorner();
+        });
+    }
+
+    private void OnEditorPopupClosed(object sender, object args)
+    {
+        ++_popupOpenVersion;
+        _popupPositionScheduled = false;
+        _popupCloseScheduled = false;
+        CancelPopupDrag();
+        _isPopupManuallyPositioned = false;
+        ResetPopupEntrance();
+        DetachPopupTracking();
+        CancelStripDrag();
+        ImagePicker.InvalidateSelection();
+        UpdateAdorner();
+    }
+
+    private void OnPopupHeaderPointerPressed(object sender, PointerRoutedEventArgs args)
+    {
+        if (!EditorPopup.IsOpen || _isPopupDragging || IsWithin(args.OriginalSource as DependencyObject, ClosePopupButton))
+        {
+            return;
+        }
+
+        var point = args.GetCurrentPoint(PopupHeader);
+        var isPrimary = args.Pointer.PointerDeviceType == PointerDeviceType.Mouse
+            ? point.Properties.IsLeftButtonPressed
+            : point.IsInContact;
+        if (!isPrimary)
+        {
+            return;
+        }
+
+        var root = _popupLayoutRoot ?? FindRoot(this);
+        if (root == null || root.ActualWidth <= 0 || root.ActualHeight <= 0)
+        {
+            return;
+        }
+
+        if (!PopupHeader.CapturePointer(args.Pointer))
+        {
+            return;
+        }
+
+        ResetPopupEntrance();
+        var controlOrigin = TransformToVisual(root).TransformPoint(new Point(0, 0));
+        _isPopupDragging = true;
+        _popupDragPointerId = args.Pointer.PointerId;
+        _popupDragStartPointer = args.GetCurrentPoint(root).Position;
+        _popupDragStartOrigin = new Point(
+            controlOrigin.X + EditorPopup.HorizontalOffset,
+            controlOrigin.Y + EditorPopup.VerticalOffset);
+        args.Handled = true;
+    }
+
+    private void OnPopupHeaderPointerMoved(object sender, PointerRoutedEventArgs args)
+    {
+        if (!_isPopupDragging || args.Pointer.PointerId != _popupDragPointerId || !EditorPopup.IsOpen)
+        {
+            return;
+        }
+
+        var root = _popupLayoutRoot ?? FindRoot(this);
+        if (root == null || root.ActualWidth <= 0 || root.ActualHeight <= 0)
+        {
+            CancelPopupDrag();
+            return;
+        }
+
+        try
+        {
+            var pointer = args.GetCurrentPoint(root).Position;
+            var rawOrigin = new Point(
+                _popupDragStartOrigin.X + (pointer.X - _popupDragStartPointer.X),
+                _popupDragStartOrigin.Y + (pointer.Y - _popupDragStartPointer.Y));
+
+            var popupWidth = EditorPopupRoot.ActualWidth > 0
+                ? EditorPopupRoot.ActualWidth
+                : double.IsFinite(EditorPopupRoot.Width) && EditorPopupRoot.Width > 0 ? EditorPopupRoot.Width : 336;
+            var popupHeight = EditorPopupRoot.ActualHeight > 0 ? EditorPopupRoot.ActualHeight : 160;
+            var clamped = BrushEditorPopupLayout.ClampPosition(
+                rawOrigin,
+                new Size(popupWidth, popupHeight),
+                new Size(root.ActualWidth, root.ActualHeight));
+
+            _manualPopupOrigin = clamped;
+            _isPopupManuallyPositioned = true;
+
+            var controlOrigin = TransformToVisual(root).TransformPoint(new Point(0, 0));
+            var horizontalOffset = Math.Round(clamped.X - controlOrigin.X);
+            var verticalOffset = Math.Round(clamped.Y - controlOrigin.Y);
+            if (BrushEditorPopupLayout.NeedsUpdate(EditorPopup.HorizontalOffset, horizontalOffset))
+            {
+                EditorPopup.HorizontalOffset = horizontalOffset;
+            }
+            if (BrushEditorPopupLayout.NeedsUpdate(EditorPopup.VerticalOffset, verticalOffset))
+            {
+                EditorPopup.VerticalOffset = verticalOffset;
+            }
+            args.Handled = true;
+        }
+        catch (Exception exception) when (exception is ArgumentException or InvalidOperationException)
+        {
+            System.Diagnostics.Debug.WriteLine(exception);
+            CancelPopupDrag();
+        }
+    }
+
+    private void OnPopupHeaderPointerReleased(object sender, PointerRoutedEventArgs args)
+    {
+        if (_isPopupDragging && args.Pointer.PointerId == _popupDragPointerId)
+        {
+            CancelPopupDrag();
+            args.Handled = true;
+        }
+    }
+
+    private void OnPopupHeaderPointerCanceled(object sender, PointerRoutedEventArgs args)
+    {
+        if (_isPopupDragging && args.Pointer.PointerId == _popupDragPointerId)
+        {
+            CancelPopupDrag();
+        }
+    }
+
+    private void OnPopupHeaderPointerCaptureLost(object sender, PointerRoutedEventArgs args)
+    {
+        if (_isPopupDragging && args.Pointer.PointerId == _popupDragPointerId)
+        {
+            CancelPopupDrag();
+        }
+    }
+
+    private void CancelPopupDrag()
+    {
+        if (!_isPopupDragging)
+        {
+            return;
+        }
+
+        _isPopupDragging = false;
+        PopupHeader.ReleasePointerCaptures();
+    }
+
+    private (double X, double Y) PopupEntranceOffset() => _popupDirection switch
+    {
+        BrushEditorPopupDirection.Left => (16, 0),
+        BrushEditorPopupDirection.Right => (-16, 0),
+        BrushEditorPopupDirection.Below => (0, -12),
+        _ => (0, 12)
+    };
+
+    private void PreparePopupEntrance()
+    {
+        PopupEnterStoryboard.Stop();
+        if (!_uiSettings.AnimationsEnabled)
+        {
+            EditorPopupRoot.Opacity = 1;
+            EditorPopupTransform.X = 0;
+            EditorPopupTransform.Y = 0;
+            return;
+        }
+
+        var (offsetX, offsetY) = PopupEntranceOffset();
+        PopupEnterXFrom.Value = offsetX;
+        PopupEnterYFrom.Value = offsetY;
+        EditorPopupRoot.Opacity = 0;
+        EditorPopupTransform.X = offsetX;
+        EditorPopupTransform.Y = offsetY;
+    }
+
+    private void StartPopupEntrance()
+    {
+        if (!_uiSettings.AnimationsEnabled)
+        {
+            ResetPopupEntrance();
+            return;
+        }
+
+        var (offsetX, offsetY) = PopupEntranceOffset();
+        PopupEnterXFrom.Value = offsetX;
+        PopupEnterYFrom.Value = offsetY;
+        PopupEnterStoryboard.Begin();
+    }
+
+    private void ResetPopupEntrance()
+    {
+        PopupEnterStoryboard.Stop();
+        EditorPopupRoot.Opacity = 1;
+        EditorPopupTransform.X = 0;
+        EditorPopupTransform.Y = 0;
+    }
+
+    private void OnPopupRootSizeChanged(object sender, SizeChangedEventArgs args)
+    {
+        if (EditorPopup.IsOpen)
+        {
+            SchedulePopupPositionUpdate();
+        }
+    }
+
+    private void AttachPopupTracking()
+    {
+        var scope = ResolveDismissScope();
+        if (!ReferenceEquals(_dismissScope, scope))
+        {
+            _dismissScope?.RemoveHandler(PointerPressedEvent, _scopePointerPressedHandler);
+            _dismissScope = scope;
+            _dismissScope?.AddHandler(PointerPressedEvent, _scopePointerPressedHandler, true);
+        }
+
+        var scrollHost = FindAncestorScrollViewer();
+        if (!ReferenceEquals(_scrollHost, scrollHost))
+        {
+            if (_scrollHost != null)
+            {
+                _scrollHost.ViewChanged -= OnScrollHostViewChanged;
+            }
+            _scrollHost = scrollHost;
+            if (_scrollHost != null)
+            {
+                _scrollHost.ViewChanged += OnScrollHostViewChanged;
+            }
+        }
+
+        var root = FindRoot(this);
+        if (!ReferenceEquals(_popupLayoutRoot, root))
+        {
+            if (_popupLayoutRoot != null)
+            {
+                _popupLayoutRoot.SizeChanged -= OnPopupRootViewportSizeChanged;
+                _popupLayoutRoot.LayoutUpdated -= OnPopupLayoutUpdated;
+            }
+            _popupLayoutRoot = root;
+            if (_popupLayoutRoot != null)
+            {
+                _popupLayoutRoot.SizeChanged += OnPopupRootViewportSizeChanged;
+                _popupLayoutRoot.LayoutUpdated += OnPopupLayoutUpdated;
+            }
+        }
+    }
+
+    private void DetachPopupTracking()
+    {
+        if (_dismissScope != null)
+        {
+            _dismissScope.RemoveHandler(PointerPressedEvent, _scopePointerPressedHandler);
+            _dismissScope = null;
+        }
+
+        if (_scrollHost != null)
+        {
+            _scrollHost.ViewChanged -= OnScrollHostViewChanged;
+            _scrollHost = null;
+        }
+
+        if (_popupLayoutRoot != null)
+        {
+            _popupLayoutRoot.SizeChanged -= OnPopupRootViewportSizeChanged;
+            _popupLayoutRoot.LayoutUpdated -= OnPopupLayoutUpdated;
+            _popupLayoutRoot = null;
+        }
+    }
+
+    private ScrollViewer? FindAncestorScrollViewer()
+    {
+        for (var current = GetAncestor(this); current != null; current = GetAncestor(current))
+        {
+            if (current is ScrollViewer scrollViewer)
+            {
+                return scrollViewer;
+            }
+        }
+        return null;
+    }
+
+    private UIElement? ResolveDismissScope()
+    {
+        UIElement? scrollFallback = null;
+        UIElement? containerFallback = null;
+        DependencyObject? current = GetAncestor(this);
+        while (current != null)
+        {
+            if (current is UIElement element)
+            {
+                if (GetIsDismissBoundary(element))
+                {
+                    return element;
+                }
+                if (scrollFallback == null && element is ScrollViewer)
+                {
+                    scrollFallback = element;
+                }
+                if (containerFallback == null && element is Panel or UserControl)
+                {
+                    containerFallback = element;
+                }
+            }
+            current = GetAncestor(current);
+        }
+        return scrollFallback ?? containerFallback;
+    }
+
+    private static DependencyObject? GetAncestor(DependencyObject element) =>
+        VisualTreeHelper.GetParent(element) ?? (element as FrameworkElement)?.Parent;
+
+    private void OnDismissScopePointerPressed(object sender, PointerRoutedEventArgs args)
+    {
+        if (!EditorPopup.IsOpen)
+        {
+            return;
+        }
+
+        var source = args.OriginalSource as DependencyObject;
+        if (IsWithin(source, this) || IsWithin(source, EditorPopupRoot))
+        {
+            return;
+        }
+
+        CloseEditor();
+    }
+
+    private void OnScrollHostViewChanged(object? sender, ScrollViewerViewChangedEventArgs args)
+    {
+        if (EditorPopup.IsOpen)
+        {
+            SchedulePopupPositionUpdate();
+        }
+    }
+
+    private void OnPopupRootViewportSizeChanged(object sender, SizeChangedEventArgs args)
+    {
+        if (EditorPopup.IsOpen)
+        {
+            SchedulePopupPositionUpdate();
+        }
+    }
+
+    private void OnPopupLayoutUpdated(object? sender, object args)
+    {
+        if (!EditorPopup.IsOpen || _isPopupDragging)
+        {
+            return;
+        }
+
+        // Never mutate Popup offsets, MaxHeight, IsOpen, or call Measure synchronously inside LayoutUpdated,
+        // otherwise UWP marks layout dirty again and throws LayoutCycleException.
+        var root = _popupLayoutRoot ?? FindRoot(this);
+        if (root == null || root.ActualWidth <= 0 || root.ActualHeight <= 0)
+        {
+            return;
+        }
+
+        if (!IsEffectivelyVisible(root))
+        {
+            SchedulePopupClose();
+            return;
+        }
+
+        if (TryComputePopupMetrics(root, useFallbackHeight: false, out var maxHeight, out var horizontalOffset, out var verticalOffset)
+            && (BrushEditorPopupLayout.NeedsUpdate(EditorPopupRoot.MaxHeight, maxHeight)
+                || BrushEditorPopupLayout.NeedsUpdate(EditorPopup.HorizontalOffset, horizontalOffset)
+                || BrushEditorPopupLayout.NeedsUpdate(EditorPopup.VerticalOffset, verticalOffset)))
+        {
+            SchedulePopupPositionUpdate();
+        }
+    }
+
+    private void SchedulePopupPositionUpdate()
+    {
+        if (_popupPositionScheduled || !_loaded || !EditorPopup.IsOpen)
+        {
+            return;
+        }
+
+        _popupPositionScheduled = true;
+        var version = _popupOpenVersion;
+        _ = Dispatcher.RunAsync(Windows.UI.Core.CoreDispatcherPriority.Normal, () =>
+        {
+            _popupPositionScheduled = false;
+            if (version != _popupOpenVersion || !_loaded || !EditorPopup.IsOpen)
+            {
+                return;
+            }
+
+            UpdatePopupPosition(useFallbackHeight: false);
+        });
+    }
+
+    private void SchedulePopupClose()
+    {
+        if (_popupCloseScheduled || !EditorPopup.IsOpen)
+        {
+            return;
+        }
+
+        _popupCloseScheduled = true;
+        var version = _popupOpenVersion;
+        _ = Dispatcher.RunAsync(Windows.UI.Core.CoreDispatcherPriority.Normal, () =>
+        {
+            _popupCloseScheduled = false;
+            if (version != _popupOpenVersion || !EditorPopup.IsOpen)
+            {
+                return;
+            }
+
+            CloseEditor();
+        });
+    }
+
+    private void UpdatePopupPosition(bool useFallbackHeight)
+    {
+        var root = _popupLayoutRoot ?? FindRoot(this);
+        if (root == null || root.ActualWidth <= 0 || root.ActualHeight <= 0)
+        {
+            return;
+        }
+
+        if (EditorPopup.IsOpen && !IsEffectivelyVisible(root))
+        {
+            CloseEditor();
+            return;
+        }
+
+        if (!TryComputePopupMetrics(root, useFallbackHeight, out var maxHeight, out var horizontalOffset, out var verticalOffset))
+        {
+            return;
+        }
+
+        if (BrushEditorPopupLayout.NeedsUpdate(EditorPopupRoot.MaxHeight, maxHeight))
+        {
+            EditorPopupRoot.MaxHeight = maxHeight;
+        }
+
+        if (BrushEditorPopupLayout.NeedsUpdate(EditorPopup.HorizontalOffset, horizontalOffset))
+        {
+            EditorPopup.HorizontalOffset = horizontalOffset;
+        }
+
+        if (BrushEditorPopupLayout.NeedsUpdate(EditorPopup.VerticalOffset, verticalOffset))
+        {
+            EditorPopup.VerticalOffset = verticalOffset;
+        }
+    }
+
+    private bool TryComputePopupMetrics(
+        FrameworkElement root,
+        bool useFallbackHeight,
+        out double maxHeight,
+        out double horizontalOffset,
+        out double verticalOffset)
+    {
+        maxHeight = 0;
+        horizontalOffset = 0;
+        verticalOffset = 0;
+
+        try
+        {
+            var rootSize = new Size(root.ActualWidth, root.ActualHeight);
+            maxHeight = Math.Round(Math.Max(BrushEditorPopupLayout.MinMaxHeight, rootSize.Height - BrushEditorPopupLayout.DefaultMargin * 2));
+
+            var popupWidth = EditorPopupRoot.ActualWidth > 0
+                ? EditorPopupRoot.ActualWidth
+                : double.IsFinite(EditorPopupRoot.Width) && EditorPopupRoot.Width > 0 ? EditorPopupRoot.Width : 336;
+
+            double popupHeight;
+            if (EditorPopupRoot.ActualHeight > 0)
+            {
+                popupHeight = EditorPopupRoot.ActualHeight;
+            }
+            else if (useFallbackHeight)
+            {
+                popupHeight = EditorPopupRoot.DesiredSize.Height > 0 ? EditorPopupRoot.DesiredSize.Height : 160;
+            }
+            else
+            {
+                return false;
+            }
+
+            var controlOrigin = TransformToVisual(root).TransformPoint(new Point(0, 0));
+            Point targetOrigin;
+            if (_isPopupManuallyPositioned)
+            {
+                targetOrigin = BrushEditorPopupLayout.ClampPosition(
+                    _manualPopupOrigin,
+                    new Size(popupWidth, popupHeight),
+                    rootSize);
+                _manualPopupOrigin = targetOrigin;
+            }
+            else
+            {
+                var anchorBounds = TriggerButton.TransformToVisual(root)
+                    .TransformBounds(new Rect(0, 0, TriggerButton.ActualWidth, TriggerButton.ActualHeight));
+
+                Rect? scopeBounds = null;
+                if (_dismissScope is FrameworkElement scopeElement && scopeElement.ActualWidth > 0 && scopeElement.ActualHeight > 0)
+                {
+                    scopeBounds = scopeElement.TransformToVisual(root)
+                        .TransformBounds(new Rect(0, 0, scopeElement.ActualWidth, scopeElement.ActualHeight));
+                }
+
+                var placement = BrushEditorPopupLayout.Compute(
+                    anchorBounds,
+                    scopeBounds,
+                    new Size(popupWidth, popupHeight),
+                    rootSize);
+
+                _popupDirection = placement.Direction;
+                targetOrigin = new Point(placement.X, placement.Y);
+            }
+
+            horizontalOffset = Math.Round(targetOrigin.X - controlOrigin.X);
+            verticalOffset = Math.Round(targetOrigin.Y - controlOrigin.Y);
+            return double.IsFinite(horizontalOffset) && double.IsFinite(verticalOffset);
+        }
+        catch (Exception exception) when (exception is ArgumentException or InvalidOperationException)
+        {
+            // Element can detach from the visual tree between layout updates.
+            System.Diagnostics.Debug.WriteLine(exception);
+            return false;
+        }
+    }
+
+    private bool IsEffectivelyVisible(FrameworkElement root)
+    {
+        if (!_loaded || ActualWidth <= 0 || ActualHeight <= 0 || Visibility != Visibility.Visible)
+        {
+            return false;
+        }
+
+        for (DependencyObject? current = this; current != null; current = VisualTreeHelper.GetParent(current))
+        {
+            if (current is FrameworkElement element && element.Visibility != Visibility.Visible)
+            {
+                return false;
+            }
+            if (ReferenceEquals(current, root))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static FrameworkElement? FindRoot(FrameworkElement element)
+    {
+        if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 18362) && element.XamlRoot?.Content is FrameworkElement root)
+        {
+            return root;
+        }
+        DependencyObject current = element;
+        while (VisualTreeHelper.GetParent(current) is { } parent)
+        {
+            current = parent;
+        }
+        return ReferenceEquals(current, Window.Current?.Content) ? current as FrameworkElement : null;
+    }
+
+    private static bool IsWithin(DependencyObject? element, DependencyObject ancestor)
+    {
+        for (var current = element; current != null; current = VisualTreeHelper.GetParent(current))
+        {
+            if (ReferenceEquals(current, ancestor))
+            {
+                return true;
+            }
+        }
+        return false;
     }
 
     private void OnCollectionTick(object? sender, object args)
@@ -362,18 +1053,34 @@ public sealed partial class BrushEditControl : UserControl
                 ImageBlobId = null;
                 ImagePreviewSurface.Fill = null;
             }
+            UpdateTriggerSummary();
             foreach (var child in EditorPanel.Children.OfType<FrameworkElement>().Where(child => child != TypeSelector))
             {
                 // UWP StackPanel.Spacing also leaves gaps for collapsed sections.
                 child.Margin = child.Visibility == Visibility.Visible ? new Thickness(0, 8, 0, 0) : new Thickness();
             }
             UpdateStopStrip();
+            if (EditorPopup.IsOpen)
+            {
+                SchedulePopupPositionUpdate();
+            }
             UpdateAdorner();
         }
         finally
         {
             _synchronizing = false;
         }
+    }
+
+    private void UpdateTriggerSummary()
+    {
+        var summary = BrushEditorOperations.FormatSummary(Brush);
+        SummaryText.Text = summary;
+        AutomationProperties.SetName(TriggerButton, $"编辑笔刷，当前：{summary}");
+        var previewBrush = BrushEditorOperations.CreatePreviewBrush(Brush, _previewImage);
+        FilledSwatch.Background = previewBrush;
+        FilledSwatch.Visibility = Visible(previewBrush != null);
+        EmptySwatchBorder.Visibility = Visible(previewBrush == null);
     }
 
     private static Visibility Visible(bool value) => value ? Visibility.Visible : Visibility.Collapsed;
@@ -527,7 +1234,14 @@ public sealed partial class BrushEditControl : UserControl
     }
 
     private void OnStopStripSizeChanged(object sender, SizeChangedEventArgs args) => UpdateStopStrip();
-    private void OnImagePreviewSizeChanged(object sender, SizeChangedEventArgs args) => ImagePreview.Height = args.NewSize.Width * 9 / 16;
+    private void OnImagePreviewSizeChanged(object sender, SizeChangedEventArgs args)
+    {
+        var targetHeight = Math.Round(args.NewSize.Width * 9 / 16);
+        if (targetHeight > 0 && BrushEditorPopupLayout.NeedsUpdate(ImagePreview.Height, targetHeight))
+        {
+            ImagePreview.Height = targetHeight;
+        }
+    }
 
     private bool IsStopHandleSource(object source)
     {
@@ -754,7 +1468,7 @@ public sealed partial class BrushEditControl : UserControl
 
     private void UpdateAdorner()
     {
-        if (!_ready || !_loaded || TargetElement == null || BrushEditorOperations.Stops(Brush) == null)
+        if (!_ready || !_loaded || !EditorPopup.IsOpen || TargetElement == null || BrushEditorOperations.Stops(Brush) == null)
         {
             _adorner?.Hide();
             return;

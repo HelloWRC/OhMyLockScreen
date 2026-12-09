@@ -94,10 +94,19 @@ public sealed partial class App : Application
         {
             await Task.Delay(500);
             Check(_cases.Skip(1).All(item => item.Source.Value != null), "loading all brush types preserves the bound values");
+            Check(((TextBlock)_cases[0].Editor.FindName("SummaryText")).Text == "空"
+                && ((TextBlock)_cases[1].Editor.FindName("SummaryText")).Text == "#FFFFFF"
+                && ((TextBlock)_cases[2].Editor.FindName("SummaryText")).Text == "线性渐变"
+                && ((TextBlock)_cases[3].Editor.FindName("SummaryText")).Text == "径向渐变"
+                && ((TextBlock)_cases[4].Editor.FindName("SummaryText")).Text == "图像"
+                && ((TextBlock)_cases[5].Editor.FindName("SummaryText")).Text == "亚克力",
+                "trigger button summaries match all six brush states");
             var empty = _cases[0];
             var unsupported = new UnsupportedBrush();
             empty.Source.Value = unsupported;
-            Check(ReferenceEquals(empty.Editor.Brush, unsupported) && ((TextBlock)empty.Editor.FindName("ErrorText")).Visibility == Visibility.Visible,
+            Check(ReferenceEquals(empty.Editor.Brush, unsupported)
+                && ((TextBlock)empty.Editor.FindName("SummaryText")).Text == "不支持"
+                && ((TextBlock)empty.Editor.FindName("ErrorText")).Visibility == Visibility.Visible,
                 "unsupported brushes remain intact");
             ((CommunityToolkit.WinUI.Controls.Segmented)empty.Editor.FindName("TypeSelector")).SelectedIndex = 1;
             Check(empty.Source.Value is SolidColorBrush, "explicit type selection replaces an unsupported brush");
@@ -177,10 +186,22 @@ public sealed partial class App : Application
 
             test.Source.Value = white;
             gradient.Source.Value = original;
+            await InvokeAsync((Button)gradient.Editor.FindName("TriggerButton"));
+            await Task.Delay(150);
+            Check(((Popup)gradient.Editor.FindName("EditorPopup")).IsOpen, "trigger button opens the brush editor popup");
             await VerifyStopSelectionAsync(gradient.Name, gradient.Editor, gradient.Source);
+            await InvokeAsync((Button)gradient.Editor.FindName("ClosePopupButton"));
+            await Task.Delay(100);
+            Check(!((Popup)gradient.Editor.FindName("EditorPopup")).IsOpen, "close button dismisses the brush editor popup");
+
+            await InvokeAsync((Button)radial.Editor.FindName("TriggerButton"));
+            await Task.Delay(150);
             await VerifyStopSelectionAsync(radial.Name, radial.Editor, radial.Source);
+            await InvokeAsync((Button)radial.Editor.FindName("ClosePopupButton"));
+            await Task.Delay(100);
+
             root.UpdateLayout();
-            Check(Math.Abs(empty.Editor.ActualHeight - 56) < 1, $"null layout matches the 56 DIP design (height={empty.Editor.ActualHeight})");
+            Check(Math.Abs(empty.Editor.ActualHeight - 32) < 1, $"collapsed trigger button matches the 32 DIP design (height={empty.Editor.ActualHeight})");
             foreach (var theme in new[] { ElementTheme.Dark, ElementTheme.Light })
             {
                 root.RequestedTheme = theme;
@@ -193,10 +214,10 @@ public sealed partial class App : Application
             }
             root.RequestedTheme = ElementTheme.Dark;
             gradient.Editor.TargetElement!.StartBringIntoView();
-            ((Muxc.NumberBox)gradient.Editor.FindName("OffsetInput")).Focus(FocusState.Programmatic);
+            await InvokeAsync((Button)gradient.Editor.FindName("TriggerButton"));
             await Task.Delay(250);
             var popup = VisualTreeHelper.GetOpenPopups(Window.Current).FirstOrDefault(item => item.Child is Canvas canvas && canvas.Children.OfType<Button>().Any(button => Equals(button.Tag, "start")));
-            Check(popup?.IsOpen == true, "focusing a gradient editor opens its adorner");
+            Check(popup?.IsOpen == true, "opening a gradient editor popup opens its adorner");
             if (popup?.Child is Canvas surface)
             {
                 var handle = surface.Children.OfType<Button>().First(button => Equals(button.Tag, "start"));
@@ -211,24 +232,26 @@ public sealed partial class App : Application
                 await Task.Delay(150);
                 Check(!popup.IsOpen, "singular target transforms hide the adorner");
                 gradient.Editor.TargetElement.RenderTransform = null;
-                ((Muxc.NumberBox)gradient.Editor.FindName("OffsetInput")).Focus(FocusState.Programmatic);
                 await Task.Delay(150);
-                Check(popup.IsOpen, "restoring a valid target restores the adorner");
-                ((Button)((StackPanel)root.Children[0]).Children[0]).Focus(FocusState.Programmatic);
+                Check(popup.IsOpen, "restoring a valid target restores the adorner while editor popup remains open");
+                await InvokeAsync((Button)gradient.Editor.FindName("ClosePopupButton"));
                 await Task.Delay(150);
-                Check(!popup.IsOpen, "leaving editor and adorner hides the popup");
+                Check(!popup.IsOpen, "closing the editor popup hides the gradient adorner");
                 await VerifyTargetReplacementAsync(gradient.Editor, popup);
+                await InvokeAsync((Button)gradient.Editor.FindName("ClosePopupButton"));
+                await Task.Delay(100);
             }
             radial.Editor.TargetElement!.StartBringIntoView();
-            ((Muxc.NumberBox)radial.Editor.FindName("OffsetInput")).Focus(FocusState.Programmatic);
+            await InvokeAsync((Button)radial.Editor.FindName("TriggerButton"));
             await Task.Delay(200);
             var radialPopup = VisualTreeHelper.GetOpenPopups(Window.Current).FirstOrDefault(item => item.Child is Canvas canvas
                 && canvas.Children.OfType<Button>().Any(button => Equals(button.Tag, "radiusX")));
-            Check(radialPopup?.IsOpen == true, "radial gradient editor opens its adorner");
+            Check(radialPopup?.IsOpen == true, "radial gradient editor popup opens its adorner");
             if (radialPopup?.Child is Canvas radialSurface)
             {
                 await VerifyAdornerEditsAsync(radial.Name, radial.Editor, radial.Source, radialSurface);
             }
+            await InvokeAsync((Button)radial.Editor.FindName("ClosePopupButton"));
             _status.Text = $"{(_report.Any(line => line.StartsWith("FAIL:")) ? "FAIL" : "PASS")}: {_report.Count} native checks；已导出六种状态的深浅色截图。";
             await FileIO.WriteTextAsync(await ApplicationData.Current.LocalFolder.CreateFileAsync("report.txt", CreationCollisionOption.ReplaceExisting), string.Join(Environment.NewLine, _report));
         }
@@ -251,11 +274,10 @@ public sealed partial class App : Application
         var replacement = new Rectangle { Width = target.Width, Height = target.Height };
         panel.Children.Add(replacement);
 
-        ((Muxc.NumberBox)editor.FindName("OffsetInput")).Focus(FocusState.Programmatic);
+        await InvokeAsync((Button)editor.FindName("TriggerButton"));
         await Task.Delay(150);
         var previousSurface = (Canvas)previousPopup.Child;
         previousSurface.Children.OfType<Button>().First().Focus(FocusState.Programmatic);
-        ((Muxc.NumberBox)editor.FindName("OffsetInput")).Focus(FocusState.Programmatic);
         editor.TargetElement = replacement;
         panel.Children.Remove(target);
         await Task.Delay(150);

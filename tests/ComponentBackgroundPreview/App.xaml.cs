@@ -366,9 +366,18 @@ public sealed partial class App : Application
         Check(FrameworkElementAutomationPeer.CreatePeerForElement(selector) is SelectorAutomationPeer peer
             && peer.GetPattern(PatternInterface.Selection) is ISelectionProvider,
             "The brush type selector exposes a native SelectorAutomationPeer for UI Automation");
-        Check(selector.ItemsPanelRoot is CommunityToolkit.WinUI.Controls.EqualPanel { HorizontalAlignment: HorizontalAlignment.Stretch }
+        var triggerButton = (Button)brushEditor.FindName("TriggerButton");
+        var editorPopup = (Windows.UI.Xaml.Controls.Primitives.Popup)brushEditor.FindName("EditorPopup");
+        ((IInvokeProvider)new ButtonAutomationPeer(triggerButton).GetPattern(PatternInterface.Invoke)).Invoke();
+        await Task.Delay(150);
+        Check(editorPopup.IsOpen
+            && selector.ItemsPanelRoot is CommunityToolkit.WinUI.Controls.EqualPanel { HorizontalAlignment: HorizontalAlignment.Stretch }
             && selector.ActualWidth >= 300,
-            "The brush type selector preserves stretched EqualPanel layout");
+            "Opening the brush editor popup preserves stretched EqualPanel layout");
+        var closeButton = (Button)brushEditor.FindName("ClosePopupButton");
+        ((IInvokeProvider)new ButtonAutomationPeer(closeButton).GetPattern(PatternInterface.Invoke)).Invoke();
+        await Task.Delay(100);
+        Check(!editorPopup.IsOpen, "The brush editor popup closes via its top-right close button");
 
         void ReplaceBrushOnFirstLoad(object sender, RoutedEventArgs args)
         {
