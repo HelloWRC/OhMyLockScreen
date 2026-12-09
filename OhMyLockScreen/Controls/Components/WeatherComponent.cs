@@ -10,6 +10,7 @@ using OhMyLockScreen.Shared.Abstractions.Controls.Scene;
 using OhMyLockScreen.Shared.Abstractions.Models.Scene;
 using OhMyLockScreen.Shared.Abstractions.Services.Weather;
 using OhMyLockScreen.Shared.Attributes.Scene;
+using OhMyLockScreen.Shared.Controls.Scene;
 using OhMyLockScreen.Shared.Controls.Weather;
 using OhMyLockScreen.Shared.Helpers.UI;
 using OhMyLockScreen.Shared.Models.FeatureHost;
@@ -32,26 +33,38 @@ public sealed class WeatherComponent : ComponentBase<WeatherComponentSettings>, 
     private readonly IWeatherService _weather;
     private readonly SettingsService _settingsService;
     private readonly CoreDispatcher _dispatcher;
-    private readonly StackPanel _root = new() { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
-    private readonly StackPanel _summary = new() { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-    private readonly ContentControl _symbol = new() { VerticalContentAlignment = VerticalAlignment.Center };
+    private readonly WeatherLayoutPanel _root;
+    private readonly ContentControl _symbol = new()
+    {
+        VerticalAlignment = VerticalAlignment.Stretch,
+        HorizontalContentAlignment = HorizontalAlignment.Stretch,
+        VerticalContentAlignment = VerticalAlignment.Stretch
+    };
     private readonly TextBlock _text = new() { VerticalAlignment = VerticalAlignment.Center };
     private readonly Toolkit.WrapPanel _alerts = new()
     {
         Orientation = Orientation.Horizontal,
-        HorizontalSpacing = 4,
-        VerticalSpacing = 2,
+        HorizontalSpacing = WeatherScaleMetrics.DefaultAlertHorizontalSpacing,
+        VerticalSpacing = WeatherScaleMetrics.DefaultAlertVerticalSpacing,
         VerticalAlignment = VerticalAlignment.Center
     };
-    private readonly TextBlock _rainText = new() { FontSize = 14, VerticalAlignment = VerticalAlignment.Center };
-    private readonly TextBlock _updated = new() { FontSize = 14, VerticalAlignment = VerticalAlignment.Center };
+    private readonly TextBlock _rainText = new() { FontSize = WeatherScaleMetrics.DefaultSecondaryFontSize, VerticalAlignment = VerticalAlignment.Center };
+    private readonly TextBlock _updated = new() { FontSize = WeatherScaleMetrics.DefaultSecondaryFontSize, VerticalAlignment = VerticalAlignment.Center };
     private readonly Border _rain = new()
     {
-        Padding = new Thickness(8, 0, 8, 0), BorderThickness = new Thickness(1),
-        CornerRadius = new CornerRadius(11), VerticalAlignment = VerticalAlignment.Center
+        Padding = new Thickness(WeatherScaleMetrics.DefaultRainHorizontalPadding, 0, WeatherScaleMetrics.DefaultRainHorizontalPadding, 0),
+        BorderThickness = new Thickness(1),
+        CornerRadius = new CornerRadius(WeatherScaleMetrics.DefaultPillCornerRadius),
+        VerticalAlignment = VerticalAlignment.Center
     };
-    private readonly TextBlock _rainIcon = WeatherVisuals.Lucide("\ue092", 14);
+    private readonly StackPanel _rainContent = new() { Orientation = Orientation.Horizontal, Spacing = WeatherScaleMetrics.DefaultRainContentSpacing };
+    private readonly TextBlock _rainIcon = WeatherVisuals.Lucide("\ue092", WeatherScaleMetrics.DefaultRainIconFontSize);
     private Brush? _lastForeground;
+    private double _appliedFontSize = double.NaN;
+    private WeatherScaleMetrics _metrics = WeatherScaleMetrics.FromScale(1);
+    private ComponentPresenter? _presenter;
+    private long _presenterHeightCallback;
+    private long _presenterVerticalAlignmentCallback;
     private WeatherComponentSettings? _observed;
     private IReadOnlyList<WeatherAlert> _shownAlerts = [];
     private WeatherAlertTextMode _shownAlertMode;
@@ -65,17 +78,14 @@ public sealed class WeatherComponent : ComponentBase<WeatherComponentSettings>, 
         _weather = weather;
         _settingsService = settingsService;
         _dispatcher = Dispatcher;
-        _summary.Children.Add(_symbol);
-        _summary.Children.Add(_text);
-        var rainContent = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
-        rainContent.Children.Add(_rainIcon);
-        rainContent.Children.Add(_rainText);
-        _rain.Child = rainContent;
-        _root.Children.Add(_summary);
-        _root.Children.Add(_alerts);
-        _root.Children.Add(_rain);
-        _root.Children.Add(_updated);
+        HorizontalContentAlignment = HorizontalAlignment.Stretch;
+        VerticalContentAlignment = VerticalAlignment.Stretch;
+        _rainContent.Children.Add(_rainIcon);
+        _rainContent.Children.Add(_rainText);
+        _rain.Child = _rainContent;
+        _root = new WeatherLayoutPanel(this, _symbol, _text, _alerts, _rain, _updated);
         Content = _root;
+        RegisterPropertyChangedCallback(FontSizeProperty, (_, _) => OnFontSizeChanged());
         ActualThemeChanged += (_, _) => { if (_loaded) Render(); };
         Loaded += OnLoaded;
         Unloaded += OnUnloaded;
@@ -95,10 +105,12 @@ public sealed class WeatherComponent : ComponentBase<WeatherComponentSettings>, 
     {
         if (_loaded) return;
         _loaded = true;
-        LayoutUpdated += OnForegroundLayoutUpdated;
+        LayoutUpdated += OnPresentationLayoutUpdated;
+        ObservePresenterLayout();
         ++_generation;
         _weather.PropertyChanged += OnValueChanged;
         ObserveSettings();
+        SyncFontSize();
         Render();
     }
 
@@ -110,7 +122,8 @@ public sealed class WeatherComponent : ComponentBase<WeatherComponentSettings>, 
         }
 
         _loaded = false;
-        LayoutUpdated -= OnForegroundLayoutUpdated;
+        LayoutUpdated -= OnPresentationLayoutUpdated;
+        UnobservePresenterLayout();
         ++_generation;
         _weather.PropertyChanged -= OnValueChanged;
         ObserveSettings();
@@ -121,6 +134,50 @@ public sealed class WeatherComponent : ComponentBase<WeatherComponentSettings>, 
         if (_observed != null) _observed.PropertyChanged -= OnValueChanged;
         _observed = _loaded ? SettingsInternal as WeatherComponentSettings : null;
         if (_observed != null) _observed.PropertyChanged += OnValueChanged;
+    }
+
+    private void ObservePresenterLayout()
+    {
+        UnobservePresenterLayout();
+        _presenter = FindComponentPresenter();
+        if (_presenter == null)
+        {
+            return;
+        }
+
+        _presenterHeightCallback = _presenter.RegisterPropertyChangedCallback(
+            HeightProperty, (_, _) => _root.InvalidateMeasure());
+        _presenterVerticalAlignmentCallback = _presenter.RegisterPropertyChangedCallback(
+            VerticalAlignmentProperty, (_, _) => _root.InvalidateMeasure());
+    }
+
+    private void UnobservePresenterLayout()
+    {
+        if (_presenter == null)
+        {
+            return;
+        }
+
+        _presenter.UnregisterPropertyChangedCallback(HeightProperty, _presenterHeightCallback);
+        _presenter.UnregisterPropertyChangedCallback(VerticalAlignmentProperty, _presenterVerticalAlignmentCallback);
+        _presenter = null;
+        _presenterHeightCallback = 0;
+        _presenterVerticalAlignmentCallback = 0;
+    }
+
+    private ComponentPresenter? FindComponentPresenter()
+    {
+        DependencyObject? current = this;
+        while (current != null)
+        {
+            current = VisualTreeHelper.GetParent(current);
+            if (current is ComponentPresenter presenter)
+            {
+                return presenter;
+            }
+        }
+
+        return null;
     }
 
     private async void OnValueChanged(object? sender, PropertyChangedEventArgs args)
@@ -137,12 +194,15 @@ public sealed class WeatherComponent : ComponentBase<WeatherComponentSettings>, 
     private void Render()
     {
         if (SettingsInternal is not WeatherComponentSettings settings) return;
+        SyncFontSize();
         var saved = _settingsService.Settings.LastWeatherInfo;
         var query = (_settingsService.Settings.WeatherLocation ?? new WeatherLocation()).Query;
         var reading = IsEditing ? WeatherPresentation.Sample : saved?.Location == query ? saved : null;
         var weather = reading?.Summary;
         var fresh = IsEditing || _weather.IsWeatherRefreshed;
-        _summary.Visibility = Visible(settings.ShowSummary);
+        var summaryVisibility = Visible(settings.ShowSummary);
+        _symbol.Visibility = summaryVisibility;
+        _text.Visibility = summaryVisibility;
         var template = _weather.SelectedWeatherIconTemplate;
         var symbol = (settings.SummaryKind, weather?.Condition, weather?.WindDirection, weather?.AirQuality, template, ActualTheme);
         if (_shownIcon != symbol)
@@ -152,7 +212,7 @@ public sealed class WeatherComponent : ComponentBase<WeatherComponentSettings>, 
             _shownIcon = symbol;
         }
 
-        _text.Margin = settings.SummaryKind == WeatherSummaryKind.Wind ? new Thickness(0) : new Thickness(6, 0, 0, 0);
+        _root.IsWindSummary = settings.SummaryKind == WeatherSummaryKind.Wind;
         _text.Text = (settings.SummaryKind switch
         {
             WeatherSummaryKind.Humidity => weather?.Humidity,
@@ -179,7 +239,7 @@ public sealed class WeatherComponent : ComponentBase<WeatherComponentSettings>, 
             _alerts.Children.Clear();
             foreach (var alert in alerts)
             {
-                var badge = new WeatherAlertBadge(alert, settings.AlertTextMode);
+                var badge = new WeatherAlertBadge(alert, settings.AlertTextMode, _metrics.Scale);
                 SetIndependentForeground(badge, ForegroundProperty);
                 _alerts.Children.Add(badge);
             }
@@ -202,10 +262,29 @@ public sealed class WeatherComponent : ComponentBase<WeatherComponentSettings>, 
 
         _updated.Visibility = Visible(settings.ShowSummary && weather != null && !fresh);
         _updated.Text = weather != null && !fresh ? WeatherPresentation.UpdateText(weather) : string.Empty;
+        _root.InvalidateMeasure();
     }
 
-    private void OnForegroundLayoutUpdated(object? sender, object args)
+    private void OnFontSizeChanged()
     {
+        if (SyncFontSize())
+        {
+            _root.InvalidateMeasure();
+        }
+    }
+
+    private void OnPresentationLayoutUpdated(object? sender, object args)
+    {
+        if (_presenter == null)
+        {
+            ObservePresenterLayout();
+        }
+
+        if (SyncFontSize())
+        {
+            _root.InvalidateMeasure();
+        }
+
         if (ReferenceEquals(_lastForeground, Foreground)) return;
         _lastForeground = Foreground;
         SetIndependentForeground(_text, TextBlock.ForegroundProperty);
@@ -214,6 +293,58 @@ public sealed class WeatherComponent : ComponentBase<WeatherComponentSettings>, 
         SetIndependentForeground(_rainIcon, TextBlock.ForegroundProperty);
         SetIndependentForeground(_symbol, ForegroundProperty);
         foreach (var badge in _alerts.Children) SetIndependentForeground(badge, ForegroundProperty);
+    }
+
+    private bool SyncFontSize()
+    {
+        var fontSize = FontSize;
+        if (_appliedFontSize == fontSize)
+        {
+            return false;
+        }
+
+        _appliedFontSize = fontSize;
+        _metrics = WeatherScaleMetrics.FromFontSize(fontSize);
+        _root.Metrics = _metrics;
+        _alerts.HorizontalSpacing = _metrics.AlertHorizontalSpacing;
+        _alerts.VerticalSpacing = _metrics.AlertVerticalSpacing;
+        _rain.Padding = new Thickness(_metrics.RainHorizontalPadding, 0, _metrics.RainHorizontalPadding, 0);
+        _rain.CornerRadius = new CornerRadius(_metrics.PillCornerRadius);
+        _rainContent.Spacing = _metrics.RainContentSpacing;
+        _rainIcon.FontSize = _metrics.RainIconFontSize;
+        _rainText.FontSize = _metrics.SecondaryFontSize;
+        _updated.FontSize = _metrics.SecondaryFontSize;
+
+        foreach (var child in _alerts.Children)
+        {
+            if (child is WeatherAlertBadge badge)
+            {
+                badge.SetScale(_metrics.Scale);
+            }
+        }
+
+        return true;
+    }
+
+    private bool IsHeightConstrained(double availableHeight)
+    {
+        if (!double.IsFinite(availableHeight))
+        {
+            return false;
+        }
+
+        if (!double.IsNaN(Height))
+        {
+            return true;
+        }
+
+        var presenter = _presenter ?? FindComponentPresenter();
+        if (presenter != null)
+        {
+            return !double.IsNaN(presenter.Height) || presenter.VerticalAlignment == VerticalAlignment.Stretch;
+        }
+
+        return VerticalAlignment == VerticalAlignment.Stretch;
     }
 
     // Hiding a badge or replacing an icon disconnects a shared acrylic brush even on labels that stay visible.
@@ -231,7 +362,7 @@ public sealed class WeatherComponent : ComponentBase<WeatherComponentSettings>, 
 
     private FrameworkElement CreateSymbol(WeatherSummaryKind kind, WeatherSummary? weather)
     {
-        if (kind is WeatherSummaryKind.Condition) return WeatherVisuals.Pack(_weather, weather?.Condition, 22, this);
+        if (kind is WeatherSummaryKind.Condition) return WeatherVisuals.Pack(_weather, weather?.Condition, double.NaN, this);
         var icon = WeatherVisuals.Icon(kind switch
         {
             WeatherSummaryKind.Humidity => Icon.Drop,
@@ -239,26 +370,220 @@ public sealed class WeatherComponent : ComponentBase<WeatherComponentSettings>, 
             WeatherSummaryKind.AirQuality => Icon.LeafTwo,
             WeatherSummaryKind.Pressure => Icon.Gauge,
             _ => Icon.Temperature
-        }, 22, filled: kind != WeatherSummaryKind.Wind);
+        }, WeatherScaleMetrics.DefaultSymbolSize, filled: kind != WeatherSummaryKind.Wind);
         if (kind == WeatherSummaryKind.AirQuality && WeatherVisuals.AqiBrush(this, weather?.AirQuality) is { } color)
         {
             icon.Foreground = color;
         }
-        if (kind != WeatherSummaryKind.Wind) return icon;
-        var direction = WeatherVisuals.Icon(Icon.ArrowUp, 22, filled: true);
-        direction.Margin = new Thickness(6, 0, 0, 0);
+        if (kind != WeatherSummaryKind.Wind)
+        {
+            return WrapSymbolInViewbox(icon);
+        }
+        var direction = WeatherVisuals.Icon(Icon.ArrowUp, WeatherScaleMetrics.DefaultSymbolSize, filled: true);
+        direction.Margin = new Thickness(WeatherScaleMetrics.DefaultSummaryTextSpacing, 0, 0, 0);
         direction.RenderTransformOrigin = new Point(0.5, 0.5);
         if (double.TryParse(weather?.WindDirection, NumberStyles.Float, CultureInfo.InvariantCulture, out var angle) && double.IsFinite(angle))
         {
             direction.RenderTransform = new RotateTransform { Angle = (angle + 180) % 360 };
         }
-        return new StackPanel { Orientation = Orientation.Horizontal, Children = { icon, direction } };
+        return WrapSymbolInViewbox(new StackPanel { Orientation = Orientation.Horizontal, Children = { icon, direction } });
     }
 
+    private static Viewbox WrapSymbolInViewbox(UIElement child) => new()
+    {
+        Child = child,
+        Stretch = Stretch.Uniform,
+        VerticalAlignment = VerticalAlignment.Stretch
+    };
+
     private static Visibility Visible(bool value) => value ? Visibility.Visible : Visibility.Collapsed;
+
+    // Lays out weather sections horizontally while sizing the summary icon to the container height without mutating child DPs during Measure.
+    private sealed class WeatherLayoutPanel : Panel
+    {
+        private readonly WeatherComponent _owner;
+        private readonly FrameworkElement _symbol;
+        private readonly FrameworkElement _text;
+        private readonly FrameworkElement _alerts;
+        private readonly FrameworkElement _rain;
+        private readonly FrameworkElement _updated;
+
+        public WeatherScaleMetrics Metrics { get; set; } = WeatherScaleMetrics.FromScale(1);
+        public bool IsWindSummary { get; set; }
+
+        public WeatherLayoutPanel(
+            WeatherComponent owner,
+            FrameworkElement symbol,
+            FrameworkElement text,
+            FrameworkElement alerts,
+            FrameworkElement rain,
+            FrameworkElement updated)
+        {
+            _owner = owner;
+            _symbol = symbol;
+            _text = text;
+            _alerts = alerts;
+            _rain = rain;
+            _updated = updated;
+            VerticalAlignment = VerticalAlignment.Stretch;
+            Children.Add(symbol);
+            Children.Add(text);
+            Children.Add(alerts);
+            Children.Add(rain);
+            Children.Add(updated);
+        }
+
+        protected override Size MeasureOverride(Size availableSize)
+        {
+            _owner.SyncFontSize();
+            var metrics = Metrics;
+            var measureHeight = availableSize.Height;
+            var contentHeight = 0.0;
+
+            MeasureIfVisible(_text, new Size(double.PositiveInfinity, measureHeight), ref contentHeight);
+            MeasureIfVisible(_alerts, new Size(double.PositiveInfinity, measureHeight), ref contentHeight);
+            MeasureIfVisible(_rain, new Size(double.PositiveInfinity, measureHeight), ref contentHeight);
+            MeasureIfVisible(_updated, new Size(double.PositiveInfinity, measureHeight), ref contentHeight);
+
+            var symbolHeight = 0.0;
+            if (_symbol.Visibility == Visibility.Visible)
+            {
+                var targetHeight = WeatherScaleMetrics.ResolveSymbolHeight(
+                    metrics.SymbolSize,
+                    contentHeight,
+                    availableSize.Height,
+                    _owner.IsHeightConstrained(availableSize.Height));
+                _symbol.Measure(new Size(double.PositiveInfinity, targetHeight));
+                symbolHeight = _symbol.DesiredSize.Height;
+            }
+
+            return new Size(ComputeTotalWidth(metrics), Math.Max(symbolHeight, contentHeight));
+        }
+
+        protected override Size ArrangeOverride(Size finalSize)
+        {
+            var metrics = Metrics;
+            var x = 0.0;
+            var hasPreviousSection = false;
+
+            var summaryHasSymbol = _symbol.Visibility == Visibility.Visible;
+            var summaryHasText = _text.Visibility == Visibility.Visible;
+            if (summaryHasSymbol || summaryHasText)
+            {
+                if (summaryHasSymbol)
+                {
+                    var width = _symbol.DesiredSize.Width;
+                    _symbol.Arrange(new Rect(x, 0, width, finalSize.Height));
+                    x += width;
+                }
+
+                if (summaryHasText)
+                {
+                    if (summaryHasSymbol && !IsWindSummary)
+                    {
+                        x += metrics.SummaryTextSpacing;
+                    }
+
+                    ArrangeCentered(_text, ref x, finalSize.Height);
+                }
+
+                hasPreviousSection = true;
+            }
+
+            ArrangeSection(_alerts, ref x, ref hasPreviousSection, metrics.RootSpacing, finalSize.Height);
+            ArrangeSection(_rain, ref x, ref hasPreviousSection, metrics.RootSpacing, finalSize.Height);
+            ArrangeSection(_updated, ref x, ref hasPreviousSection, metrics.RootSpacing, finalSize.Height);
+
+            return finalSize;
+        }
+
+        private static void MeasureIfVisible(FrameworkElement element, Size available, ref double maxHeight)
+        {
+            if (element.Visibility != Visibility.Visible)
+            {
+                return;
+            }
+
+            element.Measure(available);
+            maxHeight = Math.Max(maxHeight, element.DesiredSize.Height);
+        }
+
+        private double ComputeTotalWidth(WeatherScaleMetrics metrics)
+        {
+            var width = 0.0;
+            var hasPreviousSection = false;
+
+            var summaryHasSymbol = _symbol.Visibility == Visibility.Visible;
+            var summaryHasText = _text.Visibility == Visibility.Visible;
+            if (summaryHasSymbol || summaryHasText)
+            {
+                if (summaryHasSymbol)
+                {
+                    width += _symbol.DesiredSize.Width;
+                }
+
+                if (summaryHasText)
+                {
+                    if (summaryHasSymbol && !IsWindSummary)
+                    {
+                        width += metrics.SummaryTextSpacing;
+                    }
+
+                    width += _text.DesiredSize.Width;
+                }
+
+                hasPreviousSection = true;
+            }
+
+            AddSectionWidth(_alerts, ref width, ref hasPreviousSection, metrics.RootSpacing);
+            AddSectionWidth(_rain, ref width, ref hasPreviousSection, metrics.RootSpacing);
+            AddSectionWidth(_updated, ref width, ref hasPreviousSection, metrics.RootSpacing);
+            return width;
+        }
+
+        private static void AddSectionWidth(FrameworkElement element, ref double width, ref bool hasPreviousSection, double spacing)
+        {
+            if (element.Visibility != Visibility.Visible)
+            {
+                return;
+            }
+
+            if (hasPreviousSection)
+            {
+                width += spacing;
+            }
+
+            width += element.DesiredSize.Width;
+            hasPreviousSection = true;
+        }
+
+        private static void ArrangeSection(FrameworkElement element, ref double x, ref bool hasPreviousSection, double spacing, double finalHeight)
+        {
+            if (element.Visibility != Visibility.Visible)
+            {
+                return;
+            }
+
+            if (hasPreviousSection)
+            {
+                x += spacing;
+            }
+
+            ArrangeCentered(element, ref x, finalHeight);
+            hasPreviousSection = true;
+        }
+
+        private static void ArrangeCentered(FrameworkElement element, ref double x, double finalHeight)
+        {
+            var size = element.DesiredSize;
+            var y = (finalHeight - size.Height) / 2;
+            element.Arrange(new Rect(x, y, size.Width, size.Height));
+            x += size.Width;
+        }
+    }
 }
 
 public sealed class WeatherDefaultFeaturesProvider : IComponentDefaultFeaturesProvider
 {
-    public IEnumerable<FeatureInfo> CreateDefaultFeatures() => [TextDefaults.Size(16)];
+    public IEnumerable<FeatureInfo> CreateDefaultFeatures() => [TextDefaults.Size(WeatherScaleMetrics.DefaultFontSize)];
 }

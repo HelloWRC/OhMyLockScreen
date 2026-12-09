@@ -46,7 +46,16 @@ public static class WeatherVisuals
         };
         if (presenter.ContentTemplate == null) presenter.Content = name;
         if (name.Contains('雨') || name == "飑") presenter.Foreground = RainBrush(themeHost ?? presenter);
-        var viewbox = new Viewbox { Height = height, Child = presenter, VerticalAlignment = VerticalAlignment.Center };
+        var viewbox = new Viewbox
+        {
+            Child = presenter,
+            Stretch = Stretch.Uniform,
+            VerticalAlignment = double.IsNaN(height) ? VerticalAlignment.Stretch : VerticalAlignment.Center
+        };
+        if (!double.IsNaN(height))
+        {
+            viewbox.Height = height;
+        }
         ToolTipService.SetToolTip(viewbox, name);
         AutomationProperties.SetName(viewbox, name);
         return viewbox;

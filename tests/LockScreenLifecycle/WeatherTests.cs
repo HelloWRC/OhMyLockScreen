@@ -91,6 +91,67 @@ internal static class WeatherTests
                 "Rain series produced incorrect transitions.");
         });
 
+        run("Weather scale metrics scale secondary fonts, icons, pills, and spacing proportionally to the default font size", () =>
+        {
+            var defaults = WeatherScaleMetrics.FromFontSize(WeatherScaleMetrics.DefaultFontSize);
+            Check(defaults.Scale == 1
+                && defaults.PrimaryFontSize == 16
+                && defaults.SecondaryFontSize == 14
+                && defaults.SymbolSize == 22
+                && defaults.AlertIconSize == 22
+                && defaults.AlertFallbackIconFontSize == 13
+                && defaults.RainIconFontSize == 14
+                && defaults.PillCornerRadius == 11
+                && defaults.RootSpacing == 6
+                && defaults.SummaryTextSpacing == 6
+                && defaults.AlertHorizontalSpacing == 4
+                && defaults.AlertVerticalSpacing == 2
+                && defaults.AlertTitleLeftMargin == 4
+                && defaults.AlertTitleRightMargin == 8
+                && defaults.RainHorizontalPadding == 8
+                && defaults.RainContentSpacing == 4,
+                "Default weather scale metrics did not preserve baseline proportions.");
+
+            var doubled = WeatherScaleMetrics.FromFontSize(32);
+            Check(doubled.Scale == 2
+                && doubled.SecondaryFontSize == 28
+                && doubled.SymbolSize == 44
+                && doubled.AlertIconSize == 44
+                && doubled.AlertFallbackIconFontSize == 26
+                && doubled.RainIconFontSize == 28
+                && doubled.PillCornerRadius == 22
+                && doubled.RootSpacing == 12
+                && doubled.SummaryTextSpacing == 12
+                && doubled.AlertHorizontalSpacing == 8
+                && doubled.AlertVerticalSpacing == 4
+                && doubled.AlertTitleLeftMargin == 8
+                && doubled.AlertTitleRightMargin == 16
+                && doubled.RainHorizontalPadding == 16
+                && doubled.RainContentSpacing == 8,
+                "Doubled font size did not scale weather metrics by 2x.");
+
+            var halved = WeatherScaleMetrics.FromFontSize(8);
+            Check(halved.Scale == 0.5 && halved.SecondaryFontSize == 7 && halved.PillCornerRadius == 5.5,
+                "Halved font size did not scale weather metrics by 0.5x.");
+
+            Check(WeatherScaleMetrics.FromFontSize(0) == defaults
+                && WeatherScaleMetrics.FromFontSize(-12) == defaults
+                && WeatherScaleMetrics.FromFontSize(double.NaN) == defaults
+                && WeatherScaleMetrics.FromScale(double.PositiveInfinity) == defaults,
+                "Invalid font sizes or scales did not fall back to default scale.");
+
+            Check(WeatherScaleMetrics.ResolveSymbolHeight(22, 21, 1080, isHeightConstrained: false) == 22,
+                "Auto-height symbol did not preserve scaled default symbol height.");
+            Check(WeatherScaleMetrics.ResolveSymbolHeight(22, 80, 1080, isHeightConstrained: false) == 80,
+                "Auto-height symbol did not expand to fill taller row content.");
+            Check(WeatherScaleMetrics.ResolveSymbolHeight(22, 21, 120, isHeightConstrained: true) == 120,
+                "Constrained container did not expand summary symbol to fill container height.");
+            Check(WeatherScaleMetrics.ResolveSymbolHeight(44, 42, 20, isHeightConstrained: true) == 20,
+                "Constrained container did not shrink summary symbol to fit smaller container height.");
+            Check(WeatherScaleMetrics.ResolveSymbolHeight(44, 42, double.PositiveInfinity, isHeightConstrained: false) == 44,
+                "Unbounded height did not resolve to scaled symbol height.");
+        });
+
         run("Empty control uses independent per-instance default sticker icons and supports custom IconSource", () =>
         {
             var first = new Empty();

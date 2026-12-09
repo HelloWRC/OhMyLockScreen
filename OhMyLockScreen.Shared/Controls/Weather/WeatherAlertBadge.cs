@@ -21,35 +21,42 @@ public sealed class WeatherAlertBadge : UserControl
         Timeout = TimeSpan.FromSeconds(10)
     };
 
+    private readonly Grid _imageBox;
+    private readonly Image? _image;
+    private readonly Border _fallbackBadge;
+    private readonly ViewFluentIcon _fallbackIcon;
+    private readonly TextBlock _title;
+    private readonly Border _pill;
+    private double _scale = double.NaN;
     private CancellationTokenSource? _loadCancellation;
     private bool _httpFallbackStarted;
 
-    public WeatherAlertBadge(WeatherAlert alert, WeatherAlertTextMode textMode)
+    public WeatherAlertBadge(WeatherAlert alert, WeatherAlertTextMode textMode, double scale = 1)
     {
-        var (fallback, hasSpecificHazard) = CreateFallbackBadge(alert);
-        var imageBox = new Grid { Width = 22, Height = 22 };
-        imageBox.Children.Add(fallback);
+        var (fallback, fallbackIcon, hasSpecificHazard) = CreateFallbackBadge(alert);
+        _fallbackBadge = fallback;
+        _fallbackIcon = fallbackIcon;
+        _imageBox = new Grid();
+        _imageBox.Children.Add(fallback);
 
-        var title = new TextBlock
+        _title = new TextBlock
         {
             Text = alert.Type,
-            FontSize = 14,
-            Margin = new Thickness(4, 0, 8, 0),
             VerticalAlignment = VerticalAlignment.Center
         };
         var row = new StackPanel { Orientation = Orientation.Horizontal };
-        row.Children.Add(imageBox);
-        row.Children.Add(title);
+        row.Children.Add(_imageBox);
+        row.Children.Add(_title);
 
-        var pill = new Border { Child = row };
+        _pill = new Border { Child = row };
         if (Application.Current.Resources.TryGetValue("WeatherAlertPillStyle", out var style) && style is Style pillStyle)
         {
-            pill.Style = pillStyle;
+            _pill.Style = pillStyle;
         }
 
         var showTitle = false;
         AcrylicBrush? pillBrush = null;
-        Content = pill;
+        Content = _pill;
         SetSpecificIcon(!alert.IsDefaultIcon && hasSpecificHazard);
         AutomationProperties.SetName(this, alert.Title);
         ToolTipService.SetToolTip(this, string.IsNullOrWhiteSpace(alert.Detail) ? alert.Title : $"{alert.Title}\n{alert.Detail}");
@@ -66,37 +73,36 @@ public sealed class WeatherAlertBadge : UserControl
             CancelFallbackLoad();
         };
 
-        if (alert.Icon is not { Scheme: "https" or "http" } uri || !IsAllowedAlertImageHost(uri.Host))
+        if (alert.Icon is { Scheme: "https" or "http" } uri && IsAllowedAlertImageHost(uri.Host))
         {
-            return;
+            var image = new Image
+            {
+                Stretch = Stretch.Uniform
+            };
+            _image = image;
+            _imageBox.Children.Add(image);
+
+            image.ImageOpened += (_, _) =>
+            {
+                fallback.Visibility = Visibility.Collapsed;
+                SetSpecificIcon(!alert.IsDefaultIcon);
+            };
+            image.ImageFailed += (_, _) =>
+            {
+                if (!_httpFallbackStarted)
+                {
+                    _httpFallbackStarted = true;
+                    _ = LoadWithHttpFallbackAsync(uri, image, fallback, !alert.IsDefaultIcon, hasSpecificHazard, SetSpecificIcon);
+                    return;
+                }
+
+                fallback.Visibility = Visibility.Visible;
+                SetSpecificIcon(!alert.IsDefaultIcon && hasSpecificHazard);
+            };
+            image.Source = new BitmapImage(uri);
         }
 
-        var image = new Image
-        {
-            Width = 22,
-            Height = 22,
-            Stretch = Stretch.Uniform
-        };
-        imageBox.Children.Add(image);
-
-        image.ImageOpened += (_, _) =>
-        {
-            fallback.Visibility = Visibility.Collapsed;
-            SetSpecificIcon(!alert.IsDefaultIcon);
-        };
-        image.ImageFailed += (_, _) =>
-        {
-            if (!_httpFallbackStarted)
-            {
-                _httpFallbackStarted = true;
-                _ = LoadWithHttpFallbackAsync(uri, image, fallback, !alert.IsDefaultIcon, hasSpecificHazard, SetSpecificIcon);
-                return;
-            }
-
-            fallback.Visibility = Visibility.Visible;
-            SetSpecificIcon(!alert.IsDefaultIcon && hasSpecificHazard);
-        };
-        image.Source = new BitmapImage(uri);
+        SetScale(scale);
 
         void RefreshPillBackground(bool resetBrush)
         {
@@ -105,16 +111,42 @@ public sealed class WeatherAlertBadge : UserControl
                 pillBrush = null;
             }
 
-            pill.Background = showTitle ? (pillBrush ??= WeatherVisuals.AlertPillAcrylicBrush(this)) : null;
+            _pill.Background = showTitle ? (pillBrush ??= WeatherVisuals.AlertPillAcrylicBrush(this)) : null;
         }
 
         void SetSpecificIcon(bool hasIcon)
         {
             showTitle = textMode == WeatherAlertTextMode.Always ||
                 (textMode == WeatherAlertTextMode.WithoutSpecificIcon && !hasIcon);
-            title.Visibility = showTitle ? Visibility.Visible : Visibility.Collapsed;
+            _title.Visibility = showTitle ? Visibility.Visible : Visibility.Collapsed;
             RefreshPillBackground(resetBrush: false);
         }
+    }
+
+    public void SetScale(double scale)
+    {
+        var metrics = WeatherScaleMetrics.FromScale(scale);
+        if (_scale == metrics.Scale)
+        {
+            return;
+        }
+
+        _scale = metrics.Scale;
+        _imageBox.Width = metrics.AlertIconSize;
+        _imageBox.Height = metrics.AlertIconSize;
+        if (_image != null)
+        {
+            _image.Width = metrics.AlertIconSize;
+            _image.Height = metrics.AlertIconSize;
+        }
+
+        _fallbackBadge.Width = metrics.AlertIconSize;
+        _fallbackBadge.Height = metrics.AlertIconSize;
+        _fallbackBadge.CornerRadius = new CornerRadius(metrics.PillCornerRadius);
+        _fallbackIcon.FontSize = metrics.AlertFallbackIconFontSize;
+        _title.FontSize = metrics.SecondaryFontSize;
+        _title.Margin = new Thickness(metrics.AlertTitleLeftMargin, 0, metrics.AlertTitleRightMargin, 0);
+        _pill.CornerRadius = new CornerRadius(metrics.PillCornerRadius);
     }
 
     private async Task LoadWithHttpFallbackAsync(
@@ -237,7 +269,7 @@ public sealed class WeatherAlertBadge : UserControl
         host.Equals("mi-img.com", StringComparison.OrdinalIgnoreCase) ||
         host.EndsWith(".mi-img.com", StringComparison.OrdinalIgnoreCase);
 
-    private static (Border Badge, bool HasSpecificHazard) CreateFallbackBadge(WeatherAlert alert)
+    private static (Border Badge, ViewFluentIcon Icon, bool HasSpecificHazard) CreateFallbackBadge(WeatherAlert alert)
     {
         var (background, foreground, border) = ResolveAlertPalette(alert.Level, alert.Title);
         var (symbol, hasSpecificHazard) = ResolveHazardIcon(alert.Type, alert.Title);
@@ -247,7 +279,7 @@ public sealed class WeatherAlertBadge : UserControl
             Icon = symbol,
             IconSize = IconSize.Resizable,
             IconVariant = IconVariant.Filled,
-            FontSize = 13,
+            FontSize = WeatherScaleMetrics.DefaultAlertFallbackIconFontSize,
             Foreground = new SolidColorBrush(foreground),
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center
@@ -255,9 +287,9 @@ public sealed class WeatherAlertBadge : UserControl
 
         var badge = new Border
         {
-            Width = 22,
-            Height = 22,
-            CornerRadius = new CornerRadius(11),
+            Width = WeatherScaleMetrics.DefaultAlertIconSize,
+            Height = WeatherScaleMetrics.DefaultAlertIconSize,
+            CornerRadius = new CornerRadius(WeatherScaleMetrics.DefaultPillCornerRadius),
             Background = new SolidColorBrush(background),
             Child = icon
         };
@@ -267,7 +299,7 @@ public sealed class WeatherAlertBadge : UserControl
             badge.BorderThickness = new Thickness(1);
         }
 
-        return (badge, hasSpecificHazard);
+        return (badge, icon, hasSpecificHazard);
     }
 
     private static (Color Background, Color Foreground, Color? Border) ResolveAlertPalette(string? level, string title)
