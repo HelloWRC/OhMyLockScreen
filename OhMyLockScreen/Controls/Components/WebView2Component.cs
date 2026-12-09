@@ -1,9 +1,11 @@
 using System.ComponentModel;
+using System.IO;
 using Microsoft.Extensions.Logging;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.Web.WebView2.Core;
 using OhMyLockScreen.Helpers.UI;
 using OhMyLockScreen.Models.Scene;
+using OhMyLockScreen.Services.WebView;
 using OhMyLockScreen.Shared.Abstractions.Controls.Scene;
 using OhMyLockScreen.Shared.Attributes.Scene;
 using OhMyLockScreen.Shared.Controls.Scene;
@@ -66,6 +68,7 @@ public sealed class WebView2Component : ComponentBase<WebView2ComponentSettings>
         """;
 
     private readonly ILogger<WebView2Component> _logger;
+    private readonly WebPackageCacheService _webPackageCache;
     private readonly CoreDispatcher _dispatcher;
     private readonly Window _window;
     private readonly WebView2SecurityState _securityState = new();
@@ -79,6 +82,8 @@ public sealed class WebView2Component : ComponentBase<WebView2ComponentSettings>
 
     private WebView2ComponentSettings? _observedSettings;
     private WebView2? _webView;
+    private ResolvedWebTarget? _activeTarget;
+    private CancellationTokenSource? _sessionCts;
     private WebView2SecurityOverlay? _securityOverlay;
     private ScenePresenter? _scenePresenter;
     private DispatcherTimer? _inputProbeTimer;
@@ -92,9 +97,10 @@ public sealed class WebView2Component : ComponentBase<WebView2ComponentSettings>
     private bool _updatingOverlayPosition;
     private (double ViewportWidth, double ViewportHeight, SecurityRect WebBounds, bool InputWarning, bool InteractionWarning)? _lastOverlaySnapshot;
 
-    public WebView2Component(ILogger<WebView2Component> logger)
+    public WebView2Component(ILogger<WebView2Component> logger, WebPackageCacheService webPackageCache)
     {
         _logger = logger;
+        _webPackageCache = webPackageCache;
         _dispatcher = Dispatcher;
         _window = Window.Current;
         _pointerEnteredHandler = OnInteractivePointerEntered;
@@ -132,6 +138,14 @@ public sealed class WebView2Component : ComponentBase<WebView2ComponentSettings>
     protected override void OnIsEditingChanged()
     {
         if (_loaded && _observedSettings?.AllowInteraction == true)
+        {
+            ApplySettings();
+        }
+    }
+
+    protected override void OnBlobUriConverterChanged()
+    {
+        if (_loaded && _observedSettings?.SourceMode == WebView2SourceMode.LocalPackage)
         {
             ApplySettings();
         }
@@ -180,7 +194,15 @@ public sealed class WebView2Component : ComponentBase<WebView2ComponentSettings>
 
     private async void OnComponentSettingsChanged(object? sender, PropertyChangedEventArgs args)
     {
-        if (args.PropertyName is not (nameof(Settings.Uri) or nameof(Settings.AllowInteraction) or null or ""))
+        if (args.PropertyName is not (
+            nameof(Settings.SourceMode)
+            or nameof(Settings.Uri)
+            or nameof(Settings.PackageBlobId)
+            or nameof(Settings.PackageFileName)
+            or nameof(Settings.EntryFile)
+            or nameof(Settings.AllowInteraction)
+            or null
+            or ""))
         {
             return;
         }
@@ -225,15 +247,76 @@ public sealed class WebView2Component : ComponentBase<WebView2ComponentSettings>
         ApplyAddress();
     }
 
+    private ResolvedWebTarget? ResolveTarget()
+    {
+        if (_observedSettings is not { } settings)
+        {
+            return null;
+        }
+
+        if (settings.SourceMode == WebView2SourceMode.Website)
+        {
+            var address = WebView2ComponentSettings.ParseAddress(settings.Uri);
+            return address == null
+                ? null
+                : new ResolvedWebTarget(WebView2SourceMode.Website, address, null, null, null, null, null);
+        }
+
+        if (ComponentNodeId == Guid.Empty
+            || string.IsNullOrWhiteSpace(settings.PackageBlobId)
+            || BlobUriConverter?.ResolveFilePath(settings.PackageBlobId) is not { } zipPath
+            || WebView2ComponentSettings.NormalizeEntryPath(settings.EntryFile) is not { } entryFile
+            || WebView2ComponentSettings.BuildLocalPackageEntryUri(ComponentNodeId, entryFile) is not { } entryUri)
+        {
+            return null;
+        }
+
+        return new ResolvedWebTarget(
+            WebView2SourceMode.LocalPackage,
+            entryUri,
+            WebView2ComponentSettings.BuildVirtualHost(ComponentNodeId),
+            zipPath,
+            settings.PackageBlobId.Trim().ToLowerInvariant(),
+            entryFile,
+            WebView2ComponentSettings.FormatLocalDisplayHost(settings.PackageFileName));
+    }
+
+    private static bool RequiresWebViewRecreation(ResolvedWebTarget? previous, ResolvedWebTarget next)
+    {
+        if (previous == null)
+        {
+            return false;
+        }
+
+        if (previous.SourceMode != next.SourceMode)
+        {
+            return true;
+        }
+
+        if (next.SourceMode == WebView2SourceMode.LocalPackage)
+        {
+            return !string.Equals(previous.ZipBlobId, next.ZipBlobId, StringComparison.OrdinalIgnoreCase)
+                || !string.Equals(previous.VirtualHost, next.VirtualHost, StringComparison.OrdinalIgnoreCase);
+        }
+
+        return false;
+    }
+
     private void ApplyAddress()
     {
-        var address = WebView2ComponentSettings.ParseAddress(_observedSettings?.Uri);
-        if (address == null)
+        var target = ResolveTarget();
+        if (target == null)
         {
             RemoveWebView();
             return;
         }
 
+        if (_webView != null && RequiresWebViewRecreation(_activeTarget, target))
+        {
+            RemoveWebView();
+        }
+
+        _activeTarget = target;
         if (_webView == null)
         {
             try
@@ -241,13 +324,16 @@ public sealed class WebView2Component : ComponentBase<WebView2ComponentSettings>
                 var view = _allowsInteraction ? new WebView2() : new DisplayWebView();
                 Content = view;
                 _webView = view;
+                _sessionCts?.Cancel();
+                _sessionCts?.Dispose();
+                _sessionCts = new CancellationTokenSource();
                 _initializing = true;
                 if (_allowsInteraction)
                 {
-                    AttachSecurityOverlay(view, address);
+                    AttachSecurityOverlay(view, target.EntryUri);
                 }
 
-                _ = InitializeAsync(view);
+                _ = InitializeAsync(view, target, _sessionCts.Token);
             }
             catch (Exception exception)
             {
@@ -255,18 +341,40 @@ public sealed class WebView2Component : ComponentBase<WebView2ComponentSettings>
                 RemoveWebView();
             }
         }
-        else if (!_initializing && _requestedAddress != address.AbsoluteUri)
+        else if (!_initializing)
         {
-            Navigate(_webView, address);
+            if (_allowsInteraction && _webView.CoreWebView2 is { } core
+                && WebView2ComponentSettings.ParseAddress(core.Source) is { } currentAddress)
+            {
+                UpdateSecurityAddress(currentAddress);
+            }
+
+            if (_requestedAddress != target.EntryUri.AbsoluteUri)
+            {
+                Navigate(_webView, target.EntryUri);
+            }
         }
     }
 
-    private async Task InitializeAsync(WebView2 view)
+    private async Task InitializeAsync(WebView2 view, ResolvedWebTarget initialTarget, CancellationToken cancellationToken)
     {
         Exception? initializationError = null;
+        WallpaperEngineProjectInfo? wallpaperProject = null;
         try
         {
             await view.EnsureCoreWebView2Async();
+            if (initialTarget.SourceMode == WebView2SourceMode.LocalPackage
+                && !cancellationToken.IsCancellationRequested)
+            {
+                var inspection = await Task.Run(
+                    () => _webPackageCache.GetOrInspect(initialTarget.ZipFilePath!, initialTarget.ZipBlobId!),
+                    cancellationToken);
+                wallpaperProject = inspection.WallpaperEngineProject;
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            return;
         }
         catch (Exception exception)
         {
@@ -277,12 +385,12 @@ public sealed class WebView2Component : ComponentBase<WebView2ComponentSettings>
         {
             if (_dispatcher.HasThreadAccess)
             {
-                CompleteInitialization(view, initializationError);
+                await CompleteInitializationAsync(view, initializationError, wallpaperProject, cancellationToken);
             }
             else
             {
                 await _dispatcher.RunAsync(CoreDispatcherPriority.Normal,
-                    () => CompleteInitialization(view, initializationError));
+                    () => _ = CompleteInitializationAsync(view, initializationError, wallpaperProject, cancellationToken));
             }
         }
         catch (Exception exception)
@@ -291,43 +399,67 @@ public sealed class WebView2Component : ComponentBase<WebView2ComponentSettings>
         }
     }
 
-    private void CompleteInitialization(WebView2 view, Exception? initializationError)
+    private async Task CompleteInitializationAsync(
+        WebView2 view,
+        Exception? initializationError,
+        WallpaperEngineProjectInfo? wallpaperProject,
+        CancellationToken cancellationToken)
     {
-        if (!ReferenceEquals(view, _webView))
+        if (!ReferenceEquals(view, _webView) || cancellationToken.IsCancellationRequested)
         {
             CloseWebView(view);
             return;
         }
 
-        _initializing = false;
         if (initializationError != null || view.CoreWebView2 is not { } core)
         {
+            _initializing = false;
             _logger.LogError(initializationError, "无法初始化网页组件，请检查 WebView2 运行时");
             RemoveWebView();
             return;
         }
 
-        if (WebView2ComponentSettings.ParseAddress(_observedSettings?.Uri) is not { } address)
+        if (ResolveTarget() is not { } target)
         {
+            _initializing = false;
             RemoveWebView();
             return;
         }
 
+        _activeTarget = target;
         try
         {
-            ConfigureBrowser(core, view);
+            ConfigureBrowser(core, view, target, cancellationToken);
             view.NavigationCompleted += OnNavigationCompleted;
             view.CoreProcessFailed += OnCoreProcessFailed;
-            Navigate(view, address);
+
+            if (target.SourceMode == WebView2SourceMode.LocalPackage && wallpaperProject != null)
+            {
+                var shimScript = WallpaperEngineShimScriptBuilder.BuildInitScript(wallpaperProject);
+                await core.AddScriptToExecuteOnDocumentCreatedAsync(shimScript);
+                if (!ReferenceEquals(view, _webView) || !_loaded || cancellationToken.IsCancellationRequested)
+                {
+                    CloseWebView(view);
+                    return;
+                }
+            }
+
+            _initializing = false;
+            Navigate(view, target.EntryUri);
         }
         catch (Exception exception)
         {
+            _initializing = false;
             _logger.LogError(exception, "无法配置网页组件");
             RemoveWebView();
         }
     }
 
-    private void ConfigureBrowser(CoreWebView2 core, WebView2 view)
+    private void ConfigureBrowser(
+        CoreWebView2 core,
+        WebView2 view,
+        ResolvedWebTarget target,
+        CancellationToken cancellationToken)
     {
         var settings = core.Settings;
         settings.AreDefaultContextMenusEnabled = false;
@@ -338,6 +470,12 @@ public sealed class WebView2Component : ComponentBase<WebView2ComponentSettings>
         settings.IsWebMessageEnabled = false;
         settings.IsZoomControlEnabled = false;
         settings.IsPinchZoomEnabled = false;
+
+        if (target.SourceMode == WebView2SourceMode.LocalPackage && !string.IsNullOrEmpty(target.VirtualHost))
+        {
+            core.AddWebResourceRequestedFilter($"https://{target.VirtualHost}/*", CoreWebView2WebResourceContext.All);
+            core.WebResourceRequested += (_, args) => OnWebResourceRequested(core, view, target, args, cancellationToken);
+        }
 
         core.NavigationStarting += (_, args) =>
         {
@@ -369,6 +507,182 @@ public sealed class WebView2Component : ComponentBase<WebView2ComponentSettings>
             args.Handled = true;
             args.Cancel = true;
         };
+    }
+
+    private void OnWebResourceRequested(
+        CoreWebView2 core,
+        WebView2 view,
+        ResolvedWebTarget target,
+        CoreWebView2WebResourceRequestedEventArgs args,
+        CancellationToken cancellationToken)
+    {
+        if (!Uri.TryCreate(args.Request.Uri, UriKind.Absolute, out var requestUri)
+            || !WebView2ComponentSettings.IsVirtualHost(requestUri, ComponentNodeId))
+        {
+            return;
+        }
+
+        var relativePath = WebView2ComponentSettings.TryExtractVirtualEntryPath(requestUri, ComponentNodeId);
+        if (relativePath == null)
+        {
+            args.Response = core.Environment.CreateWebResourceResponse(
+                null,
+                404,
+                "Not Found",
+                "Content-Type: text/plain; charset=utf-8");
+            return;
+        }
+
+        if (relativePath.Length == 0)
+        {
+            relativePath = _activeTarget?.EntryFile ?? target.EntryFile ?? WebView2ComponentSettings.DefaultEntryFile;
+        }
+
+        string? rangeHeader = null;
+        try
+        {
+            if (args.Request.Headers.Contains("Range"))
+            {
+                rangeHeader = args.Request.Headers.GetHeader("Range");
+            }
+        }
+        catch
+        {
+            rangeHeader = null;
+        }
+
+        var deferral = args.GetDeferral();
+        _ = CompleteWebResourceRequestAsync(core, view, target, args, deferral, relativePath, rangeHeader, cancellationToken);
+    }
+
+    private async Task CompleteWebResourceRequestAsync(
+        CoreWebView2 core,
+        WebView2 view,
+        ResolvedWebTarget target,
+        CoreWebView2WebResourceRequestedEventArgs args,
+        Deferral deferral,
+        string relativePath,
+        string? rangeHeader,
+        CancellationToken cancellationToken)
+    {
+        ExtractedWebResource? extracted = null;
+        try
+        {
+            extracted = await _webPackageCache
+                .EnsureExtractedAsync(target.ZipFilePath!, target.ZipBlobId!, relativePath, cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception exception)
+        {
+            _logger.LogWarning(exception, "无法从本地网页包读取资源：{Path}", relativePath);
+        }
+
+        void Respond()
+        {
+            try
+            {
+                if (!_loaded || !ReferenceEquals(view, _webView) || cancellationToken.IsCancellationRequested)
+                {
+                    return;
+                }
+
+                if (extracted == null)
+                {
+                    args.Response = core.Environment.CreateWebResourceResponse(
+                        null,
+                        404,
+                        "Not Found",
+                        "Content-Type: text/plain; charset=utf-8");
+                    return;
+                }
+
+                var fileStream = new FileStream(
+                    WebPackageCacheService.ToLongPathIfNeeded(extracted.FilePath),
+                    FileMode.Open,
+                    FileAccess.Read,
+                    FileShare.Read | FileShare.Delete,
+                    bufferSize: 81920,
+                    FileOptions.RandomAccess);
+
+                Stream responseStream = fileStream;
+                try
+                {
+                    if (WebPackageCacheService.TryParseByteRange(rangeHeader, extracted.FileLength, out var start, out var end))
+                    {
+                        var rangeLength = end - start + 1;
+                        responseStream = new SubRangeFileStream(fileStream, start, rangeLength);
+                        var headers =
+                            $"Content-Type: {extracted.ContentType}\r\n" +
+                            $"Content-Length: {rangeLength}\r\n" +
+                            $"Content-Range: bytes {start}-{end}/{extracted.FileLength}\r\n" +
+                            "Accept-Ranges: bytes\r\n" +
+                            "Cache-Control: no-cache";
+                        args.Response = core.Environment.CreateWebResourceResponse(
+                            responseStream.AsRandomAccessStream(),
+                            206,
+                            "Partial Content",
+                            headers);
+                    }
+                    else
+                    {
+                        var headers =
+                            $"Content-Type: {extracted.ContentType}\r\n" +
+                            $"Content-Length: {extracted.FileLength}\r\n" +
+                            "Accept-Ranges: bytes\r\n" +
+                            "Cache-Control: no-cache";
+                        args.Response = core.Environment.CreateWebResourceResponse(
+                            responseStream.AsRandomAccessStream(),
+                            200,
+                            "OK",
+                            headers);
+                    }
+                }
+                catch
+                {
+                    responseStream.Dispose();
+                    throw;
+                }
+            }
+            catch (Exception exception)
+            {
+                _logger.LogWarning(exception, "无法构造本地网页资源响应：{Path}", relativePath);
+            }
+            finally
+            {
+                try
+                {
+                    deferral.Complete();
+                }
+                catch
+                {
+                }
+            }
+        }
+
+        try
+        {
+            if (_dispatcher.HasThreadAccess)
+            {
+                Respond();
+            }
+            else
+            {
+                await _dispatcher.RunAsync(CoreDispatcherPriority.Normal, Respond);
+            }
+        }
+        catch
+        {
+            try
+            {
+                deferral.Complete();
+            }
+            catch
+            {
+            }
+        }
     }
 
     private void Navigate(WebView2 view, Uri address)
@@ -426,7 +740,11 @@ public sealed class WebView2Component : ComponentBase<WebView2ComponentSettings>
         var view = _webView;
         var initializing = _initializing;
         DetachSecurityOverlay(view);
+        _sessionCts?.Cancel();
+        _sessionCts?.Dispose();
+        _sessionCts = null;
         _webView = null;
+        _activeTarget = null;
         _requestedAddress = null;
         _initializing = false;
         Content = null;
@@ -451,11 +769,19 @@ public sealed class WebView2Component : ComponentBase<WebView2ComponentSettings>
         }
     }
 
+    private string? ResolveSecurityDisplayHost(Uri? address)
+    {
+        return _activeTarget is { SourceMode: WebView2SourceMode.LocalPackage, LocalDisplayHost: { } localHost }
+            && WebView2ComponentSettings.IsVirtualHost(address, ComponentNodeId)
+            ? localHost
+            : null;
+    }
+
     private void AttachSecurityOverlay(WebView2 view, Uri initialAddress)
     {
         DetachSecurityOverlay(null);
         _securityState.Reset();
-        _securityState.UpdateAddress(initialAddress);
+        _securityState.UpdateAddress(initialAddress, ResolveSecurityDisplayHost(initialAddress));
 
         var overlay = new WebView2SecurityOverlay();
         overlay.SetHost(_securityState.CurrentHost);
@@ -536,7 +862,7 @@ public sealed class WebView2Component : ComponentBase<WebView2ComponentSettings>
             return;
         }
 
-        if (_securityState.UpdateAddress(address))
+        if (_securityState.UpdateAddress(address, ResolveSecurityDisplayHost(address)))
         {
             _securityOverlay.SetHost(_securityState.CurrentHost);
             SyncSecurityOverlayState(animateInteractionWarning: true);
@@ -868,6 +1194,100 @@ public sealed class WebView2Component : ComponentBase<WebView2ComponentSettings>
         }
 
         return null;
+    }
+
+    private sealed record ResolvedWebTarget(
+        WebView2SourceMode SourceMode,
+        Uri EntryUri,
+        string? VirtualHost,
+        string? ZipFilePath,
+        string? ZipBlobId,
+        string? EntryFile,
+        string? LocalDisplayHost);
+
+    private sealed class SubRangeFileStream : Stream
+    {
+        private readonly FileStream _inner;
+        private readonly long _offset;
+        private readonly long _length;
+        private long _position;
+        private bool _disposed;
+
+        public SubRangeFileStream(FileStream inner, long offset, long length)
+        {
+            _inner = inner;
+            _offset = offset;
+            _length = length;
+            _inner.Seek(offset, SeekOrigin.Begin);
+        }
+
+        public override bool CanRead => !_disposed;
+        public override bool CanSeek => !_disposed;
+        public override bool CanWrite => false;
+        public override long Length => _length;
+
+        public override long Position
+        {
+            get => _position;
+            set => Seek(value, SeekOrigin.Begin);
+        }
+
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            var remaining = _length - _position;
+            if (remaining <= 0)
+            {
+                return 0;
+            }
+
+            var toRead = (int)Math.Min(count, remaining);
+            var read = _inner.Read(buffer, offset, toRead);
+            _position += read;
+            return read;
+        }
+
+        public override long Seek(long offset, SeekOrigin origin)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            var next = origin switch
+            {
+                SeekOrigin.Begin => offset,
+                SeekOrigin.Current => _position + offset,
+                SeekOrigin.End => _length + offset,
+                _ => throw new ArgumentOutOfRangeException(nameof(origin))
+            };
+            if (next < 0)
+            {
+                throw new IOException("尝试定位到流开头之前。");
+            }
+
+            _position = Math.Min(next, _length);
+            _inner.Seek(_offset + _position, SeekOrigin.Begin);
+            return _position;
+        }
+
+        public override void Flush()
+        {
+        }
+
+        public override void SetLength(long value) => throw new NotSupportedException();
+
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        protected override void Dispose(bool disposing)
+        {
+            if (!_disposed)
+            {
+                _disposed = true;
+                if (disposing)
+                {
+                    _inner.Dispose();
+                }
+            }
+
+            base.Dispose(disposing);
+        }
     }
 
     private sealed class DisplayWebView : WebView2

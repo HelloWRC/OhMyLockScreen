@@ -9,11 +9,18 @@ public interface ISceneBlobContext
     SceneBlobUriConverter? BlobUriConverter { get; }
 }
 
+public interface ISceneBlobContextTarget : ISceneBlobContext
+{
+    new SceneBlobUriConverter? BlobUriConverter { get; set; }
+}
+
 public sealed class SceneBlobUriConverter(ISceneBlobStorageService storage, Guid sceneId) : IValueConverter
 {
     public Guid SceneId { get; } = sceneId;
 
     public Uri? Resolve(string? blobId) => storage.GetBlobUri(SceneId, blobId);
+
+    public string? ResolveFilePath(string? blobId) => storage.GetBlobFilePath(SceneId, blobId);
 
     internal Task<string> ImportAsync(Stream source, CancellationToken cancellationToken) =>
         storage.ImportAsync(SceneId, source, cancellationToken);

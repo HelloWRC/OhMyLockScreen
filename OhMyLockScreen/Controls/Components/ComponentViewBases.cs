@@ -1,6 +1,8 @@
 using OhMyLockScreen.Models.Scene;
 using OhMyLockScreen.Shared.Abstractions.Controls;
 using OhMyLockScreen.Shared.Abstractions.Controls.Scene;
+using OhMyLockScreen.Shared.Controls.Scene;
+using Windows.UI.Xaml;
 
 namespace OhMyLockScreen.Controls.Components;
 // UWP XAML roots require concrete, non-generic type names.
@@ -11,3 +13,27 @@ public abstract class ContainerComponentBase : ComponentBase<ContainerComponentS
 public abstract class TextSettingsControlBase : ControlWithSettingsBase<TextComponentSettings>;
 public abstract class ClockSettingsControlBase : ControlWithSettingsBase<ClockComponentSettings>;
 public abstract class ContainerSettingsControlBase : ControlWithSettingsBase<ContainerComponentSettings>;
+
+public abstract class WebView2SettingsControlBase : ControlWithSettingsBase<WebView2ComponentSettings>, ISceneBlobContextTarget
+{
+    public static readonly DependencyProperty BlobUriConverterProperty = DependencyProperty.Register(
+        nameof(BlobUriConverter), typeof(SceneBlobUriConverter), typeof(WebView2SettingsControlBase),
+        new PropertyMetadata(null, OnBlobUriConverterPropertyChanged));
+
+    public SceneBlobUriConverter? BlobUriConverter
+    {
+        get => (SceneBlobUriConverter?)GetValue(BlobUriConverterProperty);
+        set => SetValue(BlobUriConverterProperty, value);
+    }
+
+    private static void OnBlobUriConverterPropertyChanged(DependencyObject sender, DependencyPropertyChangedEventArgs args)
+    {
+        var control = (WebView2SettingsControlBase)sender;
+        control.OnPropertyChanged(nameof(BlobUriConverter));
+        control.OnBlobUriConverterChanged();
+    }
+
+    protected virtual void OnBlobUriConverterChanged()
+    {
+    }
+}

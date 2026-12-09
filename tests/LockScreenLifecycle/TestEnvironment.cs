@@ -31,6 +31,9 @@ internal sealed class TestEnvironment : IDisposable
         Application.Current = null;
         IAppHost.Host = null;
         ApplicationData.Current.LocalFolder.Path = directory.FullName;
+        var tempPath = Path.Combine(directory.FullName, "Temp");
+        Directory.CreateDirectory(tempPath);
+        ApplicationData.Current.TemporaryFolder.Path = tempPath;
         var packagePath = Path.Combine(directory.FullName, "Package");
         Windows.ApplicationModel.Package.Current.InstalledLocation.Path = packagePath;
         var assets = Directory.CreateDirectory(Path.Combine(packagePath, "Assets"));

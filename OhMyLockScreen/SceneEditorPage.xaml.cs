@@ -45,7 +45,7 @@ using TreeViewItem = Microsoft.UI.Xaml.Controls.TreeViewItem;
 
 namespace OhMyLockScreen;
 
-public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawerHost
+public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawerHost, Controls.Components.IWebPackageDrawerHost
 {
     private SystemNavigationManager? _systemNavigation;
     private long _drawerToken;
@@ -61,10 +61,31 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
         EditorDrawer.IsDrawerOpen = true;
     }
 
+    void Controls.Components.IWebPackageDrawerHost.OpenWebPackageFilePickerDrawer(
+        string? packageFileName,
+        Services.WebView.WebPackageInspectionResult inspection,
+        string? currentEntryFile,
+        Action<string> onEntrySelected)
+    {
+        var picker = (Controls.Components.WebPackageFilePickerDrawer)((DataTemplate)Resources["WebPackageFilePickerDrawerTemplate"]).LoadContent();
+        picker.Configure(packageFileName, inspection, currentEntryFile, onEntrySelected);
+        picker.CloseRequested += (_, _) => EditorDrawer.IsDrawerOpen = false;
+        picker.Width = Math.Min(420, EditorDrawer.ActualWidth);
+        EditorDrawer.DrawerContent = picker;
+        EditorDrawer.ActualDrawerWidth = picker.Width;
+        EditorDrawer.IsDrawerOpen = true;
+    }
+
     private void OnEditorDrawerSizeChanged(object sender, SizeChangedEventArgs args)
     {
         if (EditorDrawer.DrawerContent is Shared.Controls.Ruleset.RulesetControl editor)
+        {
             editor.Width = Math.Min(600, args.NewSize.Width);
+        }
+        else if (EditorDrawer.DrawerContent is Controls.Components.WebPackageFilePickerDrawer picker)
+        {
+            picker.Width = Math.Min(420, args.NewSize.Width);
+        }
     }
 
     private void OnSystemBackRequested(object? sender, BackRequestedEventArgs args)
@@ -1426,7 +1447,10 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
                     if (removed.Editor is FeatureSettingsControlBase featureEditor)
                     {
                         featureEditor.TargetElement = null;
-                        featureEditor.BlobUriConverter = null;
+                    }
+                    if (removed.Editor is ISceneBlobContextTarget blobTarget)
+                    {
+                        blobTarget.BlobUriConverter = null;
                     }
                     removed.Dispose();
                     ViewModel.InspectorSections.Remove(removed);
@@ -1454,7 +1478,10 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
                 if (section.Editor is FeatureSettingsControlBase featureEditor)
                 {
                     featureEditor.TargetElement = null;
-                    featureEditor.BlobUriConverter = null;
+                }
+                if (section.Editor is ISceneBlobContextTarget blobTarget)
+                {
+                    blobTarget.BlobUriConverter = null;
                 }
                 section.Dispose();
             }
@@ -1497,26 +1524,34 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
         var featureTarget = BackgroundFeature.ResolveBackgroundTarget(presenter);
         foreach (var section in ViewModel.InspectorSections)
         {
-            if (section.Editor is not FeatureSettingsControlBase editor)
+            if (section.Editor is FeatureSettingsControlBase editor)
             {
-                continue;
+                var target = ReferenceEquals(section.Model, ViewModel.SelectedModel) && section.IsFeatureEnabled
+                    ? editor is LayoutSettingsControl ? presenter : (selectedVisible ? featureTarget : null)
+                    : null;
+
+                if (!ReferenceEquals(editor.TargetElement, target))
+                {
+                    editor.TargetElement = target;
+                }
+
+                var blobContext = presenter != null && ReferenceEquals(section.Model, ViewModel.SelectedModel)
+                    ? EditorPresenter.BlobUriConverter
+                    : null;
+                if (!ReferenceEquals(editor.BlobUriConverter, blobContext))
+                {
+                    editor.BlobUriConverter = blobContext;
+                }
             }
-
-            var target = ReferenceEquals(section.Model, ViewModel.SelectedModel) && section.IsFeatureEnabled
-                ? editor is LayoutSettingsControl ? presenter : (selectedVisible ? featureTarget : null)
-                : null;
-
-            if (!ReferenceEquals(editor.TargetElement, target))
+            else if (section.Editor is ISceneBlobContextTarget blobTarget)
             {
-                editor.TargetElement = target;
-            }
-
-            var blobContext = presenter != null && ReferenceEquals(section.Model, ViewModel.SelectedModel)
-                ? EditorPresenter.BlobUriConverter
-                : null;
-            if (!ReferenceEquals(editor.BlobUriConverter, blobContext))
-            {
-                editor.BlobUriConverter = blobContext;
+                var blobContext = _loaded && ReferenceEquals(section.Model, ViewModel.SelectedModel)
+                    ? EditorPresenter.BlobUriConverter
+                    : null;
+                if (!ReferenceEquals(blobTarget.BlobUriConverter, blobContext))
+                {
+                    blobTarget.BlobUriConverter = blobContext;
+                }
             }
         }
 

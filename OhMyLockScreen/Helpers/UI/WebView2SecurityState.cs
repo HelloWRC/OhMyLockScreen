@@ -20,9 +20,11 @@ internal sealed class WebView2SecurityState
     public bool IsCurrentOriginAcknowledged =>
         !string.IsNullOrEmpty(CurrentOriginKey) && _acknowledgedOrigins.Contains(CurrentOriginKey);
 
-    public bool UpdateAddress(Uri? address)
+    public bool UpdateAddress(Uri? address, string? displayHostOverride = null)
     {
-        var host = FormatDisplayHost(address);
+        var host = !string.IsNullOrWhiteSpace(displayHostOverride)
+            ? displayHostOverride.Trim()
+            : FormatDisplayHost(address);
         var originKey = FormatOriginKey(address);
         var hostChanged = !string.Equals(CurrentHost, host, StringComparison.Ordinal);
         var originChanged = !string.Equals(CurrentOriginKey, originKey, StringComparison.OrdinalIgnoreCase);

@@ -14,4 +14,4 @@ public sealed class WebView2Component : ComponentBase<WebView2ComponentSettings>
     public WebView2Component() => IsHitTestVisible = false;
 }
 
-public sealed class WebView2SettingsControl : ControlWithSettingsBase<WebView2ComponentSettings>;
+public sealed class WebView2SettingsControl : WebView2SettingsControlBase;

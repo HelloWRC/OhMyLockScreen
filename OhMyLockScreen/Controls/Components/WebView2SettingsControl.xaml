@@ -1,0 +1,131 @@
+<local:WebView2SettingsControlBase
+    x:Class="OhMyLockScreen.Controls.Components.WebView2SettingsControl"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:icons="using:FluentIcons.Uwp"
+    xmlns:local="using:OhMyLockScreen.Controls.Components"
+    xmlns:toolkit="using:CommunityToolkit.WinUI.Controls"
+    xmlns:ui="using:OhMyLockScreen.Shared.Controls.UI"
+    Loaded="OnLoaded"
+    Unloaded="OnUnloaded">
+    <StackPanel Style="{StaticResource EditorFormStyle}">
+        <ui:AccessibleSegmented
+            x:Name="SourceModeSelector"
+            HorizontalAlignment="Stretch"
+            SelectionMode="Single"
+            SelectionChanged="OnSourceModeSelectionChanged"
+            AutomationProperties.Name="网页来源类型">
+            <ui:AccessibleSegmented.ItemsPanel>
+                <ItemsPanelTemplate>
+                    <toolkit:EqualPanel HorizontalAlignment="Stretch" Spacing="1" />
+                </ItemsPanelTemplate>
+            </ui:AccessibleSegmented.ItemsPanel>
+            <toolkit:SegmentedItem
+                Content="网站"
+                MinWidth="0"
+                Padding="8,4"
+                AutomationProperties.Name="网站">
+                <toolkit:SegmentedItem.Icon>
+                    <icons:FluentIcon Icon="Globe" FontSize="16" />
+                </toolkit:SegmentedItem.Icon>
+            </toolkit:SegmentedItem>
+            <toolkit:SegmentedItem
+                Content="本地网页"
+                MinWidth="0"
+                Padding="8,4"
+                AutomationProperties.Name="本地网页">
+                <toolkit:SegmentedItem.Icon>
+                    <icons:FluentIcon Icon="FolderZip" FontSize="16" />
+                </toolkit:SegmentedItem.Icon>
+            </toolkit:SegmentedItem>
+        </ui:AccessibleSegmented>
+
+        <StackPanel
+            x:Name="WebsitePanel"
+            Spacing="8">
+            <TextBox
+                x:Name="AddressTextBox"
+                Header="网页地址"
+                PlaceholderText="https://example.com"
+                TextChanged="OnAddressTextChanged"
+                LostFocus="OnAddressLostFocus" />
+            <TextBlock
+                x:Name="AddressErrorText"
+                Text="请输入完整的 HTTP 或 HTTPS 地址。"
+                Foreground="{ThemeResource SystemFillColorCriticalBrush}"
+                TextWrapping="Wrap"
+                Visibility="Collapsed" />
+        </StackPanel>
+
+        <StackPanel
+            x:Name="LocalPackagePanel"
+            Spacing="8"
+            Visibility="Collapsed">
+            <StackPanel Spacing="4">
+                <TextBlock Text="网页资源包（ZIP）" />
+                <TextBlock
+                    x:Name="PackageStatusText"
+                    Text="尚未选择网页资源包"
+                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                    TextTrimming="CharacterEllipsis" />
+                <StackPanel
+                    x:Name="WallpaperEngineHintPanel"
+                    Orientation="Horizontal"
+                    Spacing="6"
+                    Visibility="Collapsed">
+                    <icons:FluentIcon
+                        Icon="Window"
+                        FontSize="14"
+                        VerticalAlignment="Center"
+                        Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+                    <TextBlock
+                        x:Name="WallpaperEngineHintText"
+                        Text="已检测到 Wallpaper Engine 网页壁纸"
+                        FontSize="12"
+                        VerticalAlignment="Center"
+                        Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
+                        TextTrimming="CharacterEllipsis" />
+                </StackPanel>
+                <ui:BlobPicker
+                    x:Name="PackagePicker"
+                    BlobUriConverter="{x:Bind BlobUriConverter, Mode=OneWay}"
+                    SuggestedStartLocation="DocumentsLibrary"
+                    BlobPicked="OnPackageBlobPicked"
+                    PickFailed="OnPackagePickFailed" />
+            </StackPanel>
+
+            <StackPanel
+                x:Name="EntryFilePanel"
+                Spacing="4"
+                Visibility="Collapsed">
+                <TextBlock Text="入口文件" />
+                <TextBlock
+                    x:Name="EntryFileText"
+                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                    TextTrimming="CharacterEllipsis" />
+                <Button
+                    x:Name="SelectEntryFileButton"
+                    HorizontalAlignment="Stretch"
+                    HorizontalContentAlignment="Center"
+                    Click="OnSelectEntryFileClick">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <icons:FluentIcon Icon="DocumentSearch" FontSize="16" />
+                        <TextBlock Text="选择入口文件…" />
+                    </StackPanel>
+                </Button>
+            </StackPanel>
+
+            <TextBlock
+                x:Name="LocalPackageErrorText"
+                Foreground="{ThemeResource SystemFillColorCriticalBrush}"
+                TextWrapping="Wrap"
+                Visibility="Collapsed" />
+        </StackPanel>
+
+        <CheckBox
+            x:Name="AllowInteractionCheckBox"
+            Content="允许与页面交互"
+            Checked="OnAllowInteractionToggled"
+            Unchecked="OnAllowInteractionToggled" />
+    </StackPanel>
+</local:WebView2SettingsControlBase>

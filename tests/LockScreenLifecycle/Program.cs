@@ -154,6 +154,13 @@ if (args.Contains("--webview-security-only"))
     return;
 }
 
+if (args.Contains("--webview-local-only"))
+{
+    await WebView2LocalPackageTests.RunAsync(Run, RunAsync);
+    Console.WriteLine($"All {passed} WebView2 local package checks passed.");
+    return;
+}
+
 if (args.Contains("--dismissal-only"))
 {
     await DismissalTests.RunAsync(Run, RunAsync);
@@ -302,6 +309,7 @@ await SceneMediaImportTests.RunAsync(RunAsync);
 await SceneBlobStorageTests.RunAsync(RunAsync);
 await DismissalTests.RunAsync(Run, RunAsync);
 WebView2SecurityTests.Run(Run);
+await WebView2LocalPackageTests.RunAsync(Run, RunAsync);
 VideoBackgroundTests.Run(Run);
 BackgroundParallaxTests.Run(Run);
 LayerParallaxTests.Run(Run);

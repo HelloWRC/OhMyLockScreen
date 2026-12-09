@@ -9,8 +9,10 @@
 
 ### 网页组件
 
-- 使用 WinUI 2 `WebView2` 呈现 HTTP(S) 页面。
-- 网页与外层 Presenter 默认禁用输入与命中测试，可按组件开关启用交互。
+- 使用 WinUI 2 `WebView2` 呈现网页，支持「网站（HTTP/HTTPS）」与「本地网页（ZIP 资源包）」两种来源模式。
+- 本地网页包以场景 SHA-256 Blob 资产存储（随 `.omls` 导出/导入及场景复制迁移）；运行时映射为虚拟地址 `https://{ComponentNodeId:N}.webview-component/{路径}`，通过 `CoreWebView2.WebResourceRequested` 全量拦截请求，按需将对应 ZIP 条目以内容 **SHA-512** 原子解压至 `TemporaryFolder/wvc` 缓存后返回磁盘流（支持 HTTP `Range` 分片响应）。
+- 兼容 Wallpaper Engine 网页壁纸格式：导入 ZIP 时自动检测 `project.json`（`type == "web"`）并设置入口 HTML；运行时通过 `AddScriptToExecuteOnDocumentCreatedAsync` 将 `general.properties` 默认值派发给 `window.wallpaperPropertyListener` 并提供 `window.wallpaperRegisterAudioListener` 占位垫片。
+- 网页与外层 Presenter 默认禁用输入与命中测试，可按组件开关启用交互；启用交互时无论远程网站或本地网页均保留 `WebView2SecurityOverlay` 安全提示层（本地网页显示友好本地标识）。
 - 在编辑器中通过组件树访问设置，在完整预览与锁屏中接收已启用的网页输入。
 
 ### 媒体组件

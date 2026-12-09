@@ -10,6 +10,17 @@ internal sealed class SceneBlobStorageService(SceneService scenes) : ISceneBlobS
 
     public Uri? GetBlobUri(Guid sceneId, string? blobId)
     {
+        if (GetBlobFilePath(sceneId, blobId) == null)
+        {
+            return null;
+        }
+
+        var hash = blobId!.ToLowerInvariant();
+        return new Uri($"ms-appdata:///local/Scenes/{sceneId:N}/Blobs/{hash[..2]}/{hash}");
+    }
+
+    public string? GetBlobFilePath(Guid sceneId, string? blobId)
+    {
         if (sceneId == Guid.Empty || blobId is not { Length: 64 } || !blobId.All(char.IsAsciiHexDigit))
         {
             return null;
@@ -18,10 +29,11 @@ internal sealed class SceneBlobStorageService(SceneService scenes) : ISceneBlobS
         var hash = blobId.ToLowerInvariant();
         try
         {
-            return scenes.WithSceneDirectory<Uri?>(sceneId, directory =>
-                File.Exists(GetBlobPath(directory, hash))
-                    ? new Uri($"ms-appdata:///local/Scenes/{sceneId:N}/Blobs/{hash[..2]}/{hash}")
-                    : null);
+            return scenes.WithSceneDirectory<string?>(sceneId, directory =>
+            {
+                var path = GetBlobPath(directory, hash);
+                return File.Exists(path) ? path : null;
+            });
         }
         catch (KeyNotFoundException)
         {

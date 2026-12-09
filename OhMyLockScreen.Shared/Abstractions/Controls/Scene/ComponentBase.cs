@@ -9,12 +9,26 @@ public abstract class ComponentBase : ControlWithSettingsBase
 {
     public static readonly DependencyProperty BlobUriConverterProperty = DependencyProperty.Register(
         nameof(BlobUriConverter), typeof(SceneBlobUriConverter), typeof(ComponentBase),
-        new PropertyMetadata(null, (sender, _) => ((ComponentBase)sender).OnPropertyChanged(nameof(BlobUriConverter))));
+        new PropertyMetadata(null, OnBlobUriConverterPropertyChanged));
 
     public SceneBlobUriConverter? BlobUriConverter
     {
         get => (SceneBlobUriConverter?)GetValue(BlobUriConverterProperty);
         internal set => SetValue(BlobUriConverterProperty, value);
+    }
+
+    /// <summary>组件节点在场景中的唯一标识。</summary>
+    public Guid ComponentNodeId { get; internal set; }
+
+    private static void OnBlobUriConverterPropertyChanged(DependencyObject sender, DependencyPropertyChangedEventArgs args)
+    {
+        var component = (ComponentBase)sender;
+        component.OnPropertyChanged(nameof(BlobUriConverter));
+        component.OnBlobUriConverterChanged();
+    }
+
+    protected virtual void OnBlobUriConverterChanged()
+    {
     }
 
     /// <summary>组件在真实场景中的隐藏意图，与编辑占位内容的可见性无关。</summary>

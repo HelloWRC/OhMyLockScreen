@@ -7,6 +7,7 @@
     xmlns:scene="using:OhMyLockScreen.Shared.Controls.Scene"
     xmlns:vm="using:OhMyLockScreen.ViewModels"
     xmlns:components="using:OhMyLockScreen.Shared.Models.Scene"
+    xmlns:componentControls="using:OhMyLockScreen.Controls.Components"
     xmlns:editor="using:OhMyLockScreen.Controls.Editor"
     xmlns:ui="using:OhMyLockScreen.Shared.Controls.UI"
     xmlns:icons="using:FluentIcons.Uwp"
@@ -16,6 +17,9 @@
     <Page.Resources>
         <DataTemplate x:Key="RulesetDrawerTemplate">
             <rules:RulesetControl ShowTitle="True" />
+        </DataTemplate>
+        <DataTemplate x:Key="WebPackageFilePickerDrawerTemplate">
+            <componentControls:WebPackageFilePickerDrawer />
         </DataTemplate>
         <DataTemplate x:Key="LicensePresetMenuItemTemplate">
             <MenuFlyoutItem Text="{Binding}" Click="OnSelectLicensePresetClick" />

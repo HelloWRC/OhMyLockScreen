@@ -251,6 +251,7 @@ public sealed partial class ComponentPresenter : ContentPresenter, ISceneBlobCon
                 var component = IAppHost.GetRequiredService<IComponentsService>().CreateComponent(Settings);
                 if (component != null)
                 {
+                    component.ComponentNodeId = Settings.NodeId;
                     component.BlobUriConverter = BlobUriConverter;
                 }
                 Content = component;

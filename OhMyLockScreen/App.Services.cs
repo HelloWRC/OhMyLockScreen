@@ -37,6 +37,7 @@ using OhMyLockScreen.Services.Mcp;
 using OhMyLockScreen.Services.Mcp.Tools;
 using OhMyLockScreen.Services.Scripting;
 using OhMyLockScreen.Services.Update;
+using OhMyLockScreen.Services.WebView;
 using OhMyLockScreen.Abstractions.Services.Mcp;
 using OhMyLockScreen.Abstractions.Services.Update;
 using OhMyLockScreen.Shared.Abstractions.Services.Audio;
@@ -94,6 +95,7 @@ public sealed partial class App
         services.AddSingleton(provider => new SceneService(provider.GetRequiredService<SettingsService>(), provider.GetRequiredService<ILogger<SceneService>>(), ApplicationData.Current.LocalFolder.Path));
         services.AddSingleton<ISceneService>(provider => provider.GetRequiredService<SceneService>());
         services.AddSingleton<ISceneBlobStorageService, SceneBlobStorageService>();
+        services.AddSingleton(_ => new WebPackageCacheService(Path.Combine(ApplicationData.Current.TemporaryFolder.Path, "wvc")));
         services.AddSingleton<ScenePackageImportQueue>();
         services.AddSingleton(TimeProvider.System);
         var uiDispatcher = Window.Current?.Dispatcher;

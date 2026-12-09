@@ -170,6 +170,7 @@ namespace Windows.Storage
     {
         public static ApplicationData Current { get; } = new();
         public StorageFolder LocalFolder { get; } = new();
+        public StorageFolder TemporaryFolder { get; } = new();
     }
 }
 

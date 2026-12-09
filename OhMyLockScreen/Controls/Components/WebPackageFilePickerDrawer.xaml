@@ -1,0 +1,116 @@
+<UserControl
+    x:Class="OhMyLockScreen.Controls.Components.WebPackageFilePickerDrawer"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:icons="using:FluentIcons.Uwp"
+    xmlns:muxc="using:Microsoft.UI.Xaml.Controls"
+    xmlns:ui="using:OhMyLockScreen.Shared.Controls.UI"
+    xmlns:webview="using:OhMyLockScreen.Services.WebView"
+    Width="400"
+    Margin="16">
+    <Grid RowSpacing="12">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <StackPanel Grid.Row="0" Spacing="4">
+            <TextBlock
+                Text="选择入口文件"
+                Style="{StaticResource SubtitleTextBlockStyle}" />
+            <TextBlock
+                x:Name="PackageTitleText"
+                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                TextTrimming="CharacterEllipsis" />
+            <StackPanel
+                x:Name="WallpaperEngineBanner"
+                Orientation="Horizontal"
+                Spacing="6"
+                Visibility="Collapsed">
+                <icons:FluentIcon
+                    Icon="Window"
+                    FontSize="14"
+                    VerticalAlignment="Center"
+                    Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+                <TextBlock
+                    x:Name="WallpaperEngineEntryHint"
+                    FontSize="12"
+                    VerticalAlignment="Center"
+                    Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
+                    TextTrimming="CharacterEllipsis" />
+            </StackPanel>
+        </StackPanel>
+
+        <Grid Grid.Row="1">
+            <muxc:TreeView
+                x:Name="PackageTree"
+                SelectionMode="Single"
+                CanDragItems="False"
+                CanReorderItems="False"
+                AllowDrop="False"
+                ItemInvoked="OnTreeItemInvoked"
+                AutomationProperties.Name="网页资源包文件树">
+                <muxc:TreeView.ItemTemplate>
+                    <DataTemplate x:DataType="webview:WebPackageTreeNode">
+                        <muxc:TreeViewItem
+                            ItemsSource="{x:Bind Children}"
+                            IsExpanded="{x:Bind IsExpanded, Mode=TwoWay}"
+                            DoubleTapped="OnTreeItemDoubleTapped">
+                            <StackPanel
+                                Orientation="Horizontal"
+                                Spacing="8"
+                                Padding="0,4">
+                                <icons:FluentIcon
+                                    Icon="{x:Bind Icon}"
+                                    FontSize="16"
+                                    VerticalAlignment="Center" />
+                                <TextBlock
+                                    Text="{x:Bind Name}"
+                                    VerticalAlignment="Center"
+                                    TextTrimming="CharacterEllipsis" />
+                            </StackPanel>
+                        </muxc:TreeViewItem>
+                    </DataTemplate>
+                </muxc:TreeView.ItemTemplate>
+            </muxc:TreeView>
+            <ui:Empty
+                x:Name="EmptyState"
+                HorizontalAlignment="Center"
+                VerticalAlignment="Center"
+                Text="该资源包中没有可供选择的文件。"
+                Visibility="Collapsed" />
+        </Grid>
+
+        <StackPanel Grid.Row="2" Spacing="12">
+            <Border
+                Height="1"
+                Background="{ThemeResource DividerStrokeColorDefaultBrush}" />
+            <TextBox
+                x:Name="SelectedPathTextBox"
+                Header="已选择"
+                PlaceholderText="请选择一个文件作为网页入口"
+                IsReadOnly="True" />
+            <Grid ColumnSpacing="8">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <Button
+                    x:Name="CancelButton"
+                    Grid.Column="0"
+                    Content="取消"
+                    HorizontalAlignment="Stretch"
+                    Click="OnCancelClick" />
+                <Button
+                    x:Name="ConfirmButton"
+                    Grid.Column="1"
+                    Content="确定"
+                    Style="{ThemeResource AccentButtonStyle}"
+                    HorizontalAlignment="Stretch"
+                    IsEnabled="False"
+                    Click="OnConfirmClick" />
+            </Grid>
+        </StackPanel>
+    </Grid>
+</UserControl>

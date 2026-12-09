@@ -4,7 +4,7 @@ using Windows.UI.Xaml;
 namespace OhMyLockScreen.Shared.Abstractions.Controls;
 
 /// <summary>支持设置注入和编辑目标的特性设置控件基类。</summary>
-public abstract class FeatureSettingsControlBase : ControlWithSettingsBase
+public abstract class FeatureSettingsControlBase : ControlWithSettingsBase, ISceneBlobContextTarget
 {
     public static readonly DependencyProperty BlobUriConverterProperty = DependencyProperty.Register(
         nameof(BlobUriConverter), typeof(SceneBlobUriConverter), typeof(FeatureSettingsControlBase), new PropertyMetadata(null));
