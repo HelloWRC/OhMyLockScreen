@@ -11,7 +11,9 @@
 
 - 使用 WinUI 2 `WebView2` 呈现网页，支持「网站（HTTP/HTTPS）」与「本地网页（ZIP 资源包）」两种来源模式。
 - 本地网页包以场景 SHA-256 Blob 资产存储（随 `.omls` 导出/导入及场景复制迁移）；运行时映射为虚拟地址 `https://{ComponentNodeId:N}.webview-component/{路径}`，通过 `CoreWebView2.WebResourceRequested` 全量拦截请求，按需将对应 ZIP 条目以内容 **SHA-512** 原子解压至 `TemporaryFolder/wvc` 缓存后返回磁盘流（支持 HTTP `Range` 分片响应）。
-- 兼容 Wallpaper Engine 网页壁纸格式：导入 ZIP 时自动检测 `project.json`（`type == "web"`）并设置入口 HTML；运行时通过 `AddScriptToExecuteOnDocumentCreatedAsync` 将 `general.properties` 默认值派发给 `window.wallpaperPropertyListener` 并提供 `window.wallpaperRegisterAudioListener` 占位垫片。
+- 兼容 Wallpaper Engine 网页壁纸格式：导入 ZIP 时自动检测 `project.json`（`type == "web"`）并设置入口 HTML，同时完整解析 `general.supportsaudioprocessing`、`general.properties`（含分组、排序、`condition` 条件显隐）与 `general.localization`；
+  - 设置面板检测到 Wallpaper Engine 网页壁纸时，以分割线区分组件基础设置与壁纸附加选项，提供报告运行模式（默认 `Screensaver`，可选 `Wallpaper`）、FPS 限制、壁纸语言以及基于 XAML `DataTemplateSelector` 动态渲染的自定义壁纸属性（`file` 属性复用 `BlobPicker` 存入场景 Blob 并经虚拟主机 `__omls_blob__/` 与垫片 `file:///` 重写访问，`directory` 属性提供只读提示与占位 API）；
+  - 运行时仅对检测到 Wallpaper Engine 的本地虚拟主机源启用受限 `WebMessage`（外部源与普通网页继续禁用），通过 `AddScriptToExecuteOnDocumentCreatedAsync` 与双向消息桥提供 `window.wallpaperGetUtilities()`、`window.wallpaperPropertyListener`（`applyUserProperties` / `applyGeneralProperties` / `setPaused` / `userDirectoryFiles*`）、复用 `IAudioSpectrumService` 原始功率谱并按线性幅值映射为 128 长度镜像数组的 `window.wallpaperRegisterAudioListener`、复用 `IMediaStateService` 的 `window.wallpaperMediaIntegration` 及 5 个媒体监听注册 API，以及 `wallpaperRequestRandomFileForProperty` / `wallpaperPluginListener` / `wpPlugins.led` / `cue` 等未实现接口的安全占位符；为对齐 Wallpaper Engine（CEF `OnLoadEnd`），垫片延后至 `window.load` 及页面同步 `onload` 监听执行完毕后的下一个宏任务再派发初始属性、媒体与音频回调，避免壁纸在初始化完成前执行回调出错或阻塞。
 - 网页与外层 Presenter 默认禁用输入与命中测试，可按组件开关启用交互；启用交互时无论远程网站或本地网页均保留 `WebView2SecurityOverlay` 安全提示层（本地网页显示友好本地标识）。
 - 在编辑器中通过组件树访问设置，在完整预览与锁屏中接收已启用的网页输入。
 

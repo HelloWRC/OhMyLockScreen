@@ -42,12 +42,6 @@ public sealed partial class WebPackageTreeNode : ObservableObject
     public ObservableCollection<WebPackageTreeNode> Children { get; } = [];
 }
 
-public sealed record WallpaperEngineProjectInfo(
-    string? Title,
-    string ProjectJsonPath,
-    string EntryFile,
-    string DefaultPropertiesJson);
-
 public sealed class WebPackageInspectionResult
 {
     private readonly IReadOnlyDictionary<string, (string EntryFullName, string NormalizedPath)> _exactLookup;
@@ -347,12 +341,284 @@ public static class WebPackageArchiveInspector
 
             TryGetStringPropertyIgnoreCase(root, "title", out var title);
             var defaultPropertiesJson = ExtractDefaultPropertiesJson(root);
-            return new WallpaperEngineProjectInfo(title, projectJsonPath, resolvedEntryPath, defaultPropertiesJson);
+            var supportsAudio = ExtractSupportsAudioProcessing(root);
+            var properties = ExtractPropertyDefinitions(root);
+            var localizations = ExtractLocalizations(root);
+            return new WallpaperEngineProjectInfo(
+                title,
+                projectJsonPath,
+                resolvedEntryPath,
+                defaultPropertiesJson,
+                supportsAudio,
+                properties,
+                localizations);
         }
         catch (Exception)
         {
             return null;
         }
+    }
+
+    private static bool ExtractSupportsAudioProcessing(JsonElement root)
+    {
+        if (TryGetPropertyIgnoreCase(root, "general", out var general)
+            && general.ValueKind == JsonValueKind.Object
+            && TryGetPropertyIgnoreCase(general, "supportsaudioprocessing", out var flag))
+        {
+            return flag.ValueKind == JsonValueKind.True;
+        }
+
+        return false;
+    }
+
+    private static IReadOnlyList<WallpaperEnginePropertyDefinition> ExtractPropertyDefinitions(JsonElement root)
+    {
+        if (!TryGetPropertyIgnoreCase(root, "general", out var general)
+            || general.ValueKind != JsonValueKind.Object
+            || !TryGetPropertyIgnoreCase(general, "properties", out var properties)
+            || properties.ValueKind != JsonValueKind.Object)
+        {
+            return [];
+        }
+
+        var list = new List<WallpaperEnginePropertyDefinition>();
+        var declarationIndex = 0;
+        foreach (var property in properties.EnumerateObject())
+        {
+            if (property.Value.ValueKind != JsonValueKind.Object)
+            {
+                declarationIndex++;
+                continue;
+            }
+
+            var obj = property.Value;
+            TryGetStringPropertyIgnoreCase(obj, "type", out var rawType);
+            var normalizedType = rawType?.Trim() ?? string.Empty;
+            var hasValue = TryGetPropertyIgnoreCase(obj, "value", out var valueElement);
+            var kind = ParsePropertyKind(normalizedType, hasValue);
+
+            TryGetStringPropertyIgnoreCase(obj, "text", out var text);
+            TryGetStringPropertyIgnoreCase(obj, "condition", out var condition);
+            TryGetIntPropertyIgnoreCase(obj, "order", out var order);
+            TryGetIntPropertyIgnoreCase(obj, "index", out var index);
+            TryGetDoublePropertyIgnoreCase(obj, "min", out var min);
+            TryGetDoublePropertyIgnoreCase(obj, "max", out var max);
+            TryGetBoolPropertyIgnoreCase(obj, "fraction", out var fraction);
+            TryGetIntPropertyIgnoreCase(obj, "precision", out var precision);
+            TryGetDoublePropertyIgnoreCase(obj, "step", out var step);
+            TryGetBoolPropertyIgnoreCase(obj, "editable", out var editable);
+            TryGetStringPropertyIgnoreCase(obj, "fileType", out var fileType);
+            TryGetStringPropertyIgnoreCase(obj, "mode", out var directoryMode);
+            TryGetStringPropertyIgnoreCase(obj, "style", out var style);
+            TryGetStringPropertyIgnoreCase(obj, "image", out var imagePath);
+
+            var options = ExtractComboOptions(obj);
+
+            list.Add(new WallpaperEnginePropertyDefinition(
+                property.Name,
+                kind,
+                normalizedType,
+                text,
+                condition,
+                order,
+                index,
+                declarationIndex,
+                hasValue ? valueElement.Clone() : null,
+                min,
+                max,
+                fraction,
+                precision,
+                step,
+                editable,
+                fileType,
+                directoryMode,
+                style,
+                imagePath,
+                options,
+                obj.GetRawText()));
+            declarationIndex++;
+        }
+
+        list.Sort((a, b) =>
+        {
+            var orderCompare = (a.Order ?? int.MaxValue).CompareTo(b.Order ?? int.MaxValue);
+            if (orderCompare != 0)
+            {
+                return orderCompare;
+            }
+
+            var indexCompare = (a.Index ?? int.MaxValue).CompareTo(b.Index ?? int.MaxValue);
+            if (indexCompare != 0)
+            {
+                return indexCompare;
+            }
+
+            return a.DeclarationIndex.CompareTo(b.DeclarationIndex);
+        });
+
+        return list;
+    }
+
+    private static WallpaperEnginePropertyKind ParsePropertyKind(string rawType, bool hasValue) =>
+        rawType.ToLowerInvariant() switch
+        {
+            "bool" => WallpaperEnginePropertyKind.Bool,
+            "slider" => WallpaperEnginePropertyKind.Slider,
+            "color" => WallpaperEnginePropertyKind.Color,
+            "combo" => WallpaperEnginePropertyKind.Combo,
+            "textinput" => WallpaperEnginePropertyKind.TextInput,
+            "file" => WallpaperEnginePropertyKind.File,
+            "directory" => WallpaperEnginePropertyKind.Directory,
+            "group" => WallpaperEnginePropertyKind.Group,
+            "groupend" => WallpaperEnginePropertyKind.GroupEnd,
+            "title" => WallpaperEnginePropertyKind.Title,
+            "text" => WallpaperEnginePropertyKind.Text,
+            "divider" => WallpaperEnginePropertyKind.Divider,
+            "image" => WallpaperEnginePropertyKind.Image,
+            _ when hasValue => WallpaperEnginePropertyKind.TextInput,
+            _ => WallpaperEnginePropertyKind.Unknown
+        };
+
+    private static IReadOnlyList<WallpaperEngineComboOptionDefinition> ExtractComboOptions(JsonElement obj)
+    {
+        if (!TryGetPropertyIgnoreCase(obj, "options", out var optionsElement)
+            || optionsElement.ValueKind != JsonValueKind.Array)
+        {
+            return [];
+        }
+
+        var list = new List<WallpaperEngineComboOptionDefinition>();
+        foreach (var item in optionsElement.EnumerateArray())
+        {
+            if (item.ValueKind != JsonValueKind.Object)
+            {
+                continue;
+            }
+
+            if (!TryGetPropertyIgnoreCase(item, "value", out var valueElement))
+            {
+                continue;
+            }
+
+            var valueString = valueElement.ValueKind == JsonValueKind.String
+                ? valueElement.GetString() ?? string.Empty
+                : valueElement.GetRawText();
+            TryGetStringPropertyIgnoreCase(item, "label", out var label);
+            list.Add(new WallpaperEngineComboOptionDefinition(
+                string.IsNullOrEmpty(label) ? valueString : label,
+                valueString,
+                valueElement.Clone()));
+        }
+
+        return list;
+    }
+
+    private static IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>> ExtractLocalizations(JsonElement root)
+    {
+        JsonElement localizationElement = default;
+        var found = TryGetPropertyIgnoreCase(root, "general", out var general)
+            && general.ValueKind == JsonValueKind.Object
+            && TryGetPropertyIgnoreCase(general, "localization", out localizationElement)
+            && localizationElement.ValueKind == JsonValueKind.Object;
+
+        if (!found)
+        {
+            found = TryGetPropertyIgnoreCase(root, "localization", out localizationElement)
+                && localizationElement.ValueKind == JsonValueKind.Object;
+        }
+
+        if (!found)
+        {
+            return new Dictionary<string, IReadOnlyDictionary<string, string>>(StringComparer.OrdinalIgnoreCase);
+        }
+
+        var result = new Dictionary<string, IReadOnlyDictionary<string, string>>(StringComparer.OrdinalIgnoreCase);
+        foreach (var langEntry in localizationElement.EnumerateObject())
+        {
+            if (langEntry.Value.ValueKind != JsonValueKind.Object)
+            {
+                continue;
+            }
+
+            var tokens = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var tokenEntry in langEntry.Value.EnumerateObject())
+            {
+                if (tokenEntry.Value.ValueKind == JsonValueKind.String)
+                {
+                    tokens[tokenEntry.Name] = tokenEntry.Value.GetString() ?? string.Empty;
+                }
+            }
+
+            result[langEntry.Name.Replace('_', '-').ToLowerInvariant()] = tokens;
+        }
+
+        return result;
+    }
+
+    private static bool TryGetIntPropertyIgnoreCase(JsonElement obj, string name, out int? value)
+    {
+        if (TryGetPropertyIgnoreCase(obj, name, out var element))
+        {
+            if (element.ValueKind == JsonValueKind.Number && element.TryGetInt32(out var intVal))
+            {
+                value = intVal;
+                return true;
+            }
+
+            if (element.ValueKind == JsonValueKind.String
+                && int.TryParse(element.GetString(), System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var parsed))
+            {
+                value = parsed;
+                return true;
+            }
+        }
+
+        value = null;
+        return false;
+    }
+
+    private static bool TryGetDoublePropertyIgnoreCase(JsonElement obj, string name, out double? value)
+    {
+        if (TryGetPropertyIgnoreCase(obj, name, out var element))
+        {
+            if (element.ValueKind == JsonValueKind.Number && element.TryGetDouble(out var doubleVal) && double.IsFinite(doubleVal))
+            {
+                value = doubleVal;
+                return true;
+            }
+
+            if (element.ValueKind == JsonValueKind.String
+                && double.TryParse(element.GetString(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var parsed)
+                && double.IsFinite(parsed))
+            {
+                value = parsed;
+                return true;
+            }
+        }
+
+        value = null;
+        return false;
+    }
+
+    private static bool TryGetBoolPropertyIgnoreCase(JsonElement obj, string name, out bool? value)
+    {
+        if (TryGetPropertyIgnoreCase(obj, name, out var element))
+        {
+            if (element.ValueKind == JsonValueKind.True)
+            {
+                value = true;
+                return true;
+            }
+
+            if (element.ValueKind == JsonValueKind.False)
+            {
+                value = false;
+                return true;
+            }
+        }
+
+        value = null;
+        return false;
     }
 
     private static string ExtractDefaultPropertiesJson(JsonElement root)

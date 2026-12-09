@@ -4,10 +4,265 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:icons="using:FluentIcons.Uwp"
     xmlns:local="using:OhMyLockScreen.Controls.Components"
+    xmlns:muxc="using:Microsoft.UI.Xaml.Controls"
     xmlns:toolkit="using:CommunityToolkit.WinUI.Controls"
     xmlns:ui="using:OhMyLockScreen.Shared.Controls.UI"
     Loaded="OnLoaded"
     Unloaded="OnUnloaded">
+    <local:WebView2SettingsControlBase.Resources>
+        <DataTemplate x:Key="WallpaperBoolPropertyTemplate">
+            <CheckBox
+                Margin="0,0,0,8"
+                Content="{Binding Label}"
+                IsChecked="{Binding BoolValue, Mode=TwoWay}"
+                Visibility="{Binding IsConditionVisible, Converter={StaticResource BooleanVisibilityConverter}}" />
+        </DataTemplate>
+
+        <DataTemplate x:Key="WallpaperSliderPropertyTemplate">
+            <StackPanel
+                Margin="0,0,0,8"
+                Spacing="4"
+                Visibility="{Binding IsConditionVisible, Converter={StaticResource BooleanVisibilityConverter}}">
+                <Grid ColumnSpacing="8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock
+                        Text="{Binding Label}"
+                        VerticalAlignment="Center"
+                        TextWrapping="Wrap" />
+                    <muxc:NumberBox
+                        Grid.Column="1"
+                        Width="104"
+                        Style="{StaticResource EditorNumberStyle}"
+                        Minimum="{Binding SliderMin}"
+                        Maximum="{Binding SliderMax}"
+                        SmallChange="{Binding SliderStep}"
+                        Value="{Binding SliderValue, Mode=TwoWay, Converter={StaticResource FiniteNumberConverter}}"
+                        AutomationProperties.Name="{Binding Label}" />
+                </Grid>
+                <Slider
+                    Minimum="{Binding SliderMin}"
+                    Maximum="{Binding SliderMax}"
+                    StepFrequency="{Binding SliderStep}"
+                    Value="{Binding SliderValue, Mode=TwoWay}"
+                    AutomationProperties.Name="{Binding Label}" />
+            </StackPanel>
+        </DataTemplate>
+
+        <DataTemplate x:Key="WallpaperColorPropertyTemplate">
+            <StackPanel
+                Margin="0,0,0,8"
+                Spacing="4"
+                Visibility="{Binding IsConditionVisible, Converter={StaticResource BooleanVisibilityConverter}}">
+                <TextBlock
+                    Text="{Binding Label}"
+                    TextWrapping="Wrap" />
+                <Button
+                    HorizontalAlignment="Stretch"
+                    HorizontalContentAlignment="Stretch"
+                    Padding="8,6"
+                    AutomationProperties.Name="{Binding Label}">
+                    <Grid ColumnSpacing="8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <Border
+                            Width="20"
+                            Height="20"
+                            CornerRadius="4"
+                            BorderThickness="1"
+                            BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}">
+                            <Border.Background>
+                                <SolidColorBrush Color="{Binding ColorValue}" />
+                            </Border.Background>
+                        </Border>
+                        <TextBlock
+                            Grid.Column="1"
+                            Text="{Binding ColorHex}"
+                            VerticalAlignment="Center" />
+                        <icons:FluentIcon
+                            Grid.Column="2"
+                            Icon="ChevronDown"
+                            FontSize="12"
+                            VerticalAlignment="Center"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    </Grid>
+                    <Button.Flyout>
+                        <Flyout Opening="OnWallpaperColorFlyoutOpening">
+                            <muxc:ColorPicker
+                                IsAlphaEnabled="False"
+                                IsAlphaSliderVisible="False"
+                                IsAlphaTextInputVisible="False"
+                                IsMoreButtonVisible="False"
+                                ColorSpectrumShape="Box"
+                                ColorSpectrumComponents="HueSaturation"
+                                ColorChanged="OnWallpaperColorPickerChanged" />
+                        </Flyout>
+                    </Button.Flyout>
+                </Button>
+            </StackPanel>
+        </DataTemplate>
+
+        <DataTemplate x:Key="WallpaperComboPropertyTemplate">
+            <ComboBox
+                Margin="0,0,0,8"
+                HorizontalAlignment="Stretch"
+                Header="{Binding Label}"
+                ItemsSource="{Binding ComboOptions}"
+                SelectedItem="{Binding SelectedComboOption, Mode=TwoWay}"
+                DisplayMemberPath="Label"
+                AutomationProperties.Name="{Binding Label}"
+                Visibility="{Binding IsConditionVisible, Converter={StaticResource BooleanVisibilityConverter}}" />
+        </DataTemplate>
+
+        <DataTemplate x:Key="WallpaperTextInputPropertyTemplate">
+            <TextBox
+                Margin="0,0,0,8"
+                Header="{Binding Label}"
+                Text="{Binding TextValue, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                AutomationProperties.Name="{Binding Label}"
+                Visibility="{Binding IsConditionVisible, Converter={StaticResource BooleanVisibilityConverter}}" />
+        </DataTemplate>
+
+        <DataTemplate x:Key="WallpaperFilePropertyTemplate">
+            <StackPanel
+                Margin="0,0,0,8"
+                Spacing="4"
+                Visibility="{Binding IsConditionVisible, Converter={StaticResource BooleanVisibilityConverter}}">
+                <Grid ColumnSpacing="8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock
+                        Text="{Binding Label}"
+                        VerticalAlignment="Center"
+                        TextWrapping="Wrap" />
+                    <Button
+                        Grid.Column="1"
+                        Width="28"
+                        Height="28"
+                        Style="{StaticResource EditorTransparentIconButtonStyle}"
+                        Command="{Binding ClearFileCommand}"
+                        Visibility="{Binding HasFile, Converter={StaticResource BooleanVisibilityConverter}}"
+                        ToolTipService.ToolTip="清除已选文件"
+                        AutomationProperties.Name="清除已选文件">
+                        <icons:FluentIcon Icon="Dismiss" FontSize="12" />
+                    </Button>
+                </Grid>
+                <TextBlock
+                    Text="{Binding FileStatusText}"
+                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                    TextTrimming="CharacterEllipsis" />
+                <ui:BlobPicker
+                    BlobId="{Binding FileBlobId, Mode=OneWay}"
+                    BlobUriConverter="{Binding BlobUriConverter, Mode=OneWay}"
+                    SuggestedStartLocation="PicturesLibrary"
+                    Loaded="OnWallpaperFilePickerLoaded"
+                    BlobPicked="OnWallpaperFilePicked"
+                    PickFailed="OnWallpaperFilePickFailed" />
+                <TextBlock
+                    Text="{Binding FileErrorText}"
+                    Foreground="{ThemeResource SystemFillColorCriticalBrush}"
+                    TextWrapping="Wrap"
+                    Visibility="{Binding HasFileError, Converter={StaticResource BooleanVisibilityConverter}}" />
+            </StackPanel>
+        </DataTemplate>
+
+        <DataTemplate x:Key="WallpaperDirectoryPropertyTemplate">
+            <StackPanel
+                Margin="0,0,0,8"
+                Spacing="2"
+                Visibility="{Binding IsConditionVisible, Converter={StaticResource BooleanVisibilityConverter}}">
+                <TextBlock
+                    Text="{Binding Label}"
+                    TextWrapping="Wrap" />
+                <TextBlock
+                    Text="暂不支持目录属性（已向壁纸提供兼容 API 占位符）。"
+                    FontSize="12"
+                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                    TextWrapping="Wrap" />
+            </StackPanel>
+        </DataTemplate>
+
+        <DataTemplate x:Key="WallpaperTitlePropertyTemplate">
+            <TextBlock
+                Margin="0,4,0,6"
+                Text="{Binding Label}"
+                FontWeight="SemiBold"
+                TextWrapping="Wrap"
+                Visibility="{Binding IsConditionVisible, Converter={StaticResource BooleanVisibilityConverter}}" />
+        </DataTemplate>
+
+        <DataTemplate x:Key="WallpaperTextPropertyTemplate">
+            <TextBlock
+                Margin="0,0,0,8"
+                Text="{Binding Label}"
+                FontSize="12"
+                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                TextWrapping="Wrap"
+                Visibility="{Binding IsConditionVisible, Converter={StaticResource BooleanVisibilityConverter}}" />
+        </DataTemplate>
+
+        <DataTemplate x:Key="WallpaperDividerPropertyTemplate">
+            <Rectangle
+                Height="1"
+                Margin="0,4,0,10"
+                Fill="{ThemeResource DividerStrokeColorDefaultBrush}"
+                Visibility="{Binding IsConditionVisible, Converter={StaticResource BooleanVisibilityConverter}}" />
+        </DataTemplate>
+
+        <local:WallpaperEnginePropertyTemplateSelector
+            x:Key="WallpaperEngineChildTemplateSelector"
+            BoolTemplate="{StaticResource WallpaperBoolPropertyTemplate}"
+            SliderTemplate="{StaticResource WallpaperSliderPropertyTemplate}"
+            ColorTemplate="{StaticResource WallpaperColorPropertyTemplate}"
+            ComboTemplate="{StaticResource WallpaperComboPropertyTemplate}"
+            TextInputTemplate="{StaticResource WallpaperTextInputPropertyTemplate}"
+            FileTemplate="{StaticResource WallpaperFilePropertyTemplate}"
+            DirectoryTemplate="{StaticResource WallpaperDirectoryPropertyTemplate}"
+            TitleTemplate="{StaticResource WallpaperTitlePropertyTemplate}"
+            TextTemplate="{StaticResource WallpaperTextPropertyTemplate}"
+            DividerTemplate="{StaticResource WallpaperDividerPropertyTemplate}" />
+
+        <DataTemplate x:Key="WallpaperGroupPropertyTemplate">
+            <muxc:Expander
+                Margin="0,0,0,8"
+                HorizontalAlignment="Stretch"
+                HorizontalContentAlignment="Stretch"
+                IsExpanded="False"
+                Visibility="{Binding IsConditionVisible, Converter={StaticResource BooleanVisibilityConverter}}">
+                <muxc:Expander.Header>
+                    <TextBlock
+                        Text="{Binding Label}"
+                        FontWeight="SemiBold"
+                        TextWrapping="Wrap" />
+                </muxc:Expander.Header>
+                <ItemsControl
+                    ItemsSource="{Binding Children}"
+                    ItemTemplateSelector="{StaticResource WallpaperEngineChildTemplateSelector}" />
+            </muxc:Expander>
+        </DataTemplate>
+
+        <local:WallpaperEnginePropertyTemplateSelector
+            x:Key="WallpaperEnginePropertyTemplateSelector"
+            BoolTemplate="{StaticResource WallpaperBoolPropertyTemplate}"
+            SliderTemplate="{StaticResource WallpaperSliderPropertyTemplate}"
+            ColorTemplate="{StaticResource WallpaperColorPropertyTemplate}"
+            ComboTemplate="{StaticResource WallpaperComboPropertyTemplate}"
+            TextInputTemplate="{StaticResource WallpaperTextInputPropertyTemplate}"
+            FileTemplate="{StaticResource WallpaperFilePropertyTemplate}"
+            DirectoryTemplate="{StaticResource WallpaperDirectoryPropertyTemplate}"
+            GroupTemplate="{StaticResource WallpaperGroupPropertyTemplate}"
+            TitleTemplate="{StaticResource WallpaperTitlePropertyTemplate}"
+            TextTemplate="{StaticResource WallpaperTextPropertyTemplate}"
+            DividerTemplate="{StaticResource WallpaperDividerPropertyTemplate}" />
+    </local:WebView2SettingsControlBase.Resources>
+
     <StackPanel Style="{StaticResource EditorFormStyle}">
         <ui:AccessibleSegmented
             x:Name="SourceModeSelector"
@@ -127,5 +382,83 @@
             Content="允许与页面交互"
             Checked="OnAllowInteractionToggled"
             Unchecked="OnAllowInteractionToggled" />
+
+        <!-- Wallpaper Engine 网页壁纸附加选项（与组件基础设置以分割线区分） -->
+        <StackPanel
+            x:Name="WallpaperEnginePanel"
+            Spacing="10"
+            DataContext="{x:Bind WallpaperEngine, Mode=OneWay}"
+            Visibility="{x:Bind WallpaperEngine.IsActive, Mode=OneWay, Converter={StaticResource BooleanVisibilityConverter}}">
+            <Rectangle
+                Height="1"
+                Margin="0,4"
+                Fill="{ThemeResource DividerStrokeColorDefaultBrush}" />
+
+            <Grid ColumnSpacing="8">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock
+                    Text="Wallpaper Engine 壁纸选项"
+                    FontWeight="SemiBold"
+                    VerticalAlignment="Center" />
+                <Button
+                    x:Name="ResetWallpaperPropertiesButton"
+                    Grid.Column="1"
+                    Width="28"
+                    Height="28"
+                    Style="{StaticResource EditorTransparentIconButtonStyle}"
+                    Command="{x:Bind WallpaperEngine.ResetCustomPropertiesCommand, Mode=OneWay}"
+                    Visibility="{x:Bind WallpaperEngine.HasCustomProperties, Mode=OneWay, Converter={StaticResource BooleanVisibilityConverter}}"
+                    ToolTipService.ToolTip="重置壁纸自定义选项"
+                    AutomationProperties.Name="重置壁纸自定义选项">
+                    <icons:FluentIcon Icon="ArrowReset" FontSize="14" />
+                </Button>
+            </Grid>
+
+            <ComboBox
+                x:Name="WallpaperLifecycleComboBox"
+                Header="报告运行模式（生命周期）"
+                HorizontalAlignment="Stretch"
+                SelectedIndex="{x:Bind WallpaperEngine.LifecycleModeIndex, Mode=TwoWay}"
+                AutomationProperties.Name="报告运行模式">
+                <ComboBoxItem Content="屏保（Screensaver）" />
+                <ComboBoxItem Content="壁纸（Wallpaper）" />
+            </ComboBox>
+
+            <muxc:NumberBox
+                x:Name="WallpaperFpsNumberBox"
+                Header="FPS 限制"
+                Style="{StaticResource EditorNumberStyle}"
+                Minimum="10"
+                Maximum="240"
+                SmallChange="5"
+                LargeChange="15"
+                Value="{x:Bind WallpaperEngine.FpsLimit, Mode=TwoWay, Converter={StaticResource FiniteNumberConverter}}"
+                AutomationProperties.Name="FPS 限制" />
+
+            <ComboBox
+                x:Name="WallpaperLanguageComboBox"
+                Header="壁纸语言"
+                HorizontalAlignment="Stretch"
+                ItemsSource="{x:Bind WallpaperEngine.LanguageOptions, Mode=OneWay}"
+                SelectedItem="{x:Bind WallpaperEngine.SelectedLanguageOption, Mode=TwoWay}"
+                DisplayMemberPath="DisplayName"
+                AutomationProperties.Name="壁纸语言" />
+
+            <StackPanel
+                Spacing="4"
+                Visibility="{x:Bind WallpaperEngine.HasCustomProperties, Mode=OneWay, Converter={StaticResource BooleanVisibilityConverter}}">
+                <Rectangle
+                    Height="1"
+                    Margin="0,2,0,6"
+                    Fill="{ThemeResource DividerStrokeColorDefaultBrush}" />
+                <ItemsControl
+                    x:Name="WallpaperPropertiesItemsControl"
+                    ItemsSource="{x:Bind WallpaperEngine.Items, Mode=OneWay}"
+                    ItemTemplateSelector="{StaticResource WallpaperEnginePropertyTemplateSelector}" />
+            </StackPanel>
+        </StackPanel>
     </StackPanel>
 </local:WebView2SettingsControlBase>

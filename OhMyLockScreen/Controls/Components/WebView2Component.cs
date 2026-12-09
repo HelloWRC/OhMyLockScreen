@@ -1,5 +1,7 @@
 using System.ComponentModel;
+using System.Diagnostics;
 using System.IO;
+using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.Web.WebView2.Core;
@@ -7,8 +9,12 @@ using OhMyLockScreen.Helpers.UI;
 using OhMyLockScreen.Models.Scene;
 using OhMyLockScreen.Services.WebView;
 using OhMyLockScreen.Shared.Abstractions.Controls.Scene;
+using OhMyLockScreen.Shared.Abstractions.Services.Audio;
+using OhMyLockScreen.Shared.Abstractions.Services.Media;
 using OhMyLockScreen.Shared.Attributes.Scene;
 using OhMyLockScreen.Shared.Controls.Scene;
+using Windows.ApplicationModel;
+using Windows.ApplicationModel.Core;
 using Windows.Foundation;
 using Windows.System;
 using Windows.UI.Core;
@@ -69,9 +75,15 @@ public sealed class WebView2Component : ComponentBase<WebView2ComponentSettings>
 
     private readonly ILogger<WebView2Component> _logger;
     private readonly WebPackageCacheService _webPackageCache;
+    private readonly IAudioSpectrumService? _audioSpectrum;
+    private readonly IMediaStateService? _mediaState;
+    private readonly TimeProvider _timeProvider;
     private readonly CoreDispatcher _dispatcher;
     private readonly Window _window;
     private readonly WebView2SecurityState _securityState = new();
+    private readonly WallpaperEngineAudioAdapter _wallpaperAudioAdapter = new();
+    private readonly WallpaperEngineMediaAdapter _wallpaperMediaAdapter = new();
+    private readonly Stopwatch _wallpaperAudioClock = new();
     private readonly PointerEventHandler _pointerEnteredHandler;
     private readonly PointerEventHandler _pointerPressedHandler;
     private readonly PointerEventHandler _pointerReleasedHandler;
@@ -83,24 +95,48 @@ public sealed class WebView2Component : ComponentBase<WebView2ComponentSettings>
     private WebView2ComponentSettings? _observedSettings;
     private WebView2? _webView;
     private ResolvedWebTarget? _activeTarget;
+    private WallpaperEngineProjectInfo? _wallpaperProject;
     private CancellationTokenSource? _sessionCts;
     private WebView2SecurityOverlay? _securityOverlay;
     private ScenePresenter? _scenePresenter;
+    private ScenePresenter? _lifecycleScenePresenter;
     private DispatcherTimer? _inputProbeTimer;
+    private DispatcherTimer? _wallpaperAudioTimer;
+    private IDisposable? _wallpaperAudioLease;
     private InputPane? _inputPane;
     private string? _requestedAddress;
+    private TimeSpan _lastWallpaperAudioFrame;
+    private long _visibilityCallbackToken;
+    private int _mediaRefreshQueued;
+    private int _wallpaperBridgeGeneration;
+    private MediaListenerFlags _registeredMediaListeners;
     private bool _allowsInteraction;
     private bool _initializing;
     private bool _loaded;
     private bool _isWebViewFocused;
     private bool _isProbingDomInput;
     private bool _updatingOverlayPosition;
+    private bool _isOnVirtualOrigin;
+    private bool _pageRegisteredAudioListener;
+    private bool _mediaSubscribed;
+    private bool _windowVisible = true;
+    private bool _appSuspended;
+    private bool _sceneDismissing;
+    private bool? _lastReportedWallpaperPaused;
     private (double ViewportWidth, double ViewportHeight, SecurityRect WebBounds, bool InputWarning, bool InteractionWarning)? _lastOverlaySnapshot;
 
-    public WebView2Component(ILogger<WebView2Component> logger, WebPackageCacheService webPackageCache)
+    public WebView2Component(
+        ILogger<WebView2Component> logger,
+        WebPackageCacheService webPackageCache,
+        IAudioSpectrumService? audioSpectrum = null,
+        IMediaStateService? mediaState = null,
+        TimeProvider? timeProvider = null)
     {
         _logger = logger;
         _webPackageCache = webPackageCache;
+        _audioSpectrum = audioSpectrum;
+        _mediaState = mediaState;
+        _timeProvider = timeProvider ?? TimeProvider.System;
         _dispatcher = Dispatcher;
         _window = Window.Current;
         _pointerEnteredHandler = OnInteractivePointerEntered;
@@ -159,7 +195,21 @@ public sealed class WebView2Component : ComponentBase<WebView2ComponentSettings>
         }
 
         _loaded = true;
+        _windowVisible = _window.Visible;
+        _appSuspended = false;
+        _sceneDismissing = false;
         _window.Closed += OnWindowClosed;
+        _window.VisibilityChanged += OnWindowVisibilityChanged;
+        CoreApplication.Suspending += OnApplicationSuspending;
+        CoreApplication.Resuming += OnApplicationResuming;
+        _visibilityCallbackToken = RegisterPropertyChangedCallback(VisibilityProperty, OnComponentVisibilityChanged);
+        _lifecycleScenePresenter = FindAncestorScenePresenter(this);
+        if (_lifecycleScenePresenter != null)
+        {
+            _sceneDismissing = _lifecycleScenePresenter.IsDismissing;
+            _lifecycleScenePresenter.DismissalStarted += OnLifecycleSceneDismissalStarted;
+        }
+
         OnSettingsChanged();
     }
 
@@ -174,6 +224,21 @@ public sealed class WebView2Component : ComponentBase<WebView2ComponentSettings>
 
         _loaded = false;
         _window.Closed -= OnWindowClosed;
+        _window.VisibilityChanged -= OnWindowVisibilityChanged;
+        CoreApplication.Suspending -= OnApplicationSuspending;
+        CoreApplication.Resuming -= OnApplicationResuming;
+        if (_visibilityCallbackToken != 0)
+        {
+            UnregisterPropertyChangedCallback(VisibilityProperty, _visibilityCallbackToken);
+            _visibilityCallbackToken = 0;
+        }
+
+        if (_lifecycleScenePresenter != null)
+        {
+            _lifecycleScenePresenter.DismissalStarted -= OnLifecycleSceneDismissalStarted;
+            _lifecycleScenePresenter = null;
+        }
+
         ObserveSettings(null);
         RemoveWebView();
     }
@@ -183,52 +248,100 @@ public sealed class WebView2Component : ComponentBase<WebView2ComponentSettings>
         if (_observedSettings != null)
         {
             _observedSettings.PropertyChanged -= OnComponentSettingsChanged;
+            _observedSettings.WallpaperEnginePropertyUpdated -= OnWallpaperEnginePropertyUpdated;
         }
 
         _observedSettings = settings;
         if (settings != null)
         {
             settings.PropertyChanged += OnComponentSettingsChanged;
+            settings.WallpaperEnginePropertyUpdated += OnWallpaperEnginePropertyUpdated;
         }
     }
 
     private async void OnComponentSettingsChanged(object? sender, PropertyChangedEventArgs args)
     {
-        if (args.PropertyName is not (
+        var propertyName = args.PropertyName;
+        if (propertyName is nameof(Settings.WallpaperEngineFpsLimit) or nameof(Settings.WallpaperEngineLanguage))
+        {
+            await DispatchOnUiThreadAsync(() =>
+            {
+                if (_loaded && ReferenceEquals(sender, _observedSettings))
+                {
+                    PushWallpaperEngineGeneralProperties();
+                }
+            }, "无法同步壁纸常规设置");
+            return;
+        }
+
+        if (propertyName is nameof(Settings.WallpaperEngineProperties) or nameof(Settings.WallpaperEngineFileProperties))
+        {
+            if (sender is WebView2ComponentSettings { IsUpdatingWallpaperEngineProperty: true })
+            {
+                return;
+            }
+
+            // 若外部（如 MCP 脚本）直接替换了属性字典而非调用辅助方法，在此同步全量属性。
+            await DispatchOnUiThreadAsync(() =>
+            {
+                if (_loaded && ReferenceEquals(sender, _observedSettings))
+                {
+                    PushWallpaperEngineUserProperties(onlyPropertyKey: null);
+                }
+            }, "无法同步壁纸自定义属性");
+            return;
+        }
+
+        if (propertyName is not (
             nameof(Settings.SourceMode)
             or nameof(Settings.Uri)
             or nameof(Settings.PackageBlobId)
             or nameof(Settings.PackageFileName)
             or nameof(Settings.EntryFile)
             or nameof(Settings.AllowInteraction)
+            or nameof(Settings.WallpaperEngineLifecycleMode)
             or null
             or ""))
         {
             return;
         }
 
-        try
-        {
-            if (_dispatcher.HasThreadAccess)
-            {
-                ApplyCurrentSettings();
-            }
-            else
-            {
-                await _dispatcher.RunAsync(CoreDispatcherPriority.Normal, ApplyCurrentSettings);
-            }
-        }
-        catch (Exception exception)
-        {
-            _logger.LogError(exception, "无法更新网页组件设置");
-        }
-
-        void ApplyCurrentSettings()
+        await DispatchOnUiThreadAsync(() =>
         {
             if (_loaded && ReferenceEquals(sender, _observedSettings))
             {
                 ApplySettings();
             }
+        }, "无法更新网页组件设置");
+    }
+
+    private async void OnWallpaperEnginePropertyUpdated(object? sender, WallpaperEnginePropertyChangedEventArgs args)
+    {
+        await DispatchOnUiThreadAsync(() =>
+        {
+            if (_loaded && ReferenceEquals(sender, _observedSettings))
+            {
+                PushWallpaperEngineUserProperties(args.IsReset ? null : args.PropertyKey);
+            }
+        }, "无法推送壁纸属性更新");
+    }
+
+    private async Task DispatchOnUiThreadAsync(Action action, string errorMessage)
+    {
+        try
+        {
+            if (_dispatcher.HasThreadAccess)
+            {
+                action();
+            }
+            else
+            {
+                await _dispatcher.RunAsync(CoreDispatcherPriority.Normal, () => action());
+            }
+        }
+        catch (Exception exception)
+        {
+            _logger.LogError(exception, "{Message}", errorMessage);
         }
     }
 
@@ -259,7 +372,15 @@ public sealed class WebView2Component : ComponentBase<WebView2ComponentSettings>
             var address = WebView2ComponentSettings.ParseAddress(settings.Uri);
             return address == null
                 ? null
-                : new ResolvedWebTarget(WebView2SourceMode.Website, address, null, null, null, null, null);
+                : new ResolvedWebTarget(
+                    WebView2SourceMode.Website,
+                    address,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    WallpaperEngineLifecycleMode.Screensaver);
         }
 
         if (ComponentNodeId == Guid.Empty
@@ -278,7 +399,8 @@ public sealed class WebView2Component : ComponentBase<WebView2ComponentSettings>
             zipPath,
             settings.PackageBlobId.Trim().ToLowerInvariant(),
             entryFile,
-            WebView2ComponentSettings.FormatLocalDisplayHost(settings.PackageFileName));
+            WebView2ComponentSettings.FormatLocalDisplayHost(settings.PackageFileName),
+            settings.WallpaperEngineLifecycleMode);
     }
 
     private static bool RequiresWebViewRecreation(ResolvedWebTarget? previous, ResolvedWebTarget next)
@@ -296,7 +418,8 @@ public sealed class WebView2Component : ComponentBase<WebView2ComponentSettings>
         if (next.SourceMode == WebView2SourceMode.LocalPackage)
         {
             return !string.Equals(previous.ZipBlobId, next.ZipBlobId, StringComparison.OrdinalIgnoreCase)
-                || !string.Equals(previous.VirtualHost, next.VirtualHost, StringComparison.OrdinalIgnoreCase);
+                || !string.Equals(previous.VirtualHost, next.VirtualHost, StringComparison.OrdinalIgnoreCase)
+                || previous.LifecycleMode != next.LifecycleMode;
         }
 
         return false;
@@ -429,13 +552,30 @@ public sealed class WebView2Component : ComponentBase<WebView2ComponentSettings>
         _activeTarget = target;
         try
         {
-            ConfigureBrowser(core, view, target, cancellationToken);
+            var isWallpaperEngine = target.SourceMode == WebView2SourceMode.LocalPackage && wallpaperProject != null;
+            _wallpaperProject = isWallpaperEngine ? wallpaperProject : null;
+            _isOnVirtualOrigin = isWallpaperEngine;
+            _lastReportedWallpaperPaused = null;
+
+            ConfigureBrowser(core, view, target, isWallpaperEngine, cancellationToken);
             view.NavigationCompleted += OnNavigationCompleted;
             view.CoreProcessFailed += OnCoreProcessFailed;
 
-            if (target.SourceMode == WebView2SourceMode.LocalPackage && wallpaperProject != null)
+            if (isWallpaperEngine && wallpaperProject != null)
             {
-                var shimScript = WallpaperEngineShimScriptBuilder.BuildInitScript(wallpaperProject);
+                var currentSettings = _observedSettings;
+                var effectiveLanguage = WallpaperEngineLanguageMapper.ResolveLanguageCode(currentSettings?.WallpaperEngineLanguage);
+                var effectivePropsJson = WallpaperEnginePropertySerializer.BuildEffectivePropertiesJson(wallpaperProject, currentSettings);
+                var initiallyPaused = IsEffectivelyPaused;
+                _lastReportedWallpaperPaused = initiallyPaused;
+                var runtimeConfig = new WallpaperEngineRuntimeConfig(
+                    VirtualHost: target.VirtualHost,
+                    LifecycleMode: target.LifecycleMode,
+                    FpsLimit: currentSettings?.WallpaperEngineFpsLimit ?? WebView2ComponentSettings.DefaultWallpaperEngineFpsLimit,
+                    LanguageCode: effectiveLanguage,
+                    InitiallyPaused: initiallyPaused,
+                    EffectivePropertiesJson: effectivePropsJson);
+                var shimScript = WallpaperEngineShimScriptBuilder.BuildInitScript(wallpaperProject, runtimeConfig);
                 await core.AddScriptToExecuteOnDocumentCreatedAsync(shimScript);
                 if (!ReferenceEquals(view, _webView) || !_loaded || cancellationToken.IsCancellationRequested)
                 {
@@ -446,6 +586,10 @@ public sealed class WebView2Component : ComponentBase<WebView2ComponentSettings>
 
             _initializing = false;
             Navigate(view, target.EntryUri);
+            if (isWallpaperEngine)
+            {
+                UpdateWallpaperEngineAudioState();
+            }
         }
         catch (Exception exception)
         {
@@ -459,6 +603,7 @@ public sealed class WebView2Component : ComponentBase<WebView2ComponentSettings>
         CoreWebView2 core,
         WebView2 view,
         ResolvedWebTarget target,
+        bool enableWallpaperEngineBridge,
         CancellationToken cancellationToken)
     {
         var settings = core.Settings;
@@ -467,7 +612,8 @@ public sealed class WebView2Component : ComponentBase<WebView2ComponentSettings>
         settings.AreDefaultScriptDialogsEnabled = false;
         settings.AreDevToolsEnabled = false;
         settings.AreHostObjectsAllowed = false;
-        settings.IsWebMessageEnabled = false;
+        // 仅对检测到 Wallpaper Engine 的本地虚拟主机启用受限 WebMessage，普通网站与非 WE 本地网页始终禁用。
+        settings.IsWebMessageEnabled = enableWallpaperEngineBridge;
         settings.IsZoomControlEnabled = false;
         settings.IsPinchZoomEnabled = false;
 
@@ -477,20 +623,50 @@ public sealed class WebView2Component : ComponentBase<WebView2ComponentSettings>
             core.WebResourceRequested += (_, args) => OnWebResourceRequested(core, view, target, args, cancellationToken);
         }
 
+        if (enableWallpaperEngineBridge)
+        {
+            core.WebMessageReceived += (_, args) => OnWallpaperEngineWebMessageReceived(view, args, cancellationToken);
+        }
+
         core.NavigationStarting += (_, args) =>
         {
             var nextAddress = WebView2ComponentSettings.ParseAddress(args.Uri);
             args.Cancel = nextAddress == null;
-            if (!args.Cancel && ReferenceEquals(view, _webView) && _allowsInteraction)
+            if (!args.Cancel && ReferenceEquals(view, _webView))
             {
-                UpdateSecurityAddress(nextAddress);
+                if (_allowsInteraction)
+                {
+                    UpdateSecurityAddress(nextAddress);
+                }
+
+                if (_wallpaperProject != null)
+                {
+                    HandleWallpaperEngineNavigation(nextAddress);
+                }
             }
         };
         core.SourceChanged += (_, _) =>
         {
-            if (ReferenceEquals(view, _webView) && _allowsInteraction)
+            if (ReferenceEquals(view, _webView))
             {
-                UpdateSecurityAddress(WebView2ComponentSettings.ParseAddress(core.Source));
+                var currentAddress = WebView2ComponentSettings.ParseAddress(core.Source);
+                if (_allowsInteraction)
+                {
+                    UpdateSecurityAddress(currentAddress);
+                }
+
+                if (_wallpaperProject != null)
+                {
+                    var onVirtual = WebView2ComponentSettings.IsVirtualHost(currentAddress, ComponentNodeId);
+                    if (onVirtual != _isOnVirtualOrigin)
+                    {
+                        _isOnVirtualOrigin = onVirtual;
+                        if (!onVirtual)
+                        {
+                            StopWallpaperEngineLiveFeeds();
+                        }
+                    }
+                }
             }
         };
         core.NewWindowRequested += (_, args) => args.Handled = true;
@@ -551,8 +727,125 @@ public sealed class WebView2Component : ComponentBase<WebView2ComponentSettings>
             rangeHeader = null;
         }
 
+        if (WebView2ComponentSettings.TryParseVirtualBlobPath(relativePath, out var blobId, out var blobFileName))
+        {
+            ServeVirtualBlobResource(core, args, blobId, blobFileName, rangeHeader);
+            return;
+        }
+
         var deferral = args.GetDeferral();
         _ = CompleteWebResourceRequestAsync(core, view, target, args, deferral, relativePath, rangeHeader, cancellationToken);
+    }
+
+    private void ServeVirtualBlobResource(
+        CoreWebView2 core,
+        CoreWebView2WebResourceRequestedEventArgs args,
+        string blobId,
+        string blobFileName,
+        string? rangeHeader)
+    {
+        var isAuthorizedBlob = _observedSettings?.WallpaperEngineFileProperties?.Values
+            .Any(asset => string.Equals(asset.BlobId, blobId, StringComparison.OrdinalIgnoreCase)) == true;
+        if (!isAuthorizedBlob)
+        {
+            args.Response = core.Environment.CreateWebResourceResponse(
+                null,
+                404,
+                "Not Found",
+                "Content-Type: text/plain; charset=utf-8");
+            return;
+        }
+
+        var blobPath = BlobUriConverter?.ResolveFilePath(blobId);
+        if (string.IsNullOrWhiteSpace(blobPath))
+        {
+            args.Response = core.Environment.CreateWebResourceResponse(
+                null,
+                404,
+                "Not Found",
+                "Content-Type: text/plain; charset=utf-8");
+            return;
+        }
+
+        var longPath = WebPackageCacheService.ToLongPathIfNeeded(blobPath);
+        if (!File.Exists(longPath))
+        {
+            args.Response = core.Environment.CreateWebResourceResponse(
+                null,
+                404,
+                "Not Found",
+                "Content-Type: text/plain; charset=utf-8");
+            return;
+        }
+
+        try
+        {
+            var fileLength = new FileInfo(longPath).Length;
+            var contentType = WebPackageCacheService.GetContentType(blobFileName);
+            args.Response = CreateFileWebResourceResponse(core, blobPath, contentType, fileLength, rangeHeader);
+        }
+        catch (Exception exception)
+        {
+            _logger.LogWarning(exception, "无法构造壁纸文件属性响应：{BlobId}", blobId);
+            args.Response = core.Environment.CreateWebResourceResponse(
+                null,
+                500,
+                "Internal Server Error",
+                "Content-Type: text/plain; charset=utf-8");
+        }
+    }
+
+    private static CoreWebView2WebResourceResponse CreateFileWebResourceResponse(
+        CoreWebView2 core,
+        string filePath,
+        string contentType,
+        long fileLength,
+        string? rangeHeader)
+    {
+        var fileStream = new FileStream(
+            WebPackageCacheService.ToLongPathIfNeeded(filePath),
+            FileMode.Open,
+            FileAccess.Read,
+            FileShare.Read | FileShare.Delete,
+            bufferSize: 81920,
+            FileOptions.RandomAccess);
+
+        Stream responseStream = fileStream;
+        try
+        {
+            if (WebPackageCacheService.TryParseByteRange(rangeHeader, fileLength, out var start, out var end))
+            {
+                var rangeLength = end - start + 1;
+                responseStream = new SubRangeFileStream(fileStream, start, rangeLength);
+                var headers =
+                    $"Content-Type: {contentType}\r\n" +
+                    $"Content-Length: {rangeLength}\r\n" +
+                    $"Content-Range: bytes {start}-{end}/{fileLength}\r\n" +
+                    "Accept-Ranges: bytes\r\n" +
+                    "Cache-Control: no-cache";
+                return core.Environment.CreateWebResourceResponse(
+                    responseStream.AsRandomAccessStream(),
+                    206,
+                    "Partial Content",
+                    headers);
+            }
+
+            var fullHeaders =
+                $"Content-Type: {contentType}\r\n" +
+                $"Content-Length: {fileLength}\r\n" +
+                "Accept-Ranges: bytes\r\n" +
+                "Cache-Control: no-cache";
+            return core.Environment.CreateWebResourceResponse(
+                responseStream.AsRandomAccessStream(),
+                200,
+                "OK",
+                fullHeaders);
+        }
+        catch
+        {
+            responseStream.Dispose();
+            throw;
+        }
     }
 
     private async Task CompleteWebResourceRequestAsync(
@@ -599,52 +892,12 @@ public sealed class WebView2Component : ComponentBase<WebView2ComponentSettings>
                     return;
                 }
 
-                var fileStream = new FileStream(
-                    WebPackageCacheService.ToLongPathIfNeeded(extracted.FilePath),
-                    FileMode.Open,
-                    FileAccess.Read,
-                    FileShare.Read | FileShare.Delete,
-                    bufferSize: 81920,
-                    FileOptions.RandomAccess);
-
-                Stream responseStream = fileStream;
-                try
-                {
-                    if (WebPackageCacheService.TryParseByteRange(rangeHeader, extracted.FileLength, out var start, out var end))
-                    {
-                        var rangeLength = end - start + 1;
-                        responseStream = new SubRangeFileStream(fileStream, start, rangeLength);
-                        var headers =
-                            $"Content-Type: {extracted.ContentType}\r\n" +
-                            $"Content-Length: {rangeLength}\r\n" +
-                            $"Content-Range: bytes {start}-{end}/{extracted.FileLength}\r\n" +
-                            "Accept-Ranges: bytes\r\n" +
-                            "Cache-Control: no-cache";
-                        args.Response = core.Environment.CreateWebResourceResponse(
-                            responseStream.AsRandomAccessStream(),
-                            206,
-                            "Partial Content",
-                            headers);
-                    }
-                    else
-                    {
-                        var headers =
-                            $"Content-Type: {extracted.ContentType}\r\n" +
-                            $"Content-Length: {extracted.FileLength}\r\n" +
-                            "Accept-Ranges: bytes\r\n" +
-                            "Cache-Control: no-cache";
-                        args.Response = core.Environment.CreateWebResourceResponse(
-                            responseStream.AsRandomAccessStream(),
-                            200,
-                            "OK",
-                            headers);
-                    }
-                }
-                catch
-                {
-                    responseStream.Dispose();
-                    throw;
-                }
+                args.Response = CreateFileWebResourceResponse(
+                    core,
+                    extracted.FilePath,
+                    extracted.ContentType,
+                    extracted.FileLength,
+                    rangeHeader);
             }
             catch (Exception exception)
             {
@@ -739,6 +992,7 @@ public sealed class WebView2Component : ComponentBase<WebView2ComponentSettings>
     {
         var view = _webView;
         var initializing = _initializing;
+        ResetWallpaperEngineBridge();
         DetachSecurityOverlay(view);
         _sessionCts?.Cancel();
         _sessionCts?.Dispose();
@@ -752,6 +1006,424 @@ public sealed class WebView2Component : ComponentBase<WebView2ComponentSettings>
         if (view != null && !initializing)
         {
             CloseWebView(view);
+        }
+    }
+
+    private bool IsEffectivelyPaused =>
+        !_loaded || !_windowVisible || _appSuspended || _sceneDismissing || Visibility != Visibility.Visible;
+
+    private void OnWindowVisibilityChanged(object sender, VisibilityChangedEventArgs args)
+    {
+        _windowVisible = args.Visible;
+        UpdateWallpaperEnginePauseState();
+    }
+
+    private void OnApplicationSuspending(object? sender, SuspendingEventArgs args)
+    {
+        _appSuspended = true;
+        _ = DispatchOnUiThreadAsync(UpdateWallpaperEnginePauseState, "无法同步壁纸挂起状态");
+    }
+
+    private void OnApplicationResuming(object? sender, object args)
+    {
+        _appSuspended = false;
+        _ = DispatchOnUiThreadAsync(UpdateWallpaperEnginePauseState, "无法同步壁纸恢复状态");
+    }
+
+    private void OnComponentVisibilityChanged(DependencyObject sender, DependencyProperty dp) =>
+        UpdateWallpaperEnginePauseState();
+
+    private void OnLifecycleSceneDismissalStarted(object? sender, EventArgs e)
+    {
+        _sceneDismissing = true;
+        UpdateWallpaperEnginePauseState();
+    }
+
+    private void HandleWallpaperEngineNavigation(Uri? nextAddress)
+    {
+        var onVirtual = WebView2ComponentSettings.IsVirtualHost(nextAddress, ComponentNodeId);
+        _isOnVirtualOrigin = onVirtual;
+        _pageRegisteredAudioListener = false;
+        _registeredMediaListeners = MediaListenerFlags.None;
+        _wallpaperMediaAdapter.Reset();
+        _lastReportedWallpaperPaused = null;
+        StopWallpaperEngineLiveFeeds();
+        if (onVirtual)
+        {
+            UpdateWallpaperEngineAudioState();
+        }
+    }
+
+    private void OnWallpaperEngineWebMessageReceived(
+        WebView2 view,
+        CoreWebView2WebMessageReceivedEventArgs args,
+        CancellationToken cancellationToken)
+    {
+        if (!_loaded || !ReferenceEquals(view, _webView) || _wallpaperProject == null || cancellationToken.IsCancellationRequested)
+        {
+            return;
+        }
+
+        if (!Uri.TryCreate(args.Source, UriKind.Absolute, out var sourceUri)
+            || !WebView2ComponentSettings.IsVirtualHost(sourceUri, ComponentNodeId))
+        {
+            return;
+        }
+
+        try
+        {
+            using var doc = JsonDocument.Parse(args.WebMessageAsJson);
+            if (doc.RootElement.ValueKind != JsonValueKind.Object
+                || !doc.RootElement.TryGetProperty("type", out var typeElement)
+                || typeElement.ValueKind != JsonValueKind.String)
+            {
+                return;
+            }
+
+            var messageType = typeElement.GetString();
+            if (string.Equals(messageType, WallpaperEngineShimScriptBuilder.MessageTypeAudioListener, StringComparison.Ordinal))
+            {
+                var active = doc.RootElement.TryGetProperty("active", out var activeEl) && activeEl.ValueKind == JsonValueKind.True;
+                _pageRegisteredAudioListener = active;
+                UpdateWallpaperEngineAudioState();
+            }
+            else if (string.Equals(messageType, WallpaperEngineShimScriptBuilder.MessageTypeMediaListener, StringComparison.Ordinal))
+            {
+                if (!doc.RootElement.TryGetProperty("kind", out var kindEl) || kindEl.ValueKind != JsonValueKind.String)
+                {
+                    return;
+                }
+
+                var active = doc.RootElement.TryGetProperty("active", out var activeEl) && activeEl.ValueKind == JsonValueKind.True;
+                var flag = kindEl.GetString() switch
+                {
+                    "status" => MediaListenerFlags.Status,
+                    "properties" => MediaListenerFlags.Properties,
+                    "thumbnail" => MediaListenerFlags.Thumbnail,
+                    "playback" => MediaListenerFlags.Playback,
+                    "timeline" => MediaListenerFlags.Timeline,
+                    _ => MediaListenerFlags.None
+                };
+                if (flag == MediaListenerFlags.None)
+                {
+                    return;
+                }
+
+                if (active)
+                {
+                    _registeredMediaListeners |= flag;
+                }
+                else
+                {
+                    _registeredMediaListeners &= ~flag;
+                }
+
+                UpdateWallpaperEngineMediaState(active ? flag : MediaListenerFlags.None);
+            }
+        }
+        catch (JsonException)
+        {
+        }
+        catch (Exception exception)
+        {
+            _logger.LogDebug(exception, "处理壁纸 WebMessage 失败");
+        }
+    }
+
+    private void PushWallpaperEngineGeneralProperties()
+    {
+        if (!CanPostToWallpaperEngine || _observedSettings is not { } settings)
+        {
+            return;
+        }
+
+        var language = WallpaperEngineLanguageMapper.ResolveLanguageCode(settings.WallpaperEngineLanguage);
+        var message = WallpaperEngineShimScriptBuilder.BuildGeneralMessage(settings.WallpaperEngineFpsLimit, language);
+        PostWallpaperEngineMessage(message);
+    }
+
+    private void PushWallpaperEngineUserProperties(string? onlyPropertyKey)
+    {
+        if (!CanPostToWallpaperEngine || _wallpaperProject is not { } project)
+        {
+            return;
+        }
+
+        var propsJson = WallpaperEnginePropertySerializer.BuildEffectivePropertiesJson(project, _observedSettings, onlyPropertyKey);
+        if (propsJson == "{}")
+        {
+            return;
+        }
+
+        PostWallpaperEngineMessage(WallpaperEngineShimScriptBuilder.BuildUserPropertiesMessage(propsJson));
+    }
+
+    private void UpdateWallpaperEnginePauseState()
+    {
+        if (_wallpaperProject == null)
+        {
+            return;
+        }
+
+        var paused = IsEffectivelyPaused;
+        if (_lastReportedWallpaperPaused != paused)
+        {
+            _lastReportedWallpaperPaused = paused;
+            if (CanPostToWallpaperEngine)
+            {
+                PostWallpaperEngineMessage(WallpaperEngineShimScriptBuilder.BuildPausedMessage(paused));
+            }
+        }
+
+        UpdateWallpaperEngineAudioState();
+    }
+
+    private void UpdateWallpaperEngineAudioState()
+    {
+        var shouldRunAudio = _loaded
+            && _wallpaperProject != null
+            && _isOnVirtualOrigin
+            && !IsEffectivelyPaused
+            && _audioSpectrum != null
+            && (_pageRegisteredAudioListener || _wallpaperProject.SupportsAudioProcessing);
+
+        if (!shouldRunAudio)
+        {
+            StopWallpaperEngineAudio();
+            return;
+        }
+
+        if (_wallpaperAudioLease == null)
+        {
+            _wallpaperAudioLease = _audioSpectrum!.Acquire();
+            _wallpaperAudioClock.Restart();
+            _lastWallpaperAudioFrame = TimeSpan.Zero;
+        }
+
+        if (_wallpaperAudioTimer == null)
+        {
+            _wallpaperAudioTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1d / 30) };
+            _wallpaperAudioTimer.Tick += OnWallpaperAudioTimerTick;
+        }
+
+        if (!_wallpaperAudioTimer.IsEnabled)
+        {
+            _wallpaperAudioTimer.Start();
+        }
+    }
+
+    private void OnWallpaperAudioTimerTick(object? sender, object e)
+    {
+        if (!CanPostToWallpaperEngine || _audioSpectrum == null || IsEffectivelyPaused)
+        {
+            return;
+        }
+
+        if (!_pageRegisteredAudioListener)
+        {
+            return;
+        }
+
+        var now = _wallpaperAudioClock.Elapsed;
+        var elapsed = now - _lastWallpaperAudioFrame;
+        _lastWallpaperAudioFrame = now;
+        var audioArray = _wallpaperAudioAdapter.BuildAudioArray(_audioSpectrum.State, elapsed, _timeProvider.GetUtcNow());
+        PostWallpaperEngineMessage(WallpaperEngineShimScriptBuilder.BuildAudioMessage(audioArray));
+    }
+
+    private void StopWallpaperEngineAudio()
+    {
+        if (_wallpaperAudioTimer != null)
+        {
+            _wallpaperAudioTimer.Stop();
+            _wallpaperAudioTimer.Tick -= OnWallpaperAudioTimerTick;
+            _wallpaperAudioTimer = null;
+        }
+
+        _wallpaperAudioClock.Stop();
+        _wallpaperAudioAdapter.Reset();
+        _wallpaperAudioLease?.Dispose();
+        _wallpaperAudioLease = null;
+    }
+
+    private void UpdateWallpaperEngineMediaState(MediaListenerFlags newlyRegistered)
+    {
+        var shouldSubscribe = _loaded
+            && _wallpaperProject != null
+            && _isOnVirtualOrigin
+            && _mediaState != null
+            && _registeredMediaListeners != MediaListenerFlags.None;
+
+        if (!shouldSubscribe)
+        {
+            StopWallpaperEngineMedia();
+            return;
+        }
+
+        if (!_mediaSubscribed)
+        {
+            _mediaSubscribed = true;
+            _mediaState!.PropertyChanged += OnWallpaperMediaStateChanged;
+        }
+
+        if (newlyRegistered != MediaListenerFlags.None)
+        {
+            PublishMediaStateToWallpaper(forceFlags: newlyRegistered);
+        }
+    }
+
+    private async void OnWallpaperMediaStateChanged(object? sender, PropertyChangedEventArgs args)
+    {
+        if (Interlocked.Exchange(ref _mediaRefreshQueued, 1) != 0)
+        {
+            return;
+        }
+
+        var generation = _wallpaperBridgeGeneration;
+        try
+        {
+            await _dispatcher.TryRunAsync(CoreDispatcherPriority.Normal, () =>
+            {
+                Interlocked.Exchange(ref _mediaRefreshQueued, 0);
+                if (_loaded && generation == _wallpaperBridgeGeneration && _mediaSubscribed)
+                {
+                    PublishMediaStateToWallpaper(forceFlags: MediaListenerFlags.None);
+                }
+            });
+        }
+        catch (Exception exception)
+        {
+            _logger.LogDebug(exception, "无法调度壁纸媒体状态更新");
+        }
+        finally
+        {
+            Interlocked.Exchange(ref _mediaRefreshQueued, 0);
+        }
+    }
+
+    private void PublishMediaStateToWallpaper(MediaListenerFlags forceFlags)
+    {
+        if (!CanPostToWallpaperEngine || _mediaState == null || _registeredMediaListeners == MediaListenerFlags.None)
+        {
+            return;
+        }
+
+        if ((forceFlags & MediaListenerFlags.Status) != 0)
+        {
+            PostWallpaperEngineMessage(WallpaperEngineShimScriptBuilder.BuildMediaMessage(
+                WallpaperEngineShimScriptBuilder.HostEventMediaStatus,
+                new WallpaperEngineMediaStatusPayload(true)));
+        }
+
+        var state = _mediaState.State;
+        var now = _timeProvider.GetUtcNow();
+        var diff = _wallpaperMediaAdapter.ComputeDiff(state, now, forceAll: false);
+
+        if ((_registeredMediaListeners & MediaListenerFlags.Properties) != 0)
+        {
+            var payload = (forceFlags & MediaListenerFlags.Properties) != 0
+                ? WallpaperEngineMediaAdapter.BuildPropertiesPayload(state)
+                : diff.Properties;
+            if (payload != null)
+            {
+                PostWallpaperEngineMessage(WallpaperEngineShimScriptBuilder.BuildMediaMessage(
+                    WallpaperEngineShimScriptBuilder.HostEventMediaProperties,
+                    payload));
+            }
+        }
+
+        if ((_registeredMediaListeners & MediaListenerFlags.Thumbnail) != 0)
+        {
+            var payload = (forceFlags & MediaListenerFlags.Thumbnail) != 0
+                ? WallpaperEngineMediaAdapter.BuildThumbnailPayload(state)
+                : diff.Thumbnail;
+            if (payload != null)
+            {
+                PostWallpaperEngineMessage(WallpaperEngineShimScriptBuilder.BuildMediaMessage(
+                    WallpaperEngineShimScriptBuilder.HostEventMediaThumbnail,
+                    payload));
+            }
+        }
+
+        if ((_registeredMediaListeners & MediaListenerFlags.Playback) != 0)
+        {
+            var isForced = (forceFlags & MediaListenerFlags.Playback) != 0;
+            var payload = isForced
+                ? WallpaperEngineMediaAdapter.BuildPlaybackPayload(state)
+                : diff.Playback;
+            // 按官方规范：首次注册若当前未播放（STOPPED），不额外发送初始停止事件；状态实际变化时正常发送。
+            if (payload != null && (!isForced || payload.State != WallpaperEngineMediaAdapter.PlaybackStopped))
+            {
+                PostWallpaperEngineMessage(WallpaperEngineShimScriptBuilder.BuildMediaMessage(
+                    WallpaperEngineShimScriptBuilder.HostEventMediaPlayback,
+                    payload));
+            }
+        }
+
+        if ((_registeredMediaListeners & MediaListenerFlags.Timeline) != 0)
+        {
+            var isForced = (forceFlags & MediaListenerFlags.Timeline) != 0;
+            var payload = isForced
+                ? WallpaperEngineMediaAdapter.BuildTimelinePayload(state, now)
+                : diff.Timeline;
+            if (payload != null && (!isForced || state.HasSession && (payload.Duration > 0 || payload.Position > 0)))
+            {
+                PostWallpaperEngineMessage(WallpaperEngineShimScriptBuilder.BuildMediaMessage(
+                    WallpaperEngineShimScriptBuilder.HostEventMediaTimeline,
+                    payload));
+            }
+        }
+    }
+
+    private void StopWallpaperEngineMedia()
+    {
+        if (_mediaSubscribed && _mediaState != null)
+        {
+            _mediaState.PropertyChanged -= OnWallpaperMediaStateChanged;
+        }
+
+        _mediaSubscribed = false;
+        _wallpaperMediaAdapter.Reset();
+    }
+
+    private void StopWallpaperEngineLiveFeeds()
+    {
+        StopWallpaperEngineAudio();
+        StopWallpaperEngineMedia();
+    }
+
+    private void ResetWallpaperEngineBridge()
+    {
+        ++_wallpaperBridgeGeneration;
+        StopWallpaperEngineLiveFeeds();
+        _wallpaperProject = null;
+        _isOnVirtualOrigin = false;
+        _pageRegisteredAudioListener = false;
+        _registeredMediaListeners = MediaListenerFlags.None;
+        _lastReportedWallpaperPaused = null;
+    }
+
+    private bool CanPostToWallpaperEngine =>
+        _loaded
+        && !_initializing
+        && _wallpaperProject != null
+        && _isOnVirtualOrigin
+        && _webView?.CoreWebView2 != null;
+
+    private void PostWallpaperEngineMessage(string json)
+    {
+        if (!CanPostToWallpaperEngine || _webView?.CoreWebView2 is not { } core)
+        {
+            return;
+        }
+
+        try
+        {
+            core.PostWebMessageAsJson(json);
+        }
+        catch (Exception exception)
+        {
+            _logger.LogDebug(exception, "向 Wallpaper Engine 壁纸发送消息失败");
         }
     }
 
@@ -1196,6 +1868,17 @@ public sealed class WebView2Component : ComponentBase<WebView2ComponentSettings>
         return null;
     }
 
+    [Flags]
+    private enum MediaListenerFlags
+    {
+        None = 0,
+        Status = 1 << 0,
+        Properties = 1 << 1,
+        Thumbnail = 1 << 2,
+        Playback = 1 << 3,
+        Timeline = 1 << 4
+    }
+
     private sealed record ResolvedWebTarget(
         WebView2SourceMode SourceMode,
         Uri EntryUri,
@@ -1203,7 +1886,8 @@ public sealed class WebView2Component : ComponentBase<WebView2ComponentSettings>
         string? ZipFilePath,
         string? ZipBlobId,
         string? EntryFile,
-        string? LocalDisplayHost);
+        string? LocalDisplayHost,
+        WallpaperEngineLifecycleMode LifecycleMode);
 
     private sealed class SubRangeFileStream : Stream
     {

@@ -1,7 +1,9 @@
+using System.Globalization;
 using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using Jint;
 using Microsoft.Extensions.Logging.Abstractions;
 using OhMyLockScreen.Controls.Components;
 using OhMyLockScreen.Helpers.UI;
@@ -11,8 +13,12 @@ using OhMyLockScreen.Services.Scene;
 using OhMyLockScreen.Services.WebView;
 using OhMyLockScreen.Shared.Helpers;
 using OhMyLockScreen.Shared.Helpers.Serialization;
+using OhMyLockScreen.Shared.Models.Audio;
+using OhMyLockScreen.Shared.Models.Media;
 using OhMyLockScreen.Shared.Models.Scene;
+using OhMyLockScreen.ViewModels;
 using Windows.Storage;
+using Windows.UI;
 
 internal static class WebView2LocalPackageTests
 {
@@ -293,6 +299,540 @@ internal static class WebView2LocalPackageTests
             var extracted = await cache.EnsureExtractedAsync(importedZipPath!, blobId, importedWebSettings.EntryFile);
             Check(extracted != null && File.ReadAllText(extracted.FilePath).Contains("TestWP", StringComparison.Ordinal),
                 "Imported scene ZIP blob should extract and serve its entry file.");
+        });
+
+        run("WebView2ComponentSettings persists Wallpaper Engine options, notifies ObservableSettingsGraph, and validates virtual blob paths", () =>
+        {
+            var settings = new WebView2ComponentSettings
+            {
+                SourceMode = WebView2SourceMode.LocalPackage,
+                WallpaperEngineFpsLimit = 999
+            };
+            Check(settings.WallpaperEngineLifecycleMode == WallpaperEngineLifecycleMode.Screensaver,
+                "Wallpaper Engine lifecycle mode must default to Screensaver.");
+            Check(settings.WallpaperEngineFpsLimit == WebView2ComponentSettings.MaxWallpaperEngineFpsLimit,
+                "FPS limit must clamp to max bound.");
+
+            var graphChangeCount = 0;
+            using var graph = new ObservableSettingsGraph(settings, (_, _, _) => graphChangeCount++);
+
+            settings.WallpaperEngineLifecycleMode = WallpaperEngineLifecycleMode.Wallpaper;
+            settings.WallpaperEngineFpsLimit = 45;
+            settings.WallpaperEngineLanguage = "zh-chs";
+            using (var doc = JsonDocument.Parse("2.5"))
+            {
+                settings.SetWallpaperEngineProperty("speed", doc.RootElement);
+            }
+
+            var blobId = new string('b', 64);
+            settings.SetWallpaperEngineFileProperty("bgimage", blobId, "my photo.png");
+            Check(graphChangeCount >= 5, "ObservableSettingsGraph must observe all Wallpaper Engine property mutations.");
+
+            using var buffer = new MemoryStream();
+            ConfigureFileHelper.SaveConfig(buffer, settings);
+            buffer.Position = 0;
+            var reloaded = ConfigureFileHelper.LoadConfigUnWrapped<WebView2ComponentSettings>(buffer);
+            Check(reloaded.WallpaperEngineLifecycleMode == WallpaperEngineLifecycleMode.Wallpaper
+                && reloaded.WallpaperEngineFpsLimit == 45
+                && reloaded.WallpaperEngineLanguage == "zh-chs"
+                && reloaded.WallpaperEngineProperties!["speed"].GetDouble() == 2.5
+                && reloaded.WallpaperEngineFileProperties!["bgimage"].BlobId == blobId
+                && reloaded.WallpaperEngineFileProperties["bgimage"].FileName == "my photo.png",
+                "Wallpaper Engine settings must survive JSON round-trip.");
+
+            var virtualProp = WebView2ComponentSettings.BuildVirtualBlobPropertyValue(blobId, "my photo.png");
+            Check(virtualProp == $"__omls_blob__/{blobId}/my%20photo.png", "Virtual blob value must URL-encode file name.");
+            Check(WebView2ComponentSettings.TryParseVirtualBlobPath($"__omls_blob__/{blobId}/my photo.png", out var parsedId, out var parsedName)
+                && parsedId == blobId && parsedName == "my photo.png",
+                "Valid virtual blob path should parse.");
+            Check(!WebView2ComponentSettings.TryParseVirtualBlobPath("__omls_blob__/short/a.png", out _, out _),
+                "Non-SHA256 virtual blob ID must be rejected.");
+            Check(!WebView2ComponentSettings.TryParseVirtualBlobPath($"__omls_blob__/{blobId}/..", out _, out _),
+                "Traversal segment in virtual blob path must be rejected.");
+        });
+
+        run("WebPackageArchiveInspector parses full Wallpaper Engine properties, sorting, localization, and supportsAudio", () =>
+        {
+            const string projectJson = """
+                {
+                  "title": "Synthwave",
+                  "type": "web",
+                  "file": "index.html",
+                  "general": {
+                    "supportsaudioprocessing": true,
+                    "properties": {
+                      "second_slider": { "type": "slider", "text": "user_speed", "order": 20, "min": 0, "max": 10, "fraction": true, "precision": 3, "value": 1.25 },
+                      "first_toggle": { "type": "bool", "text": "user_enable", "order": 10, "value": true },
+                      "style_combo": {
+                        "type": "combo",
+                        "text": "user_style",
+                        "order": 30,
+                        "condition": "first_toggle.value == true",
+                        "value": "neon",
+                        "options": [
+                          { "label": "user_style_neon", "value": "neon" },
+                          { "label": "user_style_retro", "value": "retro" }
+                        ]
+                      },
+                      "adv_group": { "type": "group", "text": "Advanced", "order": 40 },
+                      "custom_bg": { "type": "file", "fileType": "image", "text": "Background", "order": 41, "value": "" },
+                      "adv_end": { "type": "groupend", "order": 42 }
+                    },
+                    "localization": {
+                      "en-us": {
+                        "user_speed": "Speed",
+                        "user_enable": "**Enable** Effects",
+                        "user_style": "Style",
+                        "user_style_neon": "Neon",
+                        "user_style_retro": "Retro"
+                      },
+                      "zh-chs": {
+                        "user_speed": "速度",
+                        "user_enable": "**启用**特效",
+                        "user_style": "风格",
+                        "user_style_neon": "霓虹",
+                        "user_style_retro": "复古"
+                      }
+                    }
+                  }
+                }
+                """;
+            var zip = CreateZipBytes(("project.json", projectJson), ("index.html", "<html></html>"));
+            using var ms = new MemoryStream(zip);
+            var inspected = WebPackageArchiveInspector.Inspect(ms);
+            var wp = inspected.WallpaperEngineProject!;
+            Check(wp.SupportsAudioProcessing, "supportsaudioprocessing should be parsed.");
+            Check(wp.PropertyDefinitions.Count == 6, "All 6 property/layout definitions should be parsed.");
+            Check(wp.PropertyDefinitions[0].Key == "first_toggle"
+                && wp.PropertyDefinitions[1].Key == "second_slider"
+                && wp.PropertyDefinitions[2].Key == "style_combo",
+                "Properties must be sorted by order.");
+            Check(WallpaperEngineLanguageMapper.ResolveLocalizedText(wp, "zh-chs", "user_enable") == "启用特效",
+                "Chinese localization and Markdown stripping should work.");
+            Check(WallpaperEngineLanguageMapper.ResolveLocalizedText(wp, "ja-jp", "user_speed") == "Speed",
+                "Missing language should fall back to en-us.");
+            Check(WallpaperEngineLanguageMapper.ResolveLanguageCode(null, new CultureInfo("zh-CN")) == "zh-chs",
+                "zh-CN must map to zh-chs.");
+            Check(WallpaperEngineLanguageMapper.ResolveLanguageCode(null, new CultureInfo("zh-TW")) == "zh-cht",
+                "zh-TW must map to zh-cht.");
+            Check(WallpaperEngineLanguageMapper.ResolveLanguageCode(null, new CultureInfo("en-GB")) == "en-us",
+                "en-GB must map to en-us.");
+        });
+
+        run("WallpaperEngineColorHelper and WallpaperEngineConditionEvaluator handle valid and invalid inputs", () =>
+        {
+            Check(WallpaperEngineColorHelper.TryParse("1 0.5 0", out var parsedColor)
+                && parsedColor.R == 255 && parsedColor.G == 128 && parsedColor.B == 0,
+                "Normalized RGB should convert to Color.");
+            Check(WallpaperEngineColorHelper.FormatHex(parsedColor) == "#FF8000", "Hex formatting mismatch.");
+            var roundTripped = WallpaperEngineColorHelper.FormatWallpaperColor(Color.FromArgb(255, 255, 0, 128));
+            Check(WallpaperEngineColorHelper.TryParse(roundTripped, out var parsedBack)
+                && parsedBack.R == 255 && parsedBack.G == 0 && parsedBack.B == 128,
+                "Color format round-trip should preserve byte channels.");
+
+            using var dTrue = JsonDocument.Parse("true");
+            using var dNum = JsonDocument.Parse("5");
+            using var dStr = JsonDocument.Parse("\"https://example.com/a,b\"");
+            var map = new Dictionary<string, JsonElement>
+            {
+                ["showclock"] = dTrue.RootElement.Clone(),
+                ["speed"] = dNum.RootElement.Clone(),
+                ["url"] = dStr.RootElement.Clone()
+            };
+
+            Check(WallpaperEngineConditionEvaluator.Evaluate("showclock.value == true && speed.value > 2", map),
+                "Compound boolean/numeric condition should evaluate true.");
+            Check(!WallpaperEngineConditionEvaluator.Evaluate("showclock.value && speed.value < 2", map),
+                "False numeric branch should evaluate false.");
+            Check(WallpaperEngineConditionEvaluator.Evaluate("url.value.startsWith(\"https://\") && url.value.includes(\"example\")", map),
+                "String methods should evaluate properly.");
+            Check(WallpaperEngineConditionEvaluator.Evaluate("url.value.split(\",\").length == 2", map),
+                "String split and length should evaluate properly.");
+            Check(!WallpaperEngineConditionEvaluator.Evaluate("missing.value == true", map),
+                "Missing property equality with true should evaluate false.");
+            Check(WallpaperEngineConditionEvaluator.Evaluate("!missing.value", map),
+                "Negated missing property should evaluate true.");
+            Check(WallpaperEngineConditionEvaluator.Evaluate("window.alert(1)", map),
+                "Disallowed globals/syntax errors must be ignored and keep property visible (true).");
+        });
+
+        run("WallpaperEngineAudioAdapter and WallpaperEngineMediaAdapter convert shared service snapshots accurately", () =>
+        {
+            var audioAdapter = new WallpaperEngineAudioAdapter();
+            var powers = new float[2049];
+            // 模拟正常音乐音量下的低频信号（原始单频段线性幅值 0.05）与中高频信号（原始线性幅值 0.01）。
+            powers[10] = 0.0025f;
+            powers[200] = 0.0001f;
+            var now = DateTimeOffset.UtcNow;
+            var snapshot = new AudioSpectrumSnapshot { IsAvailable = true, Power = powers, SampleRate = 48000, Timestamp = now };
+            var arr = audioAdapter.BuildAudioArray(snapshot, TimeSpan.FromMilliseconds(200), now);
+            Check(arr.Length == 128, "Audio array must have 128 elements.");
+            Check(arr[0..64].SequenceEqual(arr[64..128]), "Left and right channels should mirror mono spectrum.");
+            var bassPeak = arr[0..20].Max();
+            var midHighPeak = arr[30..64].Max();
+            Check(bassPeak is > 0.15 and < 0.40, $"Calibrated bass amplitude should sit in natural WE range (got {bassPeak}).");
+            Check(midHighPeak is > 0.04 and < 0.20, $"Calibrated mid/high amplitude should remain visible without dB inflation (got {midHighPeak}).");
+
+            // 线性比例验证：输入功率增至 4 倍（幅值 2 倍）时输出线性翻倍。
+            var louderAdapter = new WallpaperEngineAudioAdapter();
+            var louderPowers = new float[2049];
+            louderPowers[10] = powers[10] * 4f;
+            louderPowers[200] = powers[200] * 4f;
+            var louderArr = louderAdapter.BuildAudioArray(
+                new AudioSpectrumSnapshot { IsAvailable = true, Power = louderPowers, SampleRate = 48000, Timestamp = now },
+                TimeSpan.FromMilliseconds(200),
+                now);
+            var ratio = louderArr[0..20].Max() / bassPeak;
+            Check(ratio is > 1.9 and < 2.1, $"Output must scale linearly with signal amplitude (expected ~2.0x, got {ratio:F3}x).");
+
+            double[] silent = [];
+            for (var step = 0; step < 3; step++)
+            {
+                silent = audioAdapter.BuildAudioArray(AudioSpectrumSnapshot.Unavailable, TimeSpan.FromSeconds(1), now);
+            }
+            Check(silent.All(v => v == 0), "Sustained silence frames with unavailable audio should settle to zero.");
+
+            var mediaAdapter = new WallpaperEngineMediaAdapter();
+            var pngHeader = new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00 };
+            var playingState = new MediaState
+            {
+                HasSession = true,
+                IsPlaying = true,
+                PlaybackStatus = MediaPlaybackStatus.Playing,
+                Title = "Song A",
+                Artist = "Artist A",
+                Subtitle = "Sub",
+                AlbumTitle = "Album A",
+                AlbumArtist = "Album Artist",
+                Genres = "Pop、Electronic",
+                PlaybackType = "Music",
+                Cover = pngHeader,
+                ThemeColor = 0xFF102030,
+                StartTime = TimeSpan.Zero,
+                EndTime = TimeSpan.FromSeconds(180),
+                Position = TimeSpan.FromSeconds(42),
+                LastUpdatedTime = now
+            };
+            var diff1 = mediaAdapter.ComputeDiff(playingState, now);
+            Check(diff1.Properties != null && diff1.Properties.Title == "Song A"
+                && diff1.Properties.Genres == "Pop, Electronic" && diff1.Properties.ContentType == "music",
+                "Media properties should map cleanly.");
+            Check(diff1.Playback != null && diff1.Playback.State == WallpaperEngineMediaAdapter.PlaybackPlaying,
+                "Playing state should map to PLAYBACK_PLAYING (1).");
+            Check(diff1.Thumbnail != null
+                && diff1.Thumbnail.Thumbnail.StartsWith("data:image/png;base64,", StringComparison.Ordinal)
+                && diff1.Thumbnail.PrimaryColor == "#102030"
+                && diff1.Thumbnail.HighContrastColor == "#FFFFFF",
+                "Thumbnail should emit PNG data URL and dark-background white contrast color.");
+            Check(diff1.Timeline != null && diff1.Timeline.Position == 42 && diff1.Timeline.Duration == 180,
+                "Timeline should report whole seconds.");
+
+            var diffSame = mediaAdapter.ComputeDiff(playingState, now);
+            Check(diffSame.Properties == null && diffSame.Thumbnail == null && diffSame.Playback == null && diffSame.Timeline == null,
+                "Identical media snapshot must produce empty diff.");
+
+            var diffEmpty = mediaAdapter.ComputeDiff(MediaState.Empty, now);
+            Check(diffEmpty.Playback != null && diffEmpty.Playback.State == WallpaperEngineMediaAdapter.PlaybackStopped
+                && diffEmpty.Thumbnail != null && diffEmpty.Thumbnail.Thumbnail == "data:image/png;base64,"
+                && diffEmpty.Thumbnail.PrimaryColor == "#000000" && diffEmpty.Thumbnail.HighContrastColor == "#000000",
+                "Empty session must emit STOPPED and WE-compliant empty thumbnail payload.");
+        });
+
+        run("WallpaperEngineShimScriptBuilder script executes cleanly in JS engine with full API and placeholders", () =>
+        {
+            var project = new WallpaperEngineProjectInfo(
+                "Test",
+                "project.json",
+                "index.html",
+                """{"speed":{"type":"slider","value":3}}""",
+                SupportsAudioProcessing: true);
+            var config = new WallpaperEngineRuntimeConfig(
+                VirtualHost: "112233445566778899aabbccddeeff00.webview-component",
+                LifecycleMode: WallpaperEngineLifecycleMode.Screensaver,
+                FpsLimit: 48,
+                LanguageCode: "zh-chs",
+                InitiallyPaused: false,
+                EffectivePropertiesJson: """{"speed":{"type":"slider","value":3}}""");
+
+            var script = WallpaperEngineShimScriptBuilder.BuildInitScript(project, config);
+
+            var engine = new Engine();
+            engine.Execute("""
+                var window = globalThis;
+                var postedMessages = [];
+                var messageHandlers = [];
+                var timeouts = [];
+                var loadHandlers = [];
+                window.location = { origin: 'https://112233445566778899aabbccddeeff00.webview-component' };
+                window.document = { readyState: 'complete', addEventListener: function() {} };
+                window.addEventListener = function(name, fn) { if (name === 'load') loadHandlers.push(fn); };
+                window.setTimeout = function(fn) { timeouts.push(fn); };
+                window.chrome = {
+                    webview: {
+                        postMessage: function(msg) { postedMessages.push(msg); },
+                        addEventListener: function(name, fn) { if (name === 'message') messageHandlers.push(fn); }
+                    }
+                };
+                function flushTimers() {
+                    while (timeouts.length > 0) {
+                        var fn = timeouts.shift();
+                        fn();
+                    }
+                }
+                function deliverHostMessage(jsonText) {
+                    var parsed = JSON.parse(jsonText);
+                    for (var i = 0; i < messageHandlers.length; i++) {
+                        messageHandlers[i]({ data: parsed });
+                    }
+                }
+                """);
+
+            engine.Execute(script);
+
+            Check(engine.Evaluate("window.wallpaperGetUtilities().isScreensaver()").AsBoolean(),
+                "isScreensaver() should return true in Screensaver mode.");
+            Check(!engine.Evaluate("window.wallpaperGetUtilities().isWallpaper()").AsBoolean(),
+                "isWallpaper() should return false in Screensaver mode.");
+            Check(engine.Evaluate("window.wallpaperMediaIntegration.PLAYBACK_STOPPED").AsNumber() == 0
+                && engine.Evaluate("window.wallpaperMediaIntegration.PLAYBACK_PLAYING").AsNumber() == 1
+                && engine.Evaluate("window.wallpaperMediaIntegration.PLAYBACK_PAUSED").AsNumber() == 2,
+                "wallpaperMediaIntegration constants must match WE spec.");
+
+            engine.Execute("""
+                var receivedGeneral = null;
+                var receivedProps = null;
+                var pausedStates = [];
+                var receivedAudio = null;
+                var receivedMediaTitle = null;
+                var randomFileResult = 'unset';
+                var cueDeviceCount = -1;
+
+                window.wallpaperPropertyListener = {
+                    applyGeneralProperties: function(p) { receivedGeneral = p; },
+                    applyUserProperties: function(p) { receivedProps = p; },
+                    setPaused: function(isPaused) { pausedStates.push(isPaused); }
+                };
+                window.wallpaperRegisterAudioListener(function(arr) { receivedAudio = arr; });
+                window.wallpaperRegisterMediaPropertiesListener(function(ev) { receivedMediaTitle = ev.title; });
+                window.wallpaperRequestRandomFileForProperty('dir1', function(k, path) { randomFileResult = k + ':' + path; });
+                window.cue.getDeviceCount(function(c) { cueDeviceCount = c; });
+                window.wpPlugins.led.setAllDevicesByImageData('', 1, 1);
+                flushTimers();
+                """);
+
+            Check(engine.Evaluate("receivedGeneral.fps").AsNumber() == 48
+                && engine.Evaluate("receivedGeneral.language").AsString() == "zh-chs",
+                "Initial applyGeneralProperties should receive fps and language.");
+            Check(engine.Evaluate("receivedProps.speed.value").AsNumber() == 3,
+                "Initial applyUserProperties should receive effective properties.");
+            Check(engine.Evaluate("randomFileResult").AsString() == "dir1:",
+                "wallpaperRequestRandomFileForProperty placeholder should asynchronously return empty path.");
+            Check(engine.Evaluate("cueDeviceCount").AsNumber() == 0,
+                "window.cue.getDeviceCount placeholder should return 0.");
+
+            var pauseMsg = WallpaperEngineShimScriptBuilder.BuildPausedMessage(true);
+            var resumeMsg = WallpaperEngineShimScriptBuilder.BuildPausedMessage(false);
+            var audioMsg = WallpaperEngineShimScriptBuilder.BuildAudioMessage([0.5, 0.25]);
+            var mediaMsg = WallpaperEngineShimScriptBuilder.BuildMediaMessage(
+                WallpaperEngineShimScriptBuilder.HostEventMediaProperties,
+                new WallpaperEngineMediaPropertiesPayload("Track X", "Artist X", "", "", "", "", "music"));
+
+            engine.Invoke("deliverHostMessage", pauseMsg);
+            engine.Invoke("deliverHostMessage", audioMsg);
+            Check(engine.Evaluate("receivedAudio === null").AsBoolean(),
+                "Audio listener must be suppressed while wallpaper is paused.");
+
+            engine.Invoke("deliverHostMessage", resumeMsg);
+            engine.Invoke("deliverHostMessage", audioMsg);
+            engine.Invoke("deliverHostMessage", mediaMsg);
+            Check(engine.Evaluate("pausedStates.length === 2 && pausedStates[0] === true && pausedStates[1] === false").AsBoolean(),
+                "setPaused should receive pause and resume transitions.");
+            Check(engine.Evaluate("receivedAudio && receivedAudio.length === 2 && receivedAudio[0] === 0.5").AsBoolean(),
+                "Audio listener should receive pushed array once resumed.");
+            Check(engine.Evaluate("receivedMediaTitle").AsString() == "Track X",
+                "Media properties listener should receive pushed media metadata.");
+        });
+
+        run("WallpaperEngineShimScriptBuilder defers initial properties, audio, and media until after window.onload completes", () =>
+        {
+            var project = new WallpaperEngineProjectInfo(
+                "DeferredLoadTest",
+                "project.json",
+                "index.html",
+                """{"speed":{"type":"slider","value":7}}""",
+                SupportsAudioProcessing: true);
+            var config = new WallpaperEngineRuntimeConfig(
+                VirtualHost: "112233445566778899aabbccddeeff00.webview-component",
+                LifecycleMode: WallpaperEngineLifecycleMode.Screensaver,
+                FpsLimit: 60,
+                LanguageCode: "zh-chs",
+                InitiallyPaused: false,
+                EffectivePropertiesJson: """{"speed":{"type":"slider","value":7}}""");
+
+            var script = WallpaperEngineShimScriptBuilder.BuildInitScript(project, config);
+
+            var engine = new Engine();
+            engine.Execute("""
+                var window = globalThis;
+                var messageHandlers = [];
+                var timeouts = [];
+                var loadHandlers = [];
+                window.location = { origin: 'https://112233445566778899aabbccddeeff00.webview-component' };
+                window.document = { readyState: 'loading', addEventListener: function() {} };
+                window.addEventListener = function(name, fn) { if (name === 'load') loadHandlers.push(fn); };
+                window.setTimeout = function(fn) { timeouts.push(fn); };
+                window.chrome = {
+                    webview: {
+                        postMessage: function() {},
+                        addEventListener: function(name, fn) { if (name === 'message') messageHandlers.push(fn); }
+                    }
+                };
+                function flushTimers() {
+                    while (timeouts.length > 0) {
+                        var fn = timeouts.shift();
+                        fn();
+                    }
+                }
+                function deliverHostMessage(jsonText) {
+                    var parsed = JSON.parse(jsonText);
+                    for (var i = 0; i < messageHandlers.length; i++) {
+                        messageHandlers[i]({ data: parsed });
+                    }
+                }
+                function fireWindowLoad() {
+                    window.document.readyState = 'complete';
+                    for (var i = 0; i < loadHandlers.length; i++) {
+                        loadHandlers[i]();
+                    }
+                    if (typeof window.onload === 'function') {
+                        window.onload();
+                    }
+                }
+                """);
+
+            engine.Execute(script);
+
+            // 模拟壁纸在脚本解析期（window.onload 之前）注册监听，且 applyUserProperties / audioListener 依赖 window.onload 初始化的 canvas/createVector。
+            engine.Execute("""
+                var canvasInitialized = false;
+                var appliedCount = 0;
+                var appliedWhileCanvasReady = false;
+                var audioCallsBeforeLoad = 0;
+                var audioCallsAfterLoad = 0;
+                var mediaTitle = '';
+
+                window.wallpaperPropertyListener = {
+                    applyUserProperties: function(props) {
+                        appliedCount++;
+                        if (!canvasInitialized) {
+                            throw new Error('canvas not initialized yet');
+                        }
+                        if (props.speed && props.speed.value === 7) {
+                            appliedWhileCanvasReady = true;
+                        }
+                    }
+                };
+                window.wallpaperRegisterAudioListener(function(arr) {
+                    if (!canvasInitialized) {
+                        audioCallsBeforeLoad++;
+                    } else {
+                        audioCallsAfterLoad++;
+                    }
+                });
+                window.wallpaperRegisterMediaPropertiesListener(function(ev) {
+                    mediaTitle = ev.title;
+                });
+                window.onload = function() {
+                    canvasInitialized = true;
+                };
+                """);
+
+            // 在 window.load 之前刷新定时器并投递音频/媒体消息，不得提前触发页面回调。
+            var earlyAudio = WallpaperEngineShimScriptBuilder.BuildAudioMessage([0.2, 0.3]);
+            var earlyMedia = WallpaperEngineShimScriptBuilder.BuildMediaMessage(
+                WallpaperEngineShimScriptBuilder.HostEventMediaProperties,
+                new WallpaperEngineMediaPropertiesPayload("EarlyTrack", "EarlyArtist", "", "", "", "", "music"));
+            engine.Invoke("deliverHostMessage", earlyAudio);
+            engine.Invoke("deliverHostMessage", earlyMedia);
+            engine.Execute("flushTimers();");
+
+            Check(engine.Evaluate("appliedCount").AsNumber() == 0,
+                "applyUserProperties must NOT fire before window.load completes.");
+            Check(engine.Evaluate("audioCallsBeforeLoad").AsNumber() == 0,
+                "Audio listener must NOT fire before window.load completes.");
+            Check(engine.Evaluate("mediaTitle").AsString() == string.Empty,
+                "Media listener must NOT fire before window.load completes.");
+
+            // 触发 window.load（先执行所有 load 监听与 window.onload，再在下一宏任务派发 WE 事件）。
+            engine.Execute("fireWindowLoad();");
+            Check(engine.Evaluate("appliedCount").AsNumber() == 0,
+                "applyUserProperties should defer via macrotask until after window.onload completes.");
+            engine.Execute("flushTimers();");
+
+            Check(engine.Evaluate("appliedCount === 1 && appliedWhileCanvasReady === true").AsBoolean(),
+                "applyUserProperties must execute once after window.onload with canvas ready.");
+            Check(engine.Evaluate("mediaTitle").AsString() == "EarlyTrack",
+                "Buffered media state arriving before load must flush right after load.");
+
+            engine.Invoke("deliverHostMessage", earlyAudio);
+            Check(engine.Evaluate("audioCallsAfterLoad").AsNumber() == 1,
+                "Audio frames arriving after window.load must be delivered normally.");
+        });
+
+        run("WallpaperEngineSettingsViewModel manages grouping, condition visibility, localization, and reset", () =>
+        {
+            const string projectJson = """
+                {
+                  "title": "Clock",
+                  "type": "web",
+                  "file": "index.html",
+                  "general": {
+                    "properties": {
+                      "showclock": { "type": "bool", "text": "user_show", "order": 1, "value": false },
+                      "grp": { "type": "group", "text": "user_group", "order": 2 },
+                      "format24": { "type": "bool", "text": "user_24h", "order": 3, "condition": "showclock.value == true", "value": true },
+                      "grp_end": { "type": "groupend", "order": 4 },
+                      "accent": { "type": "color", "text": "Accent", "order": 5, "value": "1 0 0" }
+                    },
+                    "localization": {
+                      "en-us": { "user_show": "Show Clock", "user_group": "Clock Options", "user_24h": "24H" },
+                      "zh-chs": { "user_show": "显示时钟", "user_group": "时钟选项", "user_24h": "24小时制" }
+                    }
+                  }
+                }
+                """;
+            using var ms = new MemoryStream(CreateZipBytes(("project.json", projectJson), ("index.html", "<html></html>")));
+            var project = WebPackageArchiveInspector.Inspect(ms).WallpaperEngineProject!;
+            var settings = new WebView2ComponentSettings { WallpaperEngineLanguage = "zh-chs" };
+
+            var vm = new WallpaperEngineSettingsViewModel();
+            vm.Configure(settings, project, blobUriConverter: null);
+
+            Check(vm.IsActive && vm.HasCustomProperties, "ViewModel should activate with custom properties.");
+            Check(vm.Items.Count == 3 && vm.Items[1].Kind == WallpaperEnginePropertyKind.Group && vm.Items[1].Children.Count == 1,
+                "Group should contain format24 child.");
+            Check(vm.Items[0].Label == "显示时钟" && vm.Items[1].Label == "时钟选项",
+                "Labels should localize to zh-chs.");
+            Check(!vm.Items[1].IsConditionVisible && !vm.Items[1].Children[0].IsConditionVisible,
+                "Conditional property and its group should hide when showclock is false.");
+
+            vm.Items[0].BoolValue = true;
+            Check(settings.WallpaperEngineProperties!["showclock"].GetBoolean(),
+                "Toggling ViewModel bool should write back to settings.");
+            Check(vm.Items[1].IsConditionVisible && vm.Items[1].Children[0].IsConditionVisible,
+                "Enabling showclock should reveal conditional child and group.");
+
+            vm.SelectedLanguageOption = vm.LanguageOptions.First(o => o.Code == "en-us");
+            Check(vm.Items[0].Label == "Show Clock" && settings.WallpaperEngineLanguage == "en-us",
+                "Switching language should update settings and re-localize labels.");
+
+            vm.Items[2].ColorValue = Color.FromArgb(255, 0, 255, 0);
+            Check(settings.WallpaperEngineProperties["accent"].GetString() == "0 1 0",
+                "Changing color should write Wallpaper Engine RGB string.");
+
+            vm.ResetCustomPropertiesCommand.Execute(null);
+            Check(settings.WallpaperEngineProperties == null && !vm.Items[0].BoolValue && vm.Items[2].ColorHex == "#FF0000",
+                "Reset should clear overrides and restore defaults.");
         });
     }
 

@@ -50,6 +50,7 @@
     <Compile Remove="../../OhMyLockScreen/Controls/Components/WebView2Component.cs" />
     <Compile Remove="../../OhMyLockScreen/Controls/Components/WebView2SecurityOverlay.xaml.cs" />
     <Compile Remove="../../OhMyLockScreen/Controls/Components/WebPackageFilePickerDrawer.xaml.cs" />
+    <Compile Remove="../../OhMyLockScreen/Controls/Components/WallpaperEnginePropertyTemplateSelector.cs" />
     <Compile Remove="../../OhMyLockScreen.Shared/Controls/Scene/ComponentPresenter.Stripes.cs" />
     <Compile Remove="../../OhMyLockScreen.Shared/Controls/Media/**/*.cs" />
     <Compile Remove="../../OhMyLockScreen/Controls/Components/MediaComponent.cs" />

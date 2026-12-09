@@ -2,9 +2,13 @@ using System.ComponentModel;
 using OhMyLockScreen.Models.Scene;
 using OhMyLockScreen.Services.WebView;
 using OhMyLockScreen.Shared;
+using OhMyLockScreen.Shared.Controls.UI;
+using OhMyLockScreen.ViewModels;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
 using Windows.UI.Xaml.Media;
+using ColorPicker = Microsoft.UI.Xaml.Controls.ColorPicker;
+using ColorChangedEventArgs = Microsoft.UI.Xaml.Controls.ColorChangedEventArgs;
 
 namespace OhMyLockScreen.Controls.Components;
 
@@ -26,6 +30,9 @@ public sealed partial class WebView2SettingsControl : WebView2SettingsControlBas
     private WebPackageInspectionResult? _currentInspection;
     private bool _loaded;
     private bool _syncingUi;
+    private bool _syncingColorPicker;
+
+    public WallpaperEngineSettingsViewModel WallpaperEngine { get; } = new();
 
     public WebView2SettingsControl()
     {
@@ -47,6 +54,7 @@ public sealed partial class WebView2SettingsControl : WebView2SettingsControlBas
         _loaded = false;
         PackagePicker.InvalidateSelection();
         ObserveSettings(null);
+        WallpaperEngine.Clear();
     }
 
     protected override void OnSettingsChanged()
@@ -62,6 +70,7 @@ public sealed partial class WebView2SettingsControl : WebView2SettingsControlBas
     protected override void OnBlobUriConverterChanged()
     {
         Bindings.Update();
+        WallpaperEngine.UpdateBlobUriConverter(BlobUriConverter);
         RefreshLocalPackageState();
     }
 
@@ -83,6 +92,16 @@ public sealed partial class WebView2SettingsControl : WebView2SettingsControlBas
     {
         if (_syncingUi)
         {
+            return;
+        }
+
+        if (args.PropertyName is nameof(WebView2ComponentSettings.WallpaperEngineLifecycleMode)
+            or nameof(WebView2ComponentSettings.WallpaperEngineFpsLimit)
+            or nameof(WebView2ComponentSettings.WallpaperEngineLanguage)
+            or nameof(WebView2ComponentSettings.WallpaperEngineProperties)
+            or nameof(WebView2ComponentSettings.WallpaperEngineFileProperties))
+        {
+            WallpaperEngine.SyncFromSettings();
             return;
         }
 
@@ -142,11 +161,17 @@ public sealed partial class WebView2SettingsControl : WebView2SettingsControlBas
         LocalPackageErrorText.Visibility = Visibility.Collapsed;
         LocalPackageErrorText.Text = string.Empty;
 
+        if (settings.SourceMode != WebView2SourceMode.LocalPackage)
+        {
+            WallpaperEngine.Clear();
+        }
+
         if (string.IsNullOrWhiteSpace(settings.PackageBlobId))
         {
             PackageStatusText.Text = "尚未选择网页资源包";
             ToolTipService.SetToolTip(PackageStatusText, null);
             EntryFilePanel.Visibility = Visibility.Collapsed;
+            WallpaperEngine.Clear();
             return;
         }
 
@@ -165,6 +190,7 @@ public sealed partial class WebView2SettingsControl : WebView2SettingsControlBas
         if (string.IsNullOrWhiteSpace(zipPath))
         {
             SelectEntryFileButton.IsEnabled = false;
+            WallpaperEngine.Clear();
             if (BlobUriConverter != null)
             {
                 ShowLocalError("当前场景中找不到所选的网页资源包，请重新导入。");
@@ -185,6 +211,18 @@ public sealed partial class WebView2SettingsControl : WebView2SettingsControlBas
                     ? "已检测到 Wallpaper Engine 网页壁纸"
                     : $"Wallpaper Engine 壁纸：{wp.Title}";
                 WallpaperEngineHintPanel.Visibility = Visibility.Visible;
+                if (settings.SourceMode == WebView2SourceMode.LocalPackage)
+                {
+                    WallpaperEngine.Configure(settings, wp, BlobUriConverter);
+                }
+                else
+                {
+                    WallpaperEngine.Clear();
+                }
+            }
+            else
+            {
+                WallpaperEngine.Clear();
             }
 
             if (string.IsNullOrWhiteSpace(settings.EntryFile))
@@ -199,6 +237,7 @@ public sealed partial class WebView2SettingsControl : WebView2SettingsControlBas
         catch (Exception exception)
         {
             SelectEntryFileButton.IsEnabled = false;
+            WallpaperEngine.Clear();
             ShowLocalError(exception.Message);
         }
     }
@@ -282,12 +321,18 @@ public sealed partial class WebView2SettingsControl : WebView2SettingsControlBas
             }
         }
 
+        var isDifferentPackage = !string.Equals(settings.PackageBlobId, blobId, StringComparison.OrdinalIgnoreCase);
+
         _syncingUi = true;
         try
         {
             settings.PackageBlobId = blobId;
             settings.PackageFileName = fileName;
             settings.EntryFile = resolvedEntry;
+            if (isDifferentPackage)
+            {
+                settings.ClearWallpaperEngineProperties();
+            }
         }
         finally
         {
@@ -326,6 +371,55 @@ public sealed partial class WebView2SettingsControl : WebView2SettingsControlBas
                     RefreshLocalPackageState();
                 });
             break;
+        }
+    }
+
+    private void OnWallpaperColorFlyoutOpening(object sender, object args)
+    {
+        if (sender is Flyout { Target: FrameworkElement { DataContext: WallpaperEnginePropertyItem item }, Content: ColorPicker picker })
+        {
+            picker.Tag = item;
+            _syncingColorPicker = true;
+            try
+            {
+                picker.Color = item.ColorValue;
+            }
+            finally
+            {
+                _syncingColorPicker = false;
+            }
+        }
+    }
+
+    private void OnWallpaperColorPickerChanged(ColorPicker sender, ColorChangedEventArgs args)
+    {
+        if (!_syncingColorPicker && sender.Tag is WallpaperEnginePropertyItem item)
+        {
+            item.ColorValue = args.NewColor;
+        }
+    }
+
+    private void OnWallpaperFilePickerLoaded(object sender, RoutedEventArgs args)
+    {
+        if (sender is BlobPicker { DataContext: WallpaperEnginePropertyItem item } picker)
+        {
+            picker.FileTypes = item.AcceptedFileTypes;
+        }
+    }
+
+    private void OnWallpaperFilePicked(object? sender, string fileName)
+    {
+        if (sender is BlobPicker { DataContext: WallpaperEnginePropertyItem item, BlobId: { } blobId })
+        {
+            item.SetFile(blobId, fileName);
+        }
+    }
+
+    private void OnWallpaperFilePickFailed(object? sender, Exception error)
+    {
+        if (sender is BlobPicker { DataContext: WallpaperEnginePropertyItem item })
+        {
+            item.FileErrorText = error.Message;
         }
     }
 
