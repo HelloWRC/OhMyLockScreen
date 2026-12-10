@@ -11,7 +11,6 @@
     xmlns:editor="using:OhMyLockScreen.Controls.Editor"
     xmlns:ui="using:OhMyLockScreen.Shared.Controls.UI"
     xmlns:icons="using:FluentIcons.Uwp"
-    Background="{ThemeResource ApplicationPageBackgroundThemeBrush}"
     Foreground="{ThemeResource SystemControlForegroundBaseHighBrush}"
     FontFamily="Microsoft YaHei UI">
     <Page.Resources>
@@ -217,15 +216,17 @@
             <RowDefinition
                 Height="*" />
         </Grid.RowDefinitions>
-        <!-- 隐藏的 16:9 截图渲染宿主：置于主页面不透明背景层之下，保证布局完整且不裁剪 -->
+        <!-- 隐藏的 16:9 截图渲染宿主：置于主页面背景层之下，保证布局完整且不裁剪 -->
         <Canvas
             x:Name="CaptureHost"
             Grid.RowSpan="2"
             IsHitTestVisible="False" />
-        <Border
+        <ContentControl
+            x:Name="PageBackdropLayer"
             Grid.RowSpan="2"
-            Background="{ThemeResource ApplicationPageBackgroundThemeBrush}"
-            IsHitTestVisible="False" />
+            Style="{StaticResource DesktopBackdropLayerStyle}"
+            IsHitTestVisible="False"
+            IsTabStop="False" />
         <ContentDialog
             x:Name="NameDialog"
             Title="{Binding DialogTitle, Mode=OneWay}"
@@ -419,7 +420,7 @@
             SizeChanged="OnContentSizeChanged">
             <Grid
                 x:Name="SceneViewport"
-                Background="{ThemeResource SolidBackgroundFillColorBaseBrush}"
+                Background="{ThemeResource SystemControlTransparentBrush}"
                 AllowDrop="True"
                 ManipulationMode="Scale,TranslateX,TranslateY"
                 SizeChanged="OnSceneViewportSizeChanged"
@@ -796,7 +797,9 @@
                     </Grid.ColumnDefinitions>
                     <Grid
                         x:Name="ComponentLeftPanel"
-                        Background="{ThemeResource SystemControlBackgroundChromeMediumLowBrush}"
+                        Background="{ThemeResource LayerFillColorDefaultBrush}"
+                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                        BorderThickness="0,1,1,0"
                         Padding="8,0,8,0">
                         <Grid.RenderTransform>
                             <TranslateTransform x:Name="ComponentLeftTransform" />
@@ -987,7 +990,9 @@
                         x:Name="ComponentRightPanel"
                         Grid.Column="2"
                         ui:BrushEditControl.IsDismissBoundary="True"
-                        Background="{ThemeResource SystemControlBackgroundChromeMediumLowBrush}"
+                        Background="{ThemeResource LayerFillColorDefaultBrush}"
+                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                        BorderThickness="1,1,0,0"
                         Padding="8,0">
                         <Border.RenderTransform>
                             <TranslateTransform x:Name="ComponentRightTransform" />

@@ -13,6 +13,8 @@ public partial class Settings : ObservableObject
     [ObservableProperty]
     private bool _compatibilityUnlockMode;
     [ObservableProperty]
+    private bool _enableMicaBackdrop = true;
+    [ObservableProperty]
     private WeatherLocation _weatherLocation = new();
     [ObservableProperty]
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

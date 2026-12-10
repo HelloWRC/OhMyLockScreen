@@ -6,6 +6,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using OhMyLockScreen;
+using OhMyLockScreen.Helpers.UI;
 using OhMyLockScreen.Shared;
 using OhMyLockScreen.Shared.Controls.UI;
 using OhMyLockScreen.Shared.Helpers;
@@ -25,8 +26,10 @@ using OhMyLockScreen.Views.SettingsPages;
 using Windows.ApplicationModel.Activation;
 using Windows.ApplicationModel.Core;
 using Windows.Storage;
+using Windows.UI;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
+using Windows.UI.Xaml.Media;
 using Windows.UI.Xaml.Media.Animation;
 using Windows.Devices.Input;
 
@@ -87,6 +90,66 @@ internal static class InfrastructureTests
             Check(App.CurrentSentryLifetime == App.SentryEditorLifetime, "Desktop relaunch did not restore editor lifetime tag.");
             Check(ReferenceEquals(editorFrame.Content, settingsPage), "Desktop relaunch lost the current settings page.");
             Storyboard.LastCreated!.Advance(TimeSpan.FromMilliseconds(300));
+            await app.ExitAsync();
+        });
+
+    internal static Task RunDesktopMicaBackdropAsync(Func<string, Func<Task>, Task> runAsync) =>
+        runAsync("Desktop windows follow EnableMicaBackdrop while lock-screen windows remain transparent", async () =>
+        {
+            var app = new App(() => BuildHost(new HostedProbe()));
+            var desktopStyle = new Style { TargetType = typeof(Frame) };
+            app.Resources[DesktopBackdrop.DesktopRootFrameStyleKey] = desktopStyle;
+
+            var editorWindow = Window.Current;
+            var lockWindow = new Window();
+            LockScreenHosting.IsHosted = () => ReferenceEquals(Window.Current, lockWindow);
+
+            app.Launch(new LaunchActivatedEventArgs());
+            var settingsService = IAppHost.GetRequiredService<SettingsService>();
+            Check(settingsService.Settings.EnableMicaBackdrop, "EnableMicaBackdrop should default to true.");
+
+            var editorFrame = ((WindowToastHost)editorWindow.Content!).Frame;
+            Check(ReferenceEquals(editorFrame.Style, desktopStyle), "Desktop frame did not receive DesktopRootFrameStyle.");
+            Check(Microsoft.UI.Xaml.Controls.BackdropMaterial.GetApplyToRootOrPageBackground(editorFrame),
+                "Desktop launch did not enable Mica backdrop by default.");
+
+            Window.Current = lockWindow;
+            app.Launch(new LaunchActivatedEventArgs());
+            var lockFrame = ((WindowToastHost)lockWindow.Content!).Frame;
+            Check(!Microsoft.UI.Xaml.Controls.BackdropMaterial.GetApplyToRootOrPageBackground(lockFrame),
+                "Lock-screen window must not enable Mica backdrop.");
+            Check(lockFrame.Style is null, "Lock-screen frame must not use DesktopRootFrameStyle.");
+            Check(lockFrame.Background is SolidColorBrush lockBg && lockBg.Color == Colors.Transparent,
+                "Lock-screen frame must keep a transparent background.");
+
+            Window.Current = editorWindow;
+            settingsService.Settings.EnableMicaBackdrop = false;
+            Check(!Microsoft.UI.Xaml.Controls.BackdropMaterial.GetApplyToRootOrPageBackground(editorFrame),
+                "Disabling EnableMicaBackdrop did not turn off Mica on the desktop frame.");
+            Check(editorFrame.Background is null,
+                "Disabling EnableMicaBackdrop did not clear local Background so style fallback can apply.");
+            Check(!Microsoft.UI.Xaml.Controls.BackdropMaterial.GetApplyToRootOrPageBackground(lockFrame),
+                "Lock-screen window changed Mica state when setting toggled off.");
+
+            // Reload from disk to verify persistence and Settings instance replacement handling.
+            settingsService.ReloadSettings();
+            Check(!settingsService.Settings.EnableMicaBackdrop,
+                "EnableMicaBackdrop = false was not persisted and reloaded.");
+            Check(!Microsoft.UI.Xaml.Controls.BackdropMaterial.GetApplyToRootOrPageBackground(editorFrame),
+                "Reloading disabled Mica setting did not keep desktop frame Mica off.");
+
+            settingsService.Settings.EnableMicaBackdrop = true;
+            Check(Microsoft.UI.Xaml.Controls.BackdropMaterial.GetApplyToRootOrPageBackground(editorFrame),
+                "Re-enabling EnableMicaBackdrop after reload did not re-enable Mica on the desktop frame.");
+            Check(!Microsoft.UI.Xaml.Controls.BackdropMaterial.GetApplyToRootOrPageBackground(lockFrame),
+                "Re-enabling EnableMicaBackdrop must never enable Mica on the lock-screen frame.");
+
+            editorWindow.Close();
+            Window.Current = editorWindow;
+            settingsService.Settings.EnableMicaBackdrop = false;
+            Check(Microsoft.UI.Xaml.Controls.BackdropMaterial.GetApplyToRootOrPageBackground(editorFrame),
+                "Closed desktop window should no longer react to EnableMicaBackdrop changes.");
+
             await app.ExitAsync();
         });
 

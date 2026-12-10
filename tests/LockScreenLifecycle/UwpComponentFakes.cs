@@ -244,8 +244,20 @@ namespace Windows.UI.Xaml
     {
         public CornerRadius(double uniform) : this(uniform, uniform, uniform, uniform) { }
     }
+    public sealed class Style
+    {
+        public Type? TargetType { get; set; }
+    }
+
     public class FrameworkElement : UIElement
     {
+        public static readonly DependencyProperty StyleProperty = DependencyProperty.Register(
+            nameof(Style), typeof(Style), typeof(FrameworkElement), new PropertyMetadata(null));
+        public Style? Style
+        {
+            get => (Style?)GetValue(StyleProperty);
+            set => SetValue(StyleProperty, value);
+        }
         public XamlRoot? XamlRoot { get; set; }
         public ElementTheme ActualTheme { get; set; }
         public static readonly DependencyProperty RequestedThemeProperty = DependencyProperty.Register(

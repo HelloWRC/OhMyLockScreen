@@ -13,6 +13,7 @@ using Windows.UI.Xaml.Navigation;
 using Windows.UI.Xaml.Media;
 using Windows.UI.Core;
 using OhMyLockScreen.Controls.UI;
+using OhMyLockScreen.Helpers.UI;
 using OhMyLockScreen.Shared.Controls.UI;
 using OhMyLockScreen.Shared.Helpers.UI;
 using OhMyLockScreen.Shared.Models.UI;
@@ -70,6 +71,7 @@ public sealed partial class App : Application
         internal IDisposable? DesktopMcpWindowRegistration { get; set; }
         internal AppUpdateToastPresenter? DesktopUpdatePresenter { get; set; }
         internal IDisposable? DesktopCloseHooks { get; set; }
+        internal IDisposable? DesktopBackdropSubscription { get; set; }
         internal LockScreenLoadingOverlay? StartupLoadingOverlay { get; set; }
     }
 
@@ -298,6 +300,8 @@ public sealed partial class App : Application
                 state.DesktopUpdatePresenter = null;
                 state.DesktopCloseHooks?.Dispose();
                 state.DesktopCloseHooks = null;
+                state.DesktopBackdropSubscription?.Dispose();
+                state.DesktopBackdropSubscription = null;
                 if (state.NativeHostFailureHandler is { } nativeHostHandler)
                 {
                     if (IAppHost.TryGetService<NativeHostLaunchMonitor>() is { } nativeHostMonitor)
@@ -571,7 +575,25 @@ public sealed partial class App : Application
         }
 
         var rootFrame = toastHost.Frame;
-        rootFrame.Background = new SolidColorBrush(Windows.UI.Colors.Transparent);
+        if (isLockScreen)
+        {
+            activation.DesktopBackdropSubscription?.Dispose();
+            activation.DesktopBackdropSubscription = null;
+            rootFrame.ClearValue(FrameworkElement.StyleProperty);
+            DesktopBackdrop.DisableForLockScreen(rootFrame);
+        }
+        else
+        {
+            DesktopBackdrop.ApplyRootFrameStyle(rootFrame);
+            if (IAppHost.TryGetService<SettingsService>() is { } settingsService)
+            {
+                activation.DesktopBackdropSubscription ??= DesktopBackdrop.Attach(rootFrame, settingsService);
+            }
+            else
+            {
+                DesktopBackdrop.Apply(rootFrame, enableMica: false);
+            }
+        }
         var pageType = isLockScreen ? typeof(MainPage) : typeof(SceneManagerPage);
         // A retained lock view cannot re-enter after its dismissal animation completed.
         var lockScreenRequiresFreshPage = isLockScreen &&

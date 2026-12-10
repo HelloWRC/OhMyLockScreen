@@ -1038,17 +1038,13 @@ namespace Windows.UI.Xaml.Controls
         internal void DispatchNavigatedTo(NavigationEventArgs args) => OnNavigatedTo(args);
     }
 
-    public sealed class Frame : FrameworkElement
+    public sealed class Frame : Control
     {
         public static readonly DependencyProperty CanGoBackProperty = DependencyProperty.Register(
             nameof(CanGoBack), typeof(bool), typeof(Frame), new PropertyMetadata(false));
 
         public List<object> BackStack { get; } = [];
         public object? Tag { get; set; }
-        public Windows.UI.Xaml.Media.SolidColorBrush? Background
-        {
-            get; set;
-        }
         public object? Content
         {
             get; set;

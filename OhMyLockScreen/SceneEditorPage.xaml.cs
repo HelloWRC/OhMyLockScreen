@@ -149,6 +149,7 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
     private CancellationTokenSource? _captureCts;
     private readonly SemaphoreSlim _captureGate = new(1, 1);
     private IDisposable? _mcpEditorSession;
+    private IDisposable? _backdropSubscription;
     private Uri? _loadedMetadataPreviewUri;
     private readonly HashSet<ToastMessage> _pageToasts = [];
     private readonly SceneSaveToastTracker _saveToasts = new();
@@ -266,6 +267,7 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
 
         _loaded = true;
         _window = Window.Current;
+        _backdropSubscription ??= DesktopBackdrop.Attach(PageBackdropLayer, _settings);
         _systemNavigation = SystemNavigationManager.GetForCurrentView();
         _systemNavigation.BackRequested += OnSystemBackRequested;
         if (Frame != null)
@@ -343,6 +345,8 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
 
         _mcpEditorSession?.Dispose();
         _mcpEditorSession = null;
+        _backdropSubscription?.Dispose();
+        _backdropSubscription = null;
         CancelPreviewCapture();
         DetachViewportLifecycle();
         EndDrag();

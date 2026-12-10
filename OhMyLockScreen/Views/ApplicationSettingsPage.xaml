@@ -4,8 +4,7 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:icons="using:FluentIcons.Uwp"
     xmlns:muxc="using:Microsoft.UI.Xaml.Controls"
-    xmlns:ui="using:OhMyLockScreen.Shared.Controls.UI"
-    Background="{ThemeResource ApplicationPageBackgroundThemeBrush}">
+    xmlns:ui="using:OhMyLockScreen.Shared.Controls.UI">
     <Page.Resources>
         <x:Double x:Key="SettingsNavigationPaneWidth">320</x:Double>
         <Thickness x:Key="SettingsExpandedTitleMargin">56,44,56,0</Thickness>

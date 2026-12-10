@@ -35,6 +35,16 @@
                             AutomationProperties.Name="兼容解锁模式"
                             IsOn="{x:Bind Settings.CompatibilityUnlockMode, Mode=TwoWay}" />
                     </toolkit:SettingsCard>
+                    <toolkit:SettingsCard
+                        Header="启用 Mica 背景"
+                        Description="在桌面会话窗口中使用 Mica 背景材质；在不支持的系统上自动回退为纯色背景。">
+                        <toolkit:SettingsCard.HeaderIcon>
+                            <icons:FluentIcon Icon="Sparkle" />
+                        </toolkit:SettingsCard.HeaderIcon>
+                        <ToggleSwitch
+                            AutomationProperties.Name="启用 Mica 背景"
+                            IsOn="{x:Bind Settings.EnableMicaBackdrop, Mode=TwoWay}" />
+                    </toolkit:SettingsCard>
                     <toolkit:SettingsExpander
                         x:Name="UpdateSettingsExpander"
                         Header="软件更新"

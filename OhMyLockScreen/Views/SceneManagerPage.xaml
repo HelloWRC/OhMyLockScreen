@@ -10,7 +10,6 @@
     xmlns:vm="using:OhMyLockScreen.ViewModels"
     xmlns:manager="using:OhMyLockScreen.Controls.SceneManager"
     mc:Ignorable="d"
-    Background="{ThemeResource ApplicationPageBackgroundThemeBrush}"
     Foreground="{ThemeResource SystemControlForegroundBaseHighBrush}"
     FontFamily="Microsoft YaHei UI">
     <Page.Resources>

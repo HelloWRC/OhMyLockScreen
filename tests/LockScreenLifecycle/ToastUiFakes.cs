@@ -7,6 +7,29 @@ namespace Microsoft.UI.Xaml.Controls
 {
     public enum InfoBarSeverity { Informational, Success, Warning, Error }
 
+    public static class BackdropMaterial
+    {
+        public static readonly Windows.UI.Xaml.DependencyProperty ApplyToRootOrPageBackgroundProperty =
+            Windows.UI.Xaml.DependencyProperty.RegisterAttached(
+                "ApplyToRootOrPageBackground",
+                typeof(bool),
+                typeof(BackdropMaterial),
+                new Windows.UI.Xaml.PropertyMetadata(false));
+
+        public static bool GetApplyToRootOrPageBackground(Windows.UI.Xaml.Controls.Control element) =>
+            (bool)(element.GetValue(ApplyToRootOrPageBackgroundProperty) ?? false);
+
+        public static void SetApplyToRootOrPageBackground(Windows.UI.Xaml.Controls.Control element, bool value)
+        {
+            var previous = GetApplyToRootOrPageBackground(element);
+            element.SetValue(ApplyToRootOrPageBackgroundProperty, value);
+            if (!value && previous)
+            {
+                element.ClearValue(Windows.UI.Xaml.Controls.Control.BackgroundProperty);
+            }
+        }
+    }
+
     public sealed class ProgressRing : Windows.UI.Xaml.Controls.Control
     {
         public bool IsActive { get; set; } = true;
