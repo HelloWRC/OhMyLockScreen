@@ -48,6 +48,8 @@ public sealed partial class App : Application
     private readonly ConditionalWeakTable<Window, PendingUnhandledException> _pendingUnhandledExceptions = new();
     private readonly object _desktopWindowSync = new();
     private readonly HashSet<Window> _activeDesktopWindows = [];
+    private readonly bool _deferStartupUntilLoadingOverlayRendered;
+    private int _lockScreenColdStartInitialLoadPending = 1;
     private volatile bool _desktopActivated;
 
     private sealed class ViewActivation
@@ -68,6 +70,7 @@ public sealed partial class App : Application
         internal IDisposable? DesktopMcpWindowRegistration { get; set; }
         internal AppUpdateToastPresenter? DesktopUpdatePresenter { get; set; }
         internal IDisposable? DesktopCloseHooks { get; set; }
+        internal LockScreenLoadingOverlay? StartupLoadingOverlay { get; set; }
     }
 
     private sealed class PendingUnhandledException
@@ -79,13 +82,19 @@ public sealed partial class App : Application
         /// Initializes the singleton application object. This is the first line of authored code
         /// executed, and as such is the logical equivalent of main() or WinMain().
         /// </summary>
-        public App() : this(CreateHost)
-    {
-    }
-
-    internal App(Func<IHost> hostFactory)
+    public App()
     {
         UnhandledException += OnUnhandledException;
+        _deferStartupUntilLoadingOverlayRendered = true;
+        _initializeHost = new Lazy<Task>(() => StartHostAsync(CreateHost));
+        InitializeComponent();
+        Suspending += OnSuspending;
+    }
+
+    internal App(Func<IHost> hostFactory, bool deferStartupUntilLoadingOverlayRendered = false)
+    {
+        UnhandledException += OnUnhandledException;
+        _deferStartupUntilLoadingOverlayRendered = deferStartupUntilLoadingOverlayRendered;
         _initializeHost = new Lazy<Task>(() => StartHostAsync(hostFactory));
         InitializeComponent();
         Suspending += OnSuspending;
@@ -280,6 +289,8 @@ public sealed partial class App : Application
             currentWindow.Closed += (_, _) =>
             {
                 state.IsClosed = true;
+                state.StartupLoadingOverlay?.HideImmediate();
+                state.StartupLoadingOverlay = null;
                 state.PendingFileImports.Clear();
                 state.DesktopMcpWindowRegistration?.Dispose();
                 state.DesktopMcpWindowRegistration = null;
@@ -311,24 +322,46 @@ public sealed partial class App : Application
         });
         activation.Kind = activationKind;
         var isLockScreenActivation = IsLockScreenActivation(activationKind);
+        if (!isLockScreenActivation)
+        {
+            Volatile.Write(ref _lockScreenColdStartInitialLoadPending, 0);
+        }
+
         StartupProfileOptimization.SwitchToLifetimeProfile(isLockScreenActivation);
         UpdateSentryLifetimeTag(isLockScreenActivation);
         if (pendingImportFiles is { Count: > 0 })
         {
             activation.PendingFileImports.Enqueue(pendingImportFiles);
         }
+
+        var shownStartupOverlay = false;
+        if (!(_initializeHost.IsValueCreated && _initializeHost.Value.IsCompleted) &&
+            !_isExiting && !activation.IsClosed)
+        {
+            shownStartupOverlay = UpdateStartupLoadingOverlay(window, activation, isLockScreenActivation);
+        }
+
         try
         {
-            await _initializeHost.Value.ConfigureAwait(false);
+            if (shownStartupOverlay && _deferStartupUntilLoadingOverlayRendered && !_initializeHost.IsValueCreated)
+            {
+                await StartHostAfterLoadingOverlayRenderAsync(dispatcher, activation).ConfigureAwait(false);
+            }
+            else
+            {
+                await _initializeHost.Value.ConfigureAwait(false);
+            }
         }
         catch (Exception exception)
         {
             LogLifecycleError(exception, "应用主机启动失败");
+            await ClearStartupLoadingOverlayOnViewAsync(window, dispatcher, activation).ConfigureAwait(false);
             return;
         }
 
         if (_isExiting)
         {
+            await ClearStartupLoadingOverlayOnViewAsync(window, dispatcher, activation).ConfigureAwait(false);
             return;
         }
 
@@ -354,6 +387,11 @@ public sealed partial class App : Application
         {
             if (_isExiting || activation.IsClosed)
             {
+                if (!activation.IsClosed)
+                {
+                    ClearStartupLoadingOverlay(window, activation);
+                }
+
                 return;
             }
 
@@ -365,6 +403,120 @@ public sealed partial class App : Application
             {
                 LogLifecycleError(exception, "显示应用页面失败");
             }
+        }
+    }
+
+    private async Task StartHostAfterLoadingOverlayRenderAsync(CoreDispatcher dispatcher, ViewActivation activation)
+    {
+        // Let XAML measure, fire Loaded, and present the loading overlay before synchronous host creation runs on the UI thread.
+        var hostStartup = new TaskCompletionSource<Task>(TaskCreationOptions.RunContinuationsAsynchronously);
+        await dispatcher.RunAsync(CoreDispatcherPriority.Low, () =>
+        {
+            if (_isExiting || activation.IsClosed)
+            {
+                hostStartup.TrySetResult(Task.CompletedTask);
+                return;
+            }
+
+            try
+            {
+                hostStartup.TrySetResult(_initializeHost.Value);
+            }
+            catch (Exception exception)
+            {
+                hostStartup.TrySetException(exception);
+            }
+        });
+
+        var hostTask = await hostStartup.Task.ConfigureAwait(false);
+        await hostTask.ConfigureAwait(false);
+    }
+
+    private static bool UpdateStartupLoadingOverlay(Window window, ViewActivation activation, bool isLockScreen)
+    {
+        try
+        {
+            if (isLockScreen)
+            {
+                if (activation.StartupLoadingOverlay is not null || window.Content is not null)
+                {
+                    return false;
+                }
+
+                WindowTransparency.Enable(window);
+                var overlay = new LockScreenLoadingOverlay();
+                activation.StartupLoadingOverlay = overlay;
+                window.Content = overlay;
+                window.Activate();
+                return true;
+            }
+            else
+            {
+                ClearStartupLoadingOverlay(window, activation);
+                return false;
+            }
+        }
+        catch (Exception exception)
+        {
+            activation.StartupLoadingOverlay?.HideImmediate();
+            activation.StartupLoadingOverlay = null;
+            Debug.WriteLine($"更新锁屏启动加载指示失败: {exception}");
+            return false;
+        }
+    }
+
+    private static void ClearStartupLoadingOverlay(Window window, ViewActivation activation)
+    {
+        if (activation.StartupLoadingOverlay is not { } overlay)
+        {
+            return;
+        }
+
+        activation.StartupLoadingOverlay = null;
+        overlay.HideImmediate();
+        try
+        {
+            if (ReferenceEquals(window.Content, overlay))
+            {
+                window.Content = null;
+            }
+        }
+        catch (Exception exception)
+        {
+            Debug.WriteLine($"清理锁屏启动加载指示失败: {exception}");
+        }
+    }
+
+    private static async Task ClearStartupLoadingOverlayOnViewAsync(
+        Window window,
+        CoreDispatcher dispatcher,
+        ViewActivation activation)
+    {
+        if (activation.StartupLoadingOverlay is null || activation.IsClosed)
+        {
+            return;
+        }
+
+        try
+        {
+            if (dispatcher.HasThreadAccess)
+            {
+                ClearStartupLoadingOverlay(window, activation);
+            }
+            else
+            {
+                await dispatcher.RunAsync(CoreDispatcherPriority.Normal, () =>
+                {
+                    if (!activation.IsClosed)
+                    {
+                        ClearStartupLoadingOverlay(window, activation);
+                    }
+                });
+            }
+        }
+        catch (Exception exception)
+        {
+            Debug.WriteLine($"无法调度清理锁屏启动加载指示: {exception}");
         }
     }
 
@@ -397,7 +549,15 @@ public sealed partial class App : Application
         }
 
         // Window.Current belongs to the view activated by the system host.
-        if (window.Content is not WindowToastHost toastHost)
+        var startupOverlay = activation.StartupLoadingOverlay;
+        activation.StartupLoadingOverlay = null;
+        WindowToastHost toastHost;
+        var attachToastHost = false;
+        if (window.Content is WindowToastHost existingToastHost)
+        {
+            toastHost = existingToastHost;
+        }
+        else
         {
             var frame = window.Content as Frame ?? new Frame();
             if (ReferenceEquals(window.Content, frame))
@@ -407,7 +567,7 @@ public sealed partial class App : Application
 
             frame.NavigationFailed += OnNavigationFailed;
             toastHost = new WindowToastHost(window, frame);
-            window.Content = toastHost;
+            attachToastHost = true;
         }
 
         var rootFrame = toastHost.Frame;
@@ -436,9 +596,24 @@ public sealed partial class App : Application
                 toastHost.Clear();
             }
             activation.HasShownNativeHostWarning = false;
-            rootFrame.Navigate(pageType);
+            var skipInitialReload = isLockScreen &&
+                Interlocked.Exchange(ref _lockScreenColdStartInitialLoadPending, 0) == 1;
+            object? navigationParameter = isLockScreen
+                ? new LockScreenNavigationArgs(
+                    startupOverlay is not null ? startupOverlay.CurrentOpacity : null,
+                    skipInitialReload)
+                : null;
+            rootFrame.Navigate(pageType, navigationParameter);
             rootFrame.BackStack.Clear();
         }
+
+        if (attachToastHost)
+        {
+            // Swap Window.Content directly after navigating MainPage so the startup overlay never flashes blank.
+            window.Content = toastHost;
+        }
+
+        startupOverlay?.HideImmediate();
 
         if (rootFrame.Content is MainPage mainPage)
         {

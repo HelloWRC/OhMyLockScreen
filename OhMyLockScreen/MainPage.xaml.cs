@@ -12,8 +12,13 @@ using Windows.ApplicationModel.Core;
 using Windows.UI.Core;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
+using Windows.UI.Xaml.Navigation;
 
 namespace OhMyLockScreen;
+
+internal sealed record LockScreenNavigationArgs(
+    double? InitialLoadingOpacity = null,
+    bool SkipInitialReload = false);
 
 /// <summary>Lock screen scene and animated dismissal to the system sign-in screen.</summary>
 public sealed partial class MainPage : Page
@@ -29,7 +34,9 @@ public sealed partial class MainPage : Page
     private CoreDispatcher? viewDispatcher;
     private CoreDispatcher? unlockSignalDispatcher;
     private App? dismissalApp;
+    private bool _skipInitialReload;
     private bool isPageLoaded;
+    private bool isHideLoadingScheduled;
 
     internal bool IsDismissalStarted => _dismissal.IsDismissalStarted;
 
@@ -54,6 +61,19 @@ public sealed partial class MainPage : Page
         Unloaded += OnUnloaded;
     }
 
+    protected override void OnNavigatedTo(NavigationEventArgs e)
+    {
+        base.OnNavigatedTo(e);
+        if (e.Parameter is LockScreenNavigationArgs navigationArgs)
+        {
+            _skipInitialReload = navigationArgs.SkipInitialReload;
+            if (navigationArgs.InitialLoadingOpacity is { } initialOpacity)
+            {
+                LoadingOverlay.PreserveHandoffOpacity(initialOpacity);
+            }
+        }
+    }
+
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
         if (isPageLoaded || IsDismissalStarted)
@@ -65,9 +85,22 @@ public sealed partial class MainPage : Page
         viewDispatcher = Window.Current.CoreWindow.Dispatcher;
         if (_scenes != null)
         {
-            RefreshActiveScene();
+            if (_skipInitialReload)
+            {
+                _skipInitialReload = false;
+                LoadActiveScene();
+            }
+            else
+            {
+                RefreshActiveScene();
+            }
+
             _scenes.SceneSaved += OnSceneSaved;
             _scenes.ActiveSceneChanged += OnSceneSaved;
+        }
+        else
+        {
+            LoadingOverlay.HideImmediate();
         }
 
         _dismissal.Attach(viewDispatcher);
@@ -76,6 +109,8 @@ public sealed partial class MainPage : Page
     private async void OnUnloaded(object sender, RoutedEventArgs e)
     {
         isPageLoaded = false;
+        isHideLoadingScheduled = false;
+        LoadingOverlay.HideImmediate();
         DetachSceneSubscriptions();
         await _dismissal.HandleUnloadedAsync();
     }
@@ -118,6 +153,45 @@ public sealed partial class MainPage : Page
         {
             Debug.WriteLine($"无法加载当前锁屏场景：{exception}");
         }
+        finally
+        {
+            if (RootScenePresenter.Scene != null && viewDispatcher != null)
+            {
+                ScheduleHideLoadingOverlay();
+            }
+            else
+            {
+                LoadingOverlay.HideImmediate();
+            }
+        }
+    }
+
+    private void ScheduleHideLoadingOverlay()
+    {
+        if (!LoadingOverlay.IsLoading)
+        {
+            return;
+        }
+
+        var dispatcher = viewDispatcher;
+        if (dispatcher == null)
+        {
+            LoadingOverlay.Hide();
+            return;
+        }
+
+        if (isHideLoadingScheduled)
+        {
+            return;
+        }
+
+        isHideLoadingScheduled = true;
+        // Defer hiding until normal-priority XAML layout/rendering for the assigned scene completes.
+        _ = dispatcher.RunAsync(CoreDispatcherPriority.Low, () =>
+        {
+            isHideLoadingScheduled = false;
+            LoadingOverlay.Hide();
+        });
     }
 
     private async void OnSceneSaved(object? sender, SceneChangedEventArgs args)
@@ -146,6 +220,7 @@ public sealed partial class MainPage : Page
 
     private void OnPreparingDismissal()
     {
+        LoadingOverlay.HideImmediate();
         dismissalApp = Application.Current as App;
         unlockSignalDispatcher = viewDispatcher;
         requestUnlock = _lockScreenUnlockService?.PrepareUnlock();

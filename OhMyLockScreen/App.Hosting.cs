@@ -50,6 +50,7 @@ public sealed partial class App
         }
         catch (Exception ex)
         {
+            LogLifecycleError(ex, "应用主机启动失败");
             startupTransaction.Finish(ex);
             DisposeHost();
             throw;

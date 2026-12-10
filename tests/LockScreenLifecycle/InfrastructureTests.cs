@@ -497,7 +497,7 @@ internal static class InfrastructureTests
             var view = new ViewContext();
             view.Invoke(() => app.Launch(new LaunchActivatedEventArgs()));
             var stopwatch = Stopwatch.StartNew();
-            while (view.Window.Content == null)
+            while (view.Window.Content is not WindowToastHost)
             {
                 Check(stopwatch.Elapsed < TimeSpan.FromSeconds(5), "Production startup did not return to its view.");
                 view.Drain();
@@ -861,14 +861,16 @@ internal static class InfrastructureTests
             firstView.Invoke(() => app.Activate(new ActivatedEventArgs(ActivationKind.LockScreen)));
             secondView.Invoke(() => app.Activate(new ActivatedEventArgs(ActivationKind.LockScreenComponent)));
             firstView.Invoke(() => app.Activate(new ActivatedEventArgs(ActivationKind.Other)));
-            Check(firstView.Window.Content == null && secondView.Window.Content == null && probe.Starts == 1,
-                "Views appeared before shared startup completed.");
+            Check(firstView.Window.Content == null &&
+                secondView.Window.Content is OhMyLockScreen.Controls.UI.LockScreenLoadingOverlay { IsLoading: true } &&
+                probe.Starts == 1,
+                "Views did not keep desktop blank and lock screen on the startup loading overlay before shared startup completed.");
             Check(app.Suspend().SuspendingOperation.Deferral.IsComplete, "Suspension waited for hosted startup.");
             probe.StartGate.SetResult();
             // Each completed stage of Host.StartAsync may post another UI continuation.
             // Pump both views as real UI event loops do, until activation is complete.
             var stopwatch = Stopwatch.StartNew();
-            while (firstView.Window.Content == null || secondView.Window.Content == null)
+            while (firstView.Window.Content is not WindowToastHost || secondView.Window.Content is not WindowToastHost)
             {
                 Check(stopwatch.Elapsed < TimeSpan.FromSeconds(5), "Activation did not return to its UI context.");
                 firstView.Drain();
@@ -879,6 +881,233 @@ internal static class InfrastructureTests
             Check(firstView.Window.Content is WindowToastHost { Frame.Content: SceneManagerPage } &&
                 secondView.Window.Content is WindowToastHost { Frame.Content: MainPage },
                 "Delayed startup lost the latest activation kind or shared it across views.");
+            await app.ExitAsync();
+        });
+
+        await runAsync("Lock-screen lifecycle shows white bottom-right ProgressRing until the scene loads", async () =>
+        {
+            var probe = new HostedProbe { StartGate = new(TaskCreationOptions.RunContinuationsAsynchronously) };
+            var app = new App(() => BuildHost(probe, configureServices: services =>
+            {
+                services.AddSingleton(provider => new SceneService(
+                    provider.GetRequiredService<SettingsService>(),
+                    provider.GetRequiredService<ILogger<SceneService>>(),
+                    ApplicationData.Current.LocalFolder.Path));
+                services.AddSingleton<ISceneService>(provider => provider.GetRequiredService<SceneService>());
+            }));
+
+            LockScreenHosting.IsHosted = () => false;
+            var desktopView = new ViewContext();
+            desktopView.Invoke(() => app.Launch(new LaunchActivatedEventArgs()));
+            Check(desktopView.Window.Content == null, "Desktop startup unexpectedly showed a lock-screen loading overlay.");
+
+            var lockView = new ViewContext();
+            lockView.Invoke(() => app.Activate(new ActivatedEventArgs(ActivationKind.LockScreen)));
+            Check(lockView.Window.Content is OhMyLockScreen.Controls.UI.LockScreenLoadingOverlay startupOverlay &&
+                startupOverlay.IsLoading &&
+                startupOverlay.LoadingProgressRing.HorizontalAlignment == HorizontalAlignment.Right &&
+                startupOverlay.LoadingProgressRing.VerticalAlignment == VerticalAlignment.Bottom &&
+                startupOverlay.LoadingProgressRing.Foreground is Windows.UI.Xaml.Media.SolidColorBrush { Color: var color } &&
+                color == Windows.UI.Colors.White &&
+                double.IsNaN(startupOverlay.LoadingProgressRing.Width) &&
+                double.IsNaN(startupOverlay.LoadingProgressRing.Height),
+                "Lock-screen startup did not show a default-sized white ProgressRing in the bottom-right corner.");
+            var initialOverlay = (OhMyLockScreen.Controls.UI.LockScreenLoadingOverlay)lockView.Window.Content!;
+            Check(initialOverlay.OverlayRoot.Opacity == 0 &&
+                initialOverlay.OverlayRoot.Children.Count == 2 &&
+                ReferenceEquals(initialOverlay.OverlayRoot.Children[0], initialOverlay.ShadowScrim) &&
+                ReferenceEquals(initialOverlay.OverlayRoot.Children[1], initialOverlay.LoadingProgressRing),
+                "LockScreenLoadingOverlay did not place the shadow scrim behind the ProgressRing inside OverlayRoot starting at opacity 0.");
+
+            lockView.Invoke(initialOverlay.Load);
+            var enterStoryboard = Storyboard.LastCreated!;
+            var enterAnimation = (DoubleAnimationUsingKeyFrames)enterStoryboard.Children.Single();
+            var enterSpline = (SplineDoubleKeyFrame)enterAnimation.KeyFrames[1];
+            Check(enterStoryboard.IsRunning &&
+                enterAnimation.Duration.TimeSpan == TimeSpan.FromMilliseconds(167) &&
+                enterSpline.KeySpline.ControlPoint1 == new Windows.Foundation.Point(0, 0) &&
+                enterSpline.KeySpline.ControlPoint2 == new Windows.Foundation.Point(0, 1),
+                "LockScreenLoadingOverlay entrance did not use a 167ms Fluent decelerate animation.");
+            enterStoryboard.Advance(TimeSpan.FromMilliseconds(167));
+            Check(initialOverlay.OverlayRoot.Opacity == 1 && !enterStoryboard.IsRunning && enterStoryboard.CompletedSubscribers == 0,
+                "LockScreenLoadingOverlay entrance did not settle at opacity 1 and release its handler.");
+
+            probe.StartGate.SetResult();
+            var stopwatch = Stopwatch.StartNew();
+            while (lockView.Window.Content is not WindowToastHost || desktopView.Window.Content is not WindowToastHost)
+            {
+                Check(stopwatch.Elapsed < TimeSpan.FromSeconds(5), "Lock-screen startup did not finish.");
+                lockView.Drain();
+                desktopView.Drain();
+                await Task.Delay(10);
+            }
+
+            Check(!initialOverlay.IsLoading, "Startup loading overlay was not stopped after host initialization completed.");
+            var lockPage = (MainPage)((WindowToastHost)lockView.Window.Content!).Frame.Content!;
+            Check(lockPage.RootScenePresenter.Scene == null &&
+                lockPage.LoadingOverlay.IsLoading &&
+                lockPage.LoadingOverlay.OverlayRoot.Opacity == 1,
+                "MainPage did not preserve handoff opacity before the scene loaded.");
+
+            Storyboard.LastCreated = null;
+            lockView.Invoke(lockPage.LoadingOverlay.Load);
+            Check(Storyboard.LastCreated == null && lockPage.LoadingOverlay.OverlayRoot.Opacity == 1,
+                "MainPage replayed the entrance fade after receiving an already-visible handoff overlay.");
+
+            lockView.Invoke(lockPage.Load);
+            Check(lockPage.RootScenePresenter.Scene != null && lockPage.LoadingOverlay.IsLoading,
+                "MainPage hid the loading ProgressRing before the scene layout pass completed.");
+
+            lockView.Drain();
+            var exitStoryboard = Storyboard.LastCreated!;
+            var exitAnimation = (DoubleAnimationUsingKeyFrames)exitStoryboard.Children.Single();
+            var exitSpline = (SplineDoubleKeyFrame)exitAnimation.KeyFrames[1];
+            Check(exitStoryboard.IsRunning &&
+                lockPage.LoadingOverlay.IsHiding &&
+                lockPage.LoadingOverlay.Visibility == Visibility.Visible &&
+                exitAnimation.Duration.TimeSpan == TimeSpan.FromMilliseconds(167) &&
+                exitSpline.KeySpline.ControlPoint1 == new Windows.Foundation.Point(1, 0) &&
+                exitSpline.KeySpline.ControlPoint2 == new Windows.Foundation.Point(1, 1),
+                "MainPage exit did not use a 167ms Fluent accelerate animation.");
+
+            exitStoryboard.Advance(TimeSpan.FromMilliseconds(166));
+            Check(lockPage.LoadingOverlay.Visibility == Visibility.Visible && lockPage.LoadingOverlay.LoadingProgressRing.IsActive,
+                "MainPage collapsed the loading overlay before the 167ms exit animation completed.");
+
+            exitStoryboard.Advance(TimeSpan.FromMilliseconds(1));
+            Check(!lockPage.LoadingOverlay.IsLoading &&
+                !lockPage.LoadingOverlay.IsHiding &&
+                lockPage.LoadingOverlay.OverlayRoot.Opacity == 0 &&
+                lockPage.LoadingOverlay.Visibility == Visibility.Collapsed &&
+                !lockPage.LoadingOverlay.LoadingProgressRing.IsActive &&
+                exitStoryboard.CompletedSubscribers == 0,
+                "MainPage did not hide the loading ProgressRing and scrim cleanly after the 167ms exit animation.");
+
+            await app.ExitAsync();
+        });
+
+        await runAsync("Cold-start lock screen shows loading before host creation and runs host and scene initialization on the UI thread", async () =>
+        {
+            var probe = new HostedProbe();
+            var hostFactoryCalls = 0;
+            var hostFactoryRanOnUiThread = false;
+            var lockView = new ViewContext(useSynchronizationContext: false);
+            lockView.Window.EnforceThreadAccess = true;
+            UiThreadEnforcedSceneService? guardedScenes = null;
+
+            var app = new App(() =>
+            {
+                hostFactoryCalls++;
+                hostFactoryRanOnUiThread = lockView.Window.Dispatcher.HasThreadAccess;
+                return BuildHost(probe, configureServices: services =>
+                {
+                    services.AddSingleton(provider => new SceneService(
+                        provider.GetRequiredService<SettingsService>(),
+                        provider.GetRequiredService<ILogger<SceneService>>(),
+                        ApplicationData.Current.LocalFolder.Path));
+                    services.AddSingleton<ISceneService>(provider =>
+                        guardedScenes = new UiThreadEnforcedSceneService(
+                            provider.GetRequiredService<SceneService>(),
+                            lockView.Window.Dispatcher));
+                });
+            }, deferStartupUntilLoadingOverlayRendered: true);
+
+            LockScreenHosting.IsHosted = () => true;
+            lockView.Invoke(() =>
+            {
+                app.Activate(new ActivatedEventArgs(ActivationKind.LockScreen));
+                Check(hostFactoryCalls == 0,
+                    "Cold-start lock screen started synchronous host creation before yielding to display the loading overlay.");
+                Check(lockView.Window.Content is OhMyLockScreen.Controls.UI.LockScreenLoadingOverlay { IsLoading: true },
+                    "Cold-start lock screen did not immediately show the startup loading overlay before host construction.");
+                var startupOverlay = (OhMyLockScreen.Controls.UI.LockScreenLoadingOverlay)lockView.Window.Content!;
+                startupOverlay.Load();
+                Storyboard.LastCreated!.Advance(TimeSpan.FromMilliseconds(167));
+            });
+
+            var stopwatch = Stopwatch.StartNew();
+            while (true)
+            {
+                var ready = false;
+                lockView.Invoke(() => ready = lockView.Window.Content is WindowToastHost);
+                if (ready)
+                {
+                    break;
+                }
+
+                Check(stopwatch.Elapsed < TimeSpan.FromSeconds(5), "Lock-screen cold start timed out.");
+                lockView.Drain();
+                await Task.Delay(5);
+            }
+
+            MainPage lockPage = null!;
+            lockView.Invoke(() =>
+            {
+                var toastHost = (WindowToastHost)lockView.Window.Content!;
+                lockPage = (MainPage)toastHost.Frame.Content!;
+            });
+            Check(hostFactoryCalls == 1 && hostFactoryRanOnUiThread,
+                "Cold-start host factory did not run on the UI thread after presenting the loading overlay.");
+            Check(guardedScenes is { InitializeCalls: 1, WrongThreadCalls: 0 },
+                "ISceneService.Initialize did not run exactly once on the UI thread during lock-screen startup.");
+
+            var activeSceneId = guardedScenes!.ActiveSceneId;
+            lockView.Invoke(lockPage.Load);
+            Check(guardedScenes.ReloadCalls == 0 &&
+                guardedScenes.LoadCalls == 1 &&
+                guardedScenes.WrongThreadCalls == 0 &&
+                lockPage.RootScenePresenter.Scene?.SceneId == activeSceneId,
+                "Cold-start MainPage did not load the active scene on the UI thread without calling redundant Reload.");
+            Check(lockPage.LoadingOverlay.IsLoading,
+                "MainPage hid the loading ProgressRing before scene layout completed.");
+
+            lockView.Drain();
+            Check(lockPage.LoadingOverlay.IsHiding, "MainPage did not start the exit animation after scene layout.");
+            Storyboard.LastCreated!.Advance(TimeSpan.FromMilliseconds(167));
+            Check(!lockPage.LoadingOverlay.IsLoading && lockView.Window.WrongThreadContentAccesses == 0,
+                "MainPage did not hide the loading ProgressRing cleanly on its UI dispatcher.");
+
+            await app.ExitAsync();
+        });
+
+        await runAsync("Cold-start desktop launch runs host and scene initialization directly on the UI thread", async () =>
+        {
+            var probe = new HostedProbe();
+            var desktopView = new ViewContext(useSynchronizationContext: false);
+            desktopView.Window.EnforceThreadAccess = true;
+            var hostFactoryRanOnUiThread = false;
+            UiThreadEnforcedSceneService? guardedScenes = null;
+
+            var app = new App(() =>
+            {
+                hostFactoryRanOnUiThread = desktopView.Window.Dispatcher.HasThreadAccess;
+                return BuildHost(probe, configureServices: services =>
+                {
+                    services.AddSingleton(provider => new SceneService(
+                        provider.GetRequiredService<SettingsService>(),
+                        provider.GetRequiredService<ILogger<SceneService>>(),
+                        ApplicationData.Current.LocalFolder.Path));
+                    services.AddSingleton<ISceneService>(provider =>
+                        guardedScenes = new UiThreadEnforcedSceneService(
+                            provider.GetRequiredService<SceneService>(),
+                            desktopView.Window.Dispatcher));
+                });
+            }, deferStartupUntilLoadingOverlayRendered: true);
+
+            LockScreenHosting.IsHosted = () => false;
+            desktopView.Invoke(() =>
+            {
+                app.Launch(new LaunchActivatedEventArgs());
+                Check(desktopView.Window.Content is WindowToastHost { Frame.Content: SceneManagerPage },
+                    "Desktop cold start did not initialize the host directly on the UI thread and open SceneManagerPage.");
+            });
+
+            Check(hostFactoryRanOnUiThread, "Desktop host factory did not run on the UI thread.");
+            Check(guardedScenes is { InitializeCalls: 1, WrongThreadCalls: 0 } &&
+                guardedScenes.ActiveSceneId != Guid.Empty &&
+                desktopView.Window.WrongThreadContentAccesses == 0,
+                "Desktop cold start failed to initialize scenes safely on the UI thread.");
+
             await app.ExitAsync();
         });
 
@@ -898,15 +1127,18 @@ internal static class InfrastructureTests
             probe.StartGate.SetResult();
             await WaitForDispatchAsync(first.Window.Dispatcher);
             await WaitForDispatchAsync(second.Window.Dispatcher);
-            first.Invoke(() => Check(first.Window.Content == null, "A continuation accessed the first window before dispatch."));
-            second.Invoke(() => Check(second.Window.Content == null, "A continuation accessed the second window before dispatch."));
+            first.Invoke(() => Check(first.Window.Content is OhMyLockScreen.Controls.UI.LockScreenLoadingOverlay,
+                "A continuation accessed the first window before dispatch."));
+            second.Invoke(() => Check(second.Window.Content is OhMyLockScreen.Controls.UI.LockScreenLoadingOverlay,
+                "A continuation accessed the second window before dispatch."));
 
             // A newer activation can arrive while older continuations are queued.
             first.Invoke(() => app.Activate(new ActivatedEventArgs(ActivationKind.Other)));
             first.Drain();
             first.Invoke(() => Check(first.Window.Content is WindowToastHost { Frame.Content: SceneManagerPage },
                 "A stale queued activation replaced the latest page role."));
-            second.Invoke(() => Check(second.Window.Content == null, "The first view drained another view's activation."));
+            second.Invoke(() => Check(second.Window.Content is OhMyLockScreen.Controls.UI.LockScreenLoadingOverlay,
+                "The first view drained another view's activation."));
             second.Drain();
             second.Invoke(() => Check(second.Window.Content is WindowToastHost { Frame.Content: MainPage },
                 "The lock-screen view did not receive its own page."));
@@ -932,7 +1164,9 @@ internal static class InfrastructureTests
             closed.Invoke(closed.Window.Close);
             closed.Drain();
             active.Drain();
-            closed.Invoke(() => Check(closed.Window.Content == null, "A queued callback created a page after window closure."));
+            closed.Invoke(() => Check(closed.Window.Content is not WindowToastHost &&
+                (closed.Window.Content is not OhMyLockScreen.Controls.UI.LockScreenLoadingOverlay overlay || !overlay.IsLoading),
+                "A queued callback created a page or left loading active after window closure."));
             active.Invoke(() => Check(active.Window.Content is WindowToastHost { Frame.Content: MainPage },
                 "Closing another view suppressed the active lock-screen window."));
             await app.ExitAsync();
@@ -973,9 +1207,12 @@ internal static class InfrastructureTests
             var window = Window.Current;
             app.Launch(new LaunchActivatedEventArgs());
             var exit = app.ExitAsync();
-            Check(!exit.IsCompleted && window.Content == null, "Exit ignored pending startup.");
+            Check(!exit.IsCompleted && window.Content is OhMyLockScreen.Controls.UI.LockScreenLoadingOverlay { IsLoading: true },
+                "Exit ignored pending startup or did not show startup loading indicator.");
             probe.StartGate.SetResult();
             await exit;
+            Window.Current = window;
+            window.Dispatcher.Drain();
             Check(window.Content == null && probe.Stops == 1 && probe.Disposed && CoreApplication.ExitCalls == 1,
                 "Startup displayed a page or leaked the host after exit began.");
         });
@@ -1040,11 +1277,13 @@ internal static class InfrastructureTests
             probe.StopGate.SetResult();
         });
 
-        await runAsync("Failed startup releases the host and completes suspension deferrals", async () =>
+        await runAsync("Failed startup logs the error, releases the host, and completes suspension deferrals", async () =>
         {
             var probe = new HostedProbe { ThrowOnStart = true };
-            var app = new App(() => BuildHost(probe));
+            var logger = new RecordingLogger<App>();
+            var app = new App(() => BuildHost(probe, appLogger: logger));
             app.Launch(new LaunchActivatedEventArgs());
+            Check(logger.Errors == 1, "Startup failure was not logged before the host was disposed.");
             Check(Window.Current.Content == null && probe.Disposed && IAppHost.Host == null, "Startup failure leaked a host or showed an uninitialized page.");
             Check(app.Suspend().SuspendingOperation.Deferral.IsComplete, "Failed startup leaked a deferral.");
             await app.ExitAsync();
@@ -1644,7 +1883,7 @@ internal static class InfrastructureTests
             LockScreenHosting.IsHosted = () => true;
             view.Invoke(() => app.Activate(new ActivatedEventArgs(ActivationKind.LockScreen)));
             var stopwatch = Stopwatch.StartNew();
-            while (view.Window.Content == null)
+            while (view.Window.Content is not WindowToastHost)
             {
                 Check(stopwatch.Elapsed < TimeSpan.FromSeconds(5), "Lock-screen activation timed out.");
                 view.Drain();
@@ -1802,6 +2041,87 @@ internal static class InfrastructureTests
                 Window.Dispatcher.Drain();
             });
         }
+    }
+
+    private sealed class UiThreadEnforcedSceneService(SceneService inner, Windows.UI.Core.CoreDispatcher uiDispatcher) : ISceneService
+    {
+        private int _initializeCalls;
+        private int _reloadCalls;
+        private int _loadCalls;
+        private int _wrongThreadCalls;
+
+        public int InitializeCalls => Volatile.Read(ref _initializeCalls);
+        public int ReloadCalls => Volatile.Read(ref _reloadCalls);
+        public int LoadCalls => Volatile.Read(ref _loadCalls);
+        public int WrongThreadCalls => Volatile.Read(ref _wrongThreadCalls);
+
+        public string ScenesPath => inner.ScenesPath;
+        public Guid ActiveSceneId => inner.ActiveSceneId;
+        public IReadOnlyList<string> LoadErrors => inner.LoadErrors;
+
+        public event EventHandler<SceneChangedEventArgs>? SceneSaved
+        {
+            add => inner.SceneSaved += value;
+            remove => inner.SceneSaved -= value;
+        }
+
+        public event EventHandler<SceneChangedEventArgs>? ActiveSceneChanged
+        {
+            add => inner.ActiveSceneChanged += value;
+            remove => inner.ActiveSceneChanged -= value;
+        }
+
+        public event EventHandler<SceneChangedEventArgs>? SaveFailed
+        {
+            add => inner.SaveFailed += value;
+            remove => inner.SaveFailed -= value;
+        }
+
+        private void EnforceUiThread(string operation)
+        {
+            if (!uiDispatcher.HasThreadAccess)
+            {
+                Interlocked.Increment(ref _wrongThreadCalls);
+                throw new System.Runtime.InteropServices.COMException(
+                    $"ISceneService.{operation} was invoked off the UI thread.",
+                    unchecked((int)0x8001010E));
+            }
+        }
+
+        public void Initialize()
+        {
+            Interlocked.Increment(ref _initializeCalls);
+            EnforceUiThread(nameof(Initialize));
+            inner.Initialize();
+        }
+
+        public void Reload()
+        {
+            Interlocked.Increment(ref _reloadCalls);
+            EnforceUiThread(nameof(Reload));
+            inner.Reload();
+        }
+
+        public IReadOnlyList<SceneInfo> GetScenes() => inner.GetScenes();
+        public string GetSceneDirectory(Guid id) => inner.GetSceneDirectory(id);
+        public bool HasPendingChanges(Guid id) => inner.HasPendingChanges(id);
+        public Exception? GetSaveError(Guid id) => inner.GetSaveError(id);
+
+        public SceneSettings Load(Guid id)
+        {
+            Interlocked.Increment(ref _loadCalls);
+            EnforceUiThread(nameof(Load));
+            return inner.Load(id);
+        }
+
+        public SceneSettings Create(string name) => inner.Create(name);
+        public SceneSettings Duplicate(Guid id) => inner.Duplicate(id);
+        public void Delete(Guid id) => inner.Delete(id);
+        public void SetActive(Guid id) => inner.SetActive(id);
+        public Task ExportAsync(Guid id, Stream destination, CancellationToken cancellationToken = default) => inner.ExportAsync(id, destination, cancellationToken);
+        public Task<SceneSettings> ImportAsync(Stream source, CancellationToken cancellationToken = default) => inner.ImportAsync(source, cancellationToken);
+        public void QueueSave(SceneSettings scene) => inner.QueueSave(scene);
+        public void FlushPending() => inner.FlushPending();
     }
 
     private sealed class RecordingSentryTransport : Sentry.Extensibility.ITransport

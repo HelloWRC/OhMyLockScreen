@@ -6,6 +6,11 @@ using OhMyLockScreen.Shared.Models.UI;
 namespace Microsoft.UI.Xaml.Controls
 {
     public enum InfoBarSeverity { Informational, Success, Warning, Error }
+
+    public sealed class ProgressRing : Windows.UI.Xaml.Controls.Control
+    {
+        public bool IsActive { get; set; } = true;
+    }
 }
 
 namespace Windows.UI.Xaml.Controls.Primitives
@@ -149,6 +154,41 @@ namespace OhMyLockScreen.Controls.UI
     {
         private void InitializeComponent()
         {
+        }
+    }
+
+    public sealed partial class LockScreenLoadingOverlay
+    {
+        internal Windows.UI.Xaml.Controls.Grid OverlayRoot { get; } = new()
+        {
+            Opacity = 0,
+            IsHitTestVisible = false
+        };
+
+        internal Windows.UI.Xaml.Controls.Border ShadowScrim { get; } = new()
+        {
+            Width = 240,
+            Height = 240,
+            HorizontalAlignment = Windows.UI.Xaml.HorizontalAlignment.Right,
+            VerticalAlignment = Windows.UI.Xaml.VerticalAlignment.Bottom,
+            IsHitTestVisible = false
+        };
+
+        internal Microsoft.UI.Xaml.Controls.ProgressRing LoadingProgressRing { get; } = new()
+        {
+            HorizontalAlignment = Windows.UI.Xaml.HorizontalAlignment.Right,
+            VerticalAlignment = Windows.UI.Xaml.VerticalAlignment.Bottom,
+            Margin = new Windows.UI.Xaml.Thickness(24),
+            Foreground = new Windows.UI.Xaml.Media.SolidColorBrush(Windows.UI.Colors.White),
+            IsActive = true,
+            IsHitTestVisible = false
+        };
+
+        private void InitializeComponent()
+        {
+            IsHitTestVisible = false;
+            OverlayRoot.Children.Add(ShadowScrim);
+            OverlayRoot.Children.Add(LoadingProgressRing);
         }
     }
 }

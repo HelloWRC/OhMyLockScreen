@@ -1295,6 +1295,7 @@ namespace OhMyLockScreen
     public partial class MainPage
     {
         internal OhMyLockScreen.Shared.Controls.Scene.ScenePresenter RootScenePresenter { get; } = new();
+        internal OhMyLockScreen.Controls.UI.LockScreenLoadingOverlay LoadingOverlay { get; } = new();
 
         public void InitializeComponent()
         {
