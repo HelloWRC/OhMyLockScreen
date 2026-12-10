@@ -310,7 +310,9 @@ public sealed partial class App : Application
             return state;
         });
         activation.Kind = activationKind;
-        UpdateSentryLifetimeTag(IsLockScreenActivation(activationKind));
+        var isLockScreenActivation = IsLockScreenActivation(activationKind);
+        StartupProfileOptimization.SwitchToLifetimeProfile(isLockScreenActivation);
+        UpdateSentryLifetimeTag(isLockScreenActivation);
         if (pendingImportFiles is { Count: > 0 })
         {
             activation.PendingFileImports.Enqueue(pendingImportFiles);
@@ -684,6 +686,7 @@ public sealed partial class App : Application
             if (!_isExiting)
             {
                 SaveSettingsSafely("应用挂起");
+                StartupProfileOptimization.FlushProfile();
                 if (SentrySdk.IsEnabled)
                 {
                     SentrySdk.Flush(TimeSpan.FromSeconds(1));

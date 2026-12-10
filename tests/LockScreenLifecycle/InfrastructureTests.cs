@@ -1619,6 +1619,82 @@ internal static class InfrastructureTests
                 }
             }
         });
+
+        await runAsync("StartupProfileOptimization caches profiles in LocalCacheFolder, switches once per cold start, and flushes on exit", async () =>
+        {
+            var roots = new List<string>();
+            var profiles = new List<string?>();
+            StartupProfileOptimization.ResetForTesting(roots.Add, profiles.Add);
+
+            var expectedDir = Path.Combine(
+                ApplicationData.Current.LocalCacheFolder.Path,
+                StartupProfileOptimization.CacheDirectoryName);
+            Check(StartupProfileOptimization.ResolveCacheDirectory() == expectedDir,
+                "StartupProfileOptimization did not resolve LocalCacheFolder/StartupProfiles.");
+
+            StartupProfileOptimization.StartCommonProfile();
+            Check(Directory.Exists(expectedDir), "StartupProfileOptimization did not create cache directory.");
+            Check(roots.Count == 1 && roots[0] == expectedDir, "SetProfileRoot was not called once with expected cache dir.");
+            Check(profiles.SequenceEqual([StartupProfileOptimization.CommonProfileFileName]),
+                "StartCommonProfile did not start startup.profile.");
+
+            var probe = new HostedProbe();
+            var app = new App(() => BuildHost(probe));
+            var view = new ViewContext();
+            LockScreenHosting.IsHosted = () => true;
+            view.Invoke(() => app.Activate(new ActivatedEventArgs(ActivationKind.LockScreen)));
+            var stopwatch = Stopwatch.StartNew();
+            while (view.Window.Content == null)
+            {
+                Check(stopwatch.Elapsed < TimeSpan.FromSeconds(5), "Lock-screen activation timed out.");
+                view.Drain();
+                await Task.Delay(5);
+            }
+
+            Check(profiles.SequenceEqual([
+                StartupProfileOptimization.CommonProfileFileName,
+                StartupProfileOptimization.LockScreenProfileFileName
+            ]), "Lock-screen activation did not switch to lockscreen.profile.");
+
+            // Warm re-activation in the same process must not overwrite the cold-start lifetime profile.
+            LockScreenHosting.IsHosted = () => false;
+            view.Invoke(() => app.Launch(new LaunchActivatedEventArgs()));
+            view.Drain();
+            Check(profiles.Count == 2, "Warm re-activation unexpectedly switched lifetime profile again.");
+
+            await app.ExitAsync();
+            Check(profiles.Count == 3 && profiles[2] is null,
+                "App exit did not flush startup profile via StartProfile(null).");
+
+            // Flushing twice is a safe no-op.
+            StartupProfileOptimization.FlushProfile();
+            Check(profiles.Count == 3, "Second FlushProfile call should be a no-op.");
+
+            // Verify editor activation uses editor.profile and empty cache path safely no-ops.
+            roots.Clear();
+            profiles.Clear();
+            StartupProfileOptimization.ResetForTesting(roots.Add, profiles.Add);
+            var previousCachePath = ApplicationData.Current.LocalCacheFolder.Path;
+            try
+            {
+                ApplicationData.Current.LocalCacheFolder.Path = "";
+                StartupProfileOptimization.StartCommonProfile();
+                Check(roots.Count == 0 && profiles.Count == 0,
+                    "Empty LocalCacheFolder path should be a safe no-op.");
+
+                ApplicationData.Current.LocalCacheFolder.Path = previousCachePath;
+                StartupProfileOptimization.SwitchToLifetimeProfile(isLockScreen: false);
+                Check(profiles.SequenceEqual([StartupProfileOptimization.EditorProfileFileName]),
+                    "Desktop activation did not select editor.profile.");
+                StartupProfileOptimization.FlushProfile();
+                Check(profiles.Count == 2 && profiles[1] is null,
+                    "FlushProfile did not stop editor.profile.");
+            }
+            finally
+            {
+                ApplicationData.Current.LocalCacheFolder.Path = previousCachePath;
+            }
+        });
     }
 
     private static int ReadTestValue() => ConfigureFileHelper.LoadConfigUnWrapped<Settings>(SettingsPath, false).TestValue;

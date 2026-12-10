@@ -76,6 +76,7 @@ public sealed partial class App
             }
 
             SaveSettingsSafely("应用退出");
+            StartupProfileOptimization.FlushProfile();
             if (_desktopActivated &&
                 _host?.Services.GetService<IAppUpdateService>() is { HasPendingDeploy: true } updateService)
             {

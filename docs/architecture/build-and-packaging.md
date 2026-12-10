@@ -15,7 +15,8 @@
 - 开发环境下的系统锁屏实际运行已注册包的 AppX 布局。
 - 普通命令行 Build 不会同步已注册包的 AppX 布局；实机复测前必须执行部署或按构建流程同步布局，并核对运行目录中的程序集版本。
 
-## 依赖与插件裁剪
+## 依赖、预编译与插件裁剪
 
+- Release 构建为自有程序集（`OhMyLockScreen.dll`、`OhMyLockScreen.Shared.dll`、`OhMyLockScreen.NativeHost.dll`）启用 ReadyToRun（`PublishReadyToRun=true`、`PublishReadyToRunEmitSymbols=false`），并通过 `ExcludeNonOwnAssembliesFromReadyToRun` 排除第三方依赖与运行时程序集，避免包体膨胀以及与 `PackageNativeHost.targets` 共享依赖路径校验冲突。
 - 构建默认剥离 `System.Reactive` 传递引入的 `Microsoft.WindowsDesktop.App` 框架引用，主应用与 `NativeHost` 均不得依赖 WPF/WinForms 调度器。
 - `LibVLC.UWP` 通过 `TrimLibVlc.targets` 仅按白名单打包本地视频、音频、D3D11 与截图所需插件，剔除 `sdk` / `lua` / 网络 / 字幕 / 推流插件。

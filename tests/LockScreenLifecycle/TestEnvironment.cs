@@ -26,11 +26,15 @@ internal sealed class TestEnvironment : IDisposable
         App.SentryDsnOverride = string.Empty;
         App.CurrentSentryLifetime = null;
         App.CurrentSentryUid = null;
+        StartupProfileOptimization.ResetForTesting(static _ => { }, static _ => { });
         OhMyLockScreen.Services.DiagnosticService.StartupDurationMs = -1;
         OhMyLockScreen.SceneEditorPage.OnNavigatedToHook = null;
         Application.Current = null;
         IAppHost.Host = null;
         ApplicationData.Current.LocalFolder.Path = directory.FullName;
+        var localCachePath = Path.Combine(directory.FullName, "LocalCache");
+        Directory.CreateDirectory(localCachePath);
+        ApplicationData.Current.LocalCacheFolder.Path = localCachePath;
         var tempPath = Path.Combine(directory.FullName, "Temp");
         Directory.CreateDirectory(tempPath);
         ApplicationData.Current.TemporaryFolder.Path = tempPath;
@@ -68,6 +72,7 @@ internal sealed class TestEnvironment : IDisposable
         App.SentryDsnOverride = null;
         App.CurrentSentryLifetime = null;
         App.CurrentSentryUid = null;
+        StartupProfileOptimization.ResetForTesting();
         OhMyLockScreen.Services.DiagnosticService.StartupDurationMs = -1;
         OhMyLockScreen.SceneEditorPage.OnNavigatedToHook = null;
         var host = IAppHost.Host;

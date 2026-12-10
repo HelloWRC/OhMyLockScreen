@@ -30,6 +30,8 @@
     <DebugType>embedded</DebugType>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+    <PublishReadyToRun>true</PublishReadyToRun>
+    <PublishReadyToRunEmitSymbols>false</PublishReadyToRunEmitSymbols>
     <PublishRepositoryUrl>true</PublishRepositoryUrl>
     <EmbedUntrackedSources>true</EmbedUntrackedSources>
     <EnableSourceLink>true</EnableSourceLink>
@@ -72,6 +74,16 @@
       <AppxManifest Remove="@(AppxManifest)" />
       <AppxManifest Include="@(_VersionedAppxManifestItem)" />
       <FileWrites Include="$(_AppxManifestVersionInput);$(_VersionedAppxManifest)" />
+    </ItemGroup>
+  </Target>
+  <Target Name="ExcludeNonOwnAssembliesFromReadyToRun"
+          BeforeTargets="_PrepareForReadyToRunCompilation"
+          DependsOnTargets="_ComputeAssembliesToPostprocessOnPublish"
+          Condition="'$(PublishReadyToRun)' == 'true'">
+    <!-- 仅对自有程序集生成 R2R，避免放大包体并与 NativeHost 共享依赖路径校验冲突。 -->
+    <ItemGroup>
+      <PublishReadyToRunExclude Include="@(ResolvedFileToPublish->'%(Filename)%(Extension)')"
+                                Condition="'%(ResolvedFileToPublish.PostprocessAssembly)' == 'true' And '%(ResolvedFileToPublish.Filename)%(ResolvedFileToPublish.Extension)' != 'OhMyLockScreen.dll' And '%(ResolvedFileToPublish.Filename)%(ResolvedFileToPublish.Extension)' != 'OhMyLockScreen.Shared.dll'" />
     </ItemGroup>
   </Target>
   <Import Project="GenerateDependenciesManifest.targets" />
