@@ -19,6 +19,7 @@ public sealed partial class SceneService : ISceneService, IDisposable
     private readonly List<string> _loadErrors = [];
     private readonly Timer _saveTimer;
     private bool _initialized;
+    private bool _sceneListLoaded;
     private bool _disposed;
     private bool _saveScheduled;
     public SceneService(SettingsService settings, ILogger<SceneService> logger, string dataPath)
@@ -51,6 +52,11 @@ public sealed partial class SceneService : ISceneService, IDisposable
         {
             lock (_sync)
             {
+                if (_initialized && !_disposed)
+                {
+                    EnsureSceneListLoaded();
+                }
+
                 return _loadErrors.ToArray();
             }
         }
@@ -70,59 +76,8 @@ public sealed partial class SceneService : ISceneService, IDisposable
             }
 
             Directory.CreateDirectory(ScenesPath);
-            foreach (var directory in Directory.EnumerateDirectories(ScenesPath).Order(StringComparer.Ordinal))
-            {
-                if (Path.GetFileName(directory).StartsWith(SceneImportTemporaryPrefix, StringComparison.Ordinal))
-                {
-                    continue;
-                }
-                var path = Path.Combine(directory, "scene.json");
-                if (!File.Exists(path))
-                {
-                    continue;
-                }
-
-                try
-                {
-                    if ((File.GetAttributes(directory) & FileAttributes.ReparsePoint) != 0)
-                    {
-                        throw new IOException("场景目录不能是链接。");
-                    }
-
-                    var scene = ConfigureFileHelper.LoadConfigUnWrapped<SceneSettings>(path);
-                    if (!Guid.TryParseExact(Path.GetFileName(directory), "N", out var id) || id != scene.SceneId || id == Guid.Empty)
-                    {
-                        throw new InvalidDataException("场景标识与文件名不一致。");
-                    }
-
-                    _scenes.Add(id, CreateInfo(scene));
-                    _savedSnapshots[id] = Serialize(scene);
-                }
-                catch (Exception exception)
-                {
-                    _loadErrors.Add($"{Path.GetFileName(directory)}/scene.json：{exception.Message}");
-                    _logger.LogError(exception, "无法加载场景：{Path}", path);
-                }
-            }
-
-            if (_scenes.Count == 0)
-            {
-                var scene = DefaultSceneFactory.Create("默认");
-                WriteSnapshot(scene.SceneId, Serialize(scene));
-                _scenes.Add(scene.SceneId, CreateInfo(scene));
-            }
-
-            if (!_scenes.ContainsKey(ActiveSceneId))
-            {
-                _settings.Settings.ActiveSceneId = _scenes.Keys.First();
-            }
-
-            if (_settings.Settings.LastEditedSceneId is not { } editedId || !_scenes.ContainsKey(editedId))
-            {
-                _settings.Settings.LastEditedSceneId = ActiveSceneId;
-            }
-
             _initialized = true;
+            EnsureActiveSceneAvailable();
         }
     }
 
@@ -131,6 +86,7 @@ public sealed partial class SceneService : ISceneService, IDisposable
         lock (_sync)
         {
             EnsureReady();
+            EnsureSceneListLoaded();
             return _scenes.Values.OrderBy(scene => scene.Name, StringComparer.CurrentCulture).ThenBy(scene => scene.Id).ToArray();
         }
     }
@@ -147,14 +103,15 @@ public sealed partial class SceneService : ISceneService, IDisposable
             }
 
             // The editor and lock screen can run in separate processes. Re-read
-            // the active selection before rebuilding the scene index.
+            // the active selection before resetting cached scene state.
             _settings.ReloadSettings();
             _scenes.Clear();
             _savedSnapshots.Clear();
             _saveErrors.Clear();
             _loadErrors.Clear();
-            _initialized = false;
-            Initialize();
+            _sceneListLoaded = false;
+            Directory.CreateDirectory(ScenesPath);
+            EnsureActiveSceneAvailable();
         }
 
         ActiveSceneChanged?.Invoke(this, new SceneChangedEventArgs(ActiveSceneId));
@@ -483,10 +440,130 @@ public sealed partial class SceneService : ISceneService, IDisposable
         }
     }
 
+    private void EnsureActiveSceneAvailable()
+    {
+        // Only fall back to scanning all scenes when no configured active scene file exists yet.
+        if (_settings.Settings.ActiveSceneId is not { } activeId || activeId == Guid.Empty || !HasSceneFile(activeId))
+        {
+            EnsureSceneListLoaded();
+            return;
+        }
+
+        if (_settings.Settings.LastEditedSceneId is not { } editedId
+            || editedId == Guid.Empty
+            || (editedId != activeId && !HasSceneEntry(editedId)))
+        {
+            _settings.Settings.LastEditedSceneId = activeId;
+        }
+    }
+
+    private void EnsureSceneListLoaded()
+    {
+        if (_sceneListLoaded)
+        {
+            return;
+        }
+
+        Directory.CreateDirectory(ScenesPath);
+        foreach (var directory in Directory.EnumerateDirectories(ScenesPath).Order(StringComparer.Ordinal))
+        {
+            var folderName = Path.GetFileName(directory);
+            if (folderName.StartsWith(SceneImportTemporaryPrefix, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            var path = Path.Combine(directory, "scene.json");
+            if (!File.Exists(path))
+            {
+                continue;
+            }
+
+            if (Guid.TryParseExact(folderName, "N", out var folderId) && folderId != Guid.Empty && _scenes.ContainsKey(folderId))
+            {
+                // Keep already-indexed scenes (including pending in-memory edits or newly created/imported scenes).
+                continue;
+            }
+
+            try
+            {
+                if ((File.GetAttributes(directory) & FileAttributes.ReparsePoint) != 0)
+                {
+                    throw new IOException("场景目录不能是链接。");
+                }
+
+                var scene = ConfigureFileHelper.LoadConfigUnWrapped<SceneSettings>(path);
+                if (!Guid.TryParseExact(folderName, "N", out var id) || id != scene.SceneId || id == Guid.Empty)
+                {
+                    throw new InvalidDataException("场景标识与文件名不一致。");
+                }
+
+                _scenes.Add(id, CreateInfo(scene));
+                _savedSnapshots[id] = Serialize(scene);
+            }
+            catch (Exception exception)
+            {
+                _loadErrors.Add($"{folderName}/scene.json：{exception.Message}");
+                _logger.LogError(exception, "无法加载场景：{Path}", path);
+            }
+        }
+
+        if (_scenes.Count == 0)
+        {
+            var scene = DefaultSceneFactory.Create("默认");
+            WriteSnapshot(scene.SceneId, Serialize(scene));
+            _scenes.Add(scene.SceneId, CreateInfo(scene));
+        }
+
+        var activeId = _settings.Settings.ActiveSceneId ?? Guid.Empty;
+        if (!_scenes.ContainsKey(activeId))
+        {
+            activeId = _scenes.Keys.First();
+            _settings.Settings.ActiveSceneId = activeId;
+        }
+
+        if (_settings.Settings.LastEditedSceneId is not { } editedId || !_scenes.ContainsKey(editedId))
+        {
+            _settings.Settings.LastEditedSceneId = activeId;
+        }
+
+        _sceneListLoaded = true;
+    }
+
+    private bool HasSceneEntry(Guid id) =>
+        id != Guid.Empty && (_scenes.ContainsKey(id) || _pending.ContainsKey(id) || HasSceneFile(id));
+
+    private bool HasSceneFile(Guid id)
+    {
+        if (id == Guid.Empty)
+        {
+            return false;
+        }
+
+        try
+        {
+            return File.Exists(GetPath(id));
+        }
+        catch (Exception exception) when (exception is ArgumentException or InvalidOperationException or IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
     private void RequireScene(Guid id)
     {
         EnsureReady();
-        if (!_scenes.ContainsKey(id))
+        if (_sceneListLoaded)
+        {
+            if (!_scenes.ContainsKey(id))
+            {
+                throw new KeyNotFoundException("场景不存在。");
+            }
+
+            return;
+        }
+
+        if (!HasSceneEntry(id))
         {
             throw new KeyNotFoundException("场景不存在。");
         }

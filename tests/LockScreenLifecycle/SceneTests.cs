@@ -955,6 +955,119 @@ internal static class SceneTests
             Check(fixture.Service.GetScenes().Any(scene => scene.Id == imported.SceneId) && fixture.Service.LoadErrors.Count == 1, "Reload did not discover new scene folders or report the corrupt one.");
             Check(File.ReadAllText(Path.Combine(invalid, "scene.json")) == "bad json", "Reload overwrote a corrupt scene.");
         });
+        run("SceneService lazily loads the scene list only when scene info is requested", () =>
+        {
+            var root = Path.Combine(ApplicationData.Current.LocalFolder.Path, "LazySceneList");
+            Directory.CreateDirectory(root);
+            var active = DefaultSceneFactory.Create("活跃场景");
+            var inactive = DefaultSceneFactory.Create("非活跃场景");
+            var activeDir = Path.Combine(root, "Scenes", active.SceneId.ToString("N"));
+            var inactiveDir = Path.Combine(root, "Scenes", inactive.SceneId.ToString("N"));
+            var corruptDir = Path.Combine(root, "Scenes", Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(activeDir);
+            Directory.CreateDirectory(inactiveDir);
+            Directory.CreateDirectory(corruptDir);
+
+            var activePath = Path.Combine(activeDir, "scene.json");
+            var inactivePath = Path.Combine(inactiveDir, "scene.json");
+            ConfigureFileHelper.SaveConfig(activePath, active, true);
+            ConfigureFileHelper.SaveConfig(inactivePath, inactive, true);
+            File.WriteAllText(Path.Combine(corruptDir, "scene.json"), "bad json");
+
+            var blobBytes = "active-scene-blob"u8.ToArray();
+            var blobId = Convert.ToHexStringLower(SHA256.HashData(blobBytes));
+            var blobPath = Path.Combine(activeDir, "Blobs", blobId[..2], blobId);
+            Directory.CreateDirectory(Path.GetDirectoryName(blobPath)!);
+            File.WriteAllBytes(blobPath, blobBytes);
+
+            var settingsPath = Path.Combine(root, "Settings.json");
+            ConfigureFileHelper.SaveConfig(settingsPath, new OhMyLockScreen.Models.Settings
+            {
+                ActiveSceneId = active.SceneId,
+                LastEditedSceneId = active.SceneId
+            });
+
+            using var settings = new SettingsService(NullLogger<SettingsService>.Instance, settingsPath);
+            settings.LoadSettingsAsync().GetAwaiter().GetResult();
+            using var scenes = new SceneService(settings, NullLogger<SceneService>.Instance, root);
+            var blobs = new SceneBlobStorageService(scenes);
+
+            using (var exclusiveLock = new FileStream(inactivePath, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            {
+                scenes.Initialize();
+                scenes.Reload();
+                Check(scenes.ActiveSceneId == active.SceneId, "Lazy initialization changed the configured active scene.");
+                Check(scenes.Load(scenes.ActiveSceneId).Name == "活跃场景", "Lazy SceneService failed to load the active scene.");
+                Check(Directory.Exists(scenes.GetSceneDirectory(active.SceneId)) && blobs.GetBlobUri(active.SceneId, blobId) != null,
+                    "Lazy SceneService failed to resolve the active scene directory or blob.");
+                Check(!File.Exists(inactivePath + ".bak"), "Lazy SceneService read an inactive scene during lock-screen operations.");
+            }
+
+            var list = scenes.GetScenes();
+            Check(list.Count == 2 && list.Any(item => item.Id == active.SceneId) && list.Any(item => item.Id == inactive.SceneId),
+                "GetScenes did not lazily load all valid scenes.");
+            Check(File.Exists(inactivePath + ".bak"), "GetScenes did not read the inactive scene from disk.");
+            Check(scenes.LoadErrors.Count == 1, "Lazy scene list scan did not report the corrupt scene folder.");
+        });
+        run("SceneService preserves pre-scan writes on lazy list load and falls back when active scene file is missing", () =>
+        {
+            var root = Path.Combine(ApplicationData.Current.LocalFolder.Path, "LazySceneWrites");
+            Directory.CreateDirectory(root);
+            var active = DefaultSceneFactory.Create("初始活跃场景");
+            var existing = DefaultSceneFactory.Create("磁盘已有场景");
+            var activeDir = Path.Combine(root, "Scenes", active.SceneId.ToString("N"));
+            var existingDir = Path.Combine(root, "Scenes", existing.SceneId.ToString("N"));
+            Directory.CreateDirectory(activeDir);
+            Directory.CreateDirectory(existingDir);
+
+            var existingPath = Path.Combine(existingDir, "scene.json");
+            ConfigureFileHelper.SaveConfig(Path.Combine(activeDir, "scene.json"), active, true);
+            ConfigureFileHelper.SaveConfig(existingPath, existing, true);
+
+            var settingsPath = Path.Combine(root, "Settings.json");
+            ConfigureFileHelper.SaveConfig(settingsPath, new OhMyLockScreen.Models.Settings
+            {
+                ActiveSceneId = active.SceneId,
+                LastEditedSceneId = active.SceneId
+            });
+
+            using (var settings = new SettingsService(NullLogger<SettingsService>.Instance, settingsPath))
+            {
+                settings.LoadSettingsAsync().GetAwaiter().GetResult();
+                using var scenes = new SceneService(settings, NullLogger<SceneService>.Instance, root);
+                scenes.Initialize();
+                Check(!File.Exists(existingPath + ".bak"), "Initialize eagerly scanned another scene.");
+
+                var created = scenes.Create("懒加载前新建");
+                Check(!File.Exists(existingPath + ".bak"), "Create eagerly scanned unrelated scenes.");
+
+                var loadedActive = scenes.Load(active.SceneId);
+                loadedActive.Name = "未落盘新标题";
+                scenes.QueueSave(loadedActive);
+
+                var all = scenes.GetScenes();
+                Check(all.Count == 3
+                    && all.Single(item => item.Id == active.SceneId).Name == "未落盘新标题"
+                    && all.Any(item => item.Id == created.SceneId)
+                    && all.Any(item => item.Id == existing.SceneId),
+                    "Lazy GetScenes lost pending edits, newly created scenes, or existing disk scenes.");
+                scenes.FlushPending();
+            }
+
+            ConfigureFileHelper.SaveConfig(settingsPath, new OhMyLockScreen.Models.Settings
+            {
+                ActiveSceneId = Guid.NewGuid(),
+                LastEditedSceneId = Guid.NewGuid()
+            });
+            using (var missingSettings = new SettingsService(NullLogger<SettingsService>.Instance, settingsPath))
+            {
+                missingSettings.LoadSettingsAsync().GetAwaiter().GetResult();
+                using var scenes = new SceneService(missingSettings, NullLogger<SceneService>.Instance, root);
+                scenes.Initialize();
+                Check(scenes.ActiveSceneId != Guid.Empty && scenes.Load(scenes.ActiveSceneId).SceneId == scenes.ActiveSceneId,
+                    "SceneService failed to fall back to an existing valid scene when the configured active scene file was missing.");
+            }
+        });
         run("Editing and switching scenes preserve the separately selected lock screen scene", () =>
         {
             using var fixture = new Fixture();
