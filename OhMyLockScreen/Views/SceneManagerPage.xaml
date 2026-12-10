@@ -231,6 +231,14 @@
                                     <icons:FluentIcon Icon="Chat" />
                                 </MenuFlyoutItem.Icon>
                             </MenuFlyoutItem>
+                            <MenuFlyoutSeparator />
+                            <MenuFlyoutItem
+                                Text="QQ 群"
+                                Click="OnQqGroupClick">
+                                <MenuFlyoutItem.Icon>
+                                    <icons:FluentIcon Icon="PeopleCommunity" />
+                                </MenuFlyoutItem.Icon>
+                            </MenuFlyoutItem>
                         </MenuFlyout>
                     </Button.Flyout>
                 </Button>

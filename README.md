@@ -1,15 +1,30 @@
-# OhMyLockScreen
-
 > [!caution]
 > 本应用还在早期实验阶段，可能会出现不稳定的情况，请谨慎在主力设备上使用。
 
+<div align="center">
+
+# <img height="28" src="./OhMyLockScreen/Assets/Logo@64w.png" width="28"/> OhMyLockScreen
+
 ![banner](image/README/OMLS_Banner.webp)
 
-> 你的锁屏，如你所想
+[![Stars](https://img.shields.io/github/stars/HelloWRC/OhMyLockScreen?label=Stars)](https://github.com/HelloWRC/OhMyLockScreen)
+[![正式版 Release](https://img.shields.io/github/v/release/HelloWRC/OhMyLockScreen?style=flat-square&color=%233fb950&label=正式版)](https://github.com/ClassIsland/ClassIsland/releases/latest)
+[![测试版 Release](https://img.shields.io/github/v/release/HelloWRC/OhMyLockScreen?include_prereleases&style=flat-square&label=测试版)](https://github.com/ClassIsland/ClassIsland/releases/)<br/>
+![.NET 版本](https://img.shields.io/badge/.NET-10-512bd4?style=flat-square)
+![WinUI 2](https://img.shields.io/badge/WinUI%202-0078D4?style=flat-square&logo=windows&logoColor=white)
+![GitHub Repo size](https://img.shields.io/github/repo-size/HelloWRC/OhMyLockScreen?style=flat-square&color=3cb371)
+[![GitHub Repo Languages](https://img.shields.io/github/languages/top/HelloWRC/OhMyLockScreen?style=flat-square)](https://github.com/ClassIsland/ClassIsland/search?l=c%23)
+
+**你的锁屏，如你所想。**
 
 OhMyLockScreen 是一款适用于 Windows 的锁屏自定义工具，可以实现在不替换系统文件和注入系统进程的前提下干净地自定义系统锁屏界面。本应用基于 .NET 10 + UWP 构建。
 
 OhMyLockScreen 不能——且以后也不会——替换或修改锁屏后的登录界面。
+
+**[🚀 软件下载](https://get.microsoft.com/installer/download/9pnh2x9k2v25?referrer=appbadge&cid=gh-directlink) | [💬 QQ群](https://qm.qq.com/q/deGCj77jv)**
+
+
+</div>
 
 ## 功能
 
@@ -18,6 +33,7 @@ OhMyLockScreen 不能——且以后也不会——替换或修改锁屏后的�
 - [x] 设置动态锁屏壁纸
 - [x] 通过组件系统自由组合锁屏界面的元素
 - [x] 通过特性系统为界面元素应用各种各样的样式
+- [x] 分享和导入锁屏场景
 - [ ] 更多功能正在开发中……
 
 ## 开始使用

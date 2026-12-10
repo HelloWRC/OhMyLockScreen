@@ -27,6 +27,7 @@ public sealed partial class SceneManagerPage : Page
 {
     private static readonly Uri SponsorUri = new("https://afdian.com/a/HelloWRC");
     private static readonly Uri DiscussionsShowcaseUri = new("https://github.com/HelloWRC/OhMyLockScreen/discussions/categories/%E4%BD%9C%E5%93%81%E5%B1%95%E7%A4%BA");
+    private static readonly Uri QqGroupUri = new("https://qm.qq.com/q/deGCj77jv");
 
     private readonly ISceneService _scenes;
     private readonly DiagnosticService _diagnostics;
@@ -559,6 +560,9 @@ public sealed partial class SceneManagerPage : Page
 
     private async void OnOtherIssuesClick(object sender, RoutedEventArgs args) =>
         await OpenExternalUriAsync(DiagnosticService.DiscussionsUri, "无法打开讨论区页面");
+
+    private async void OnQqGroupClick(object sender, RoutedEventArgs args) =>
+        await OpenExternalUriAsync(QqGroupUri, "无法打开 QQ 群链接");
 
     private async void OnOpenDiscussionsClick(object sender, RoutedEventArgs args) =>
         await OpenExternalUriAsync(DiscussionsShowcaseUri, "无法打开讨论区页面");
