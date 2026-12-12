@@ -13,6 +13,7 @@ internal sealed class BuiltinRules(IRulesetService rules, WeatherService weather
     internal const string WeatherId = "classisland.weather.currentWeather";
     internal const FluentIcons.Common.Icon RainIcon = FluentIcons.Common.Icon.WeatherRain;
     internal const string RainId = "classisland.weather.rainTime";
+    internal const string HasSessionId = "omls.media.hasSession";
     internal const string PlayingId = "omls.media.isPlaying";
     internal const string FieldId = "omls.media.field";
 
@@ -21,6 +22,7 @@ internal sealed class BuiltinRules(IRulesetService rules, WeatherService weather
         rules.RegisterRuleHandler(WeatherId, value => value is CurrentWeatherRuleSettings settings && weather.IsWeatherRefreshed &&
             weather.LastWeatherInfo?.Summary.Condition is { } code && MatchesWeather(settings, code));
         rules.RegisterRuleHandler(RainId, value => value is RainTimeRuleSettings settings && MatchesRain(settings, weather.LastWeatherInfo?.RainMinutes ?? 0));
+        rules.RegisterRuleHandler(HasSessionId, _ => media.State.HasSession);
         rules.RegisterRuleHandler(PlayingId, _ => media.State is { HasSession: true, IsPlaying: true });
         rules.RegisterRuleHandler(FieldId, value => value is MediaFieldRuleSettings settings && settings.Matches(media.State, clock.GetUtcNow()));
         weather.PropertyChanged += OnWeatherChanged;

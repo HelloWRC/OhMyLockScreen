@@ -32,6 +32,7 @@ public sealed class MediaControllerComponent : MediaComponentBase<MediaControlle
     public MediaControllerComponent(IMediaStateService service) : base(service)
     {
         _controller.Service = service;
+        _controller.SetButtonStyle((Style)Application.Current.Resources["TransparentButton"]);
         Content = _controller;
     }
 

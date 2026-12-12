@@ -98,7 +98,6 @@ public sealed class MediaController : MediaPartControl
         _button.ClearValue(Control.ForegroundProperty);
     }
 
-    /// <summary>组合控件显式提供设计样式，独立控件保留系统默认按钮。</summary>
     public void SetButtonStyle(Style style) => _button.Style = style;
 
     protected override void UpdateState()

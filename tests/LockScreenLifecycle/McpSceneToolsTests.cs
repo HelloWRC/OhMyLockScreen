@@ -122,7 +122,9 @@ internal static class McpSceneToolsTests
 
             var rulesResult = await CallJsonToolAsync(client, "list_rules");
             var rules = rulesResult["rules"]!.AsArray();
-            Check(rules.Count == 4, $"Expected 4 rules, got {rules.Count}.");
+            Check(rules.Count == 5, $"Expected 5 rules, got {rules.Count}.");
+            var sessionRule = rules.First(r => r?["id"]?.GetValue<string>() == BuiltinRules.HasSessionId)!;
+            Check(sessionRule["hasSettings"]?.GetValue<bool>() == false, "omls.media.hasSession should have hasSettings=false.");
             var playingRule = rules.First(r => r?["id"]?.GetValue<string>() == BuiltinRules.PlayingId)!;
             Check(playingRule["hasSettings"]?.GetValue<bool>() == false, "omls.media.isPlaying should have hasSettings=false.");
         });
@@ -602,9 +604,10 @@ internal static class McpSceneToolsTests
                 services.AddFeature<TextFeature, TextFeatureSettingsControl>();
                 services.AddFeature<FontFeature, FontSettingsControl>();
 
-                // All 4 rules
+                // All built-in rules
                 services.AddRule<CurrentWeatherRuleSettings>(BuiltinRules.WeatherId, "当前天气是");
                 services.AddRule<RainTimeRuleSettings>(BuiltinRules.RainId, "距离降水开始/结束还剩");
+                services.AddRule(BuiltinRules.HasSessionId, "有媒体会话时");
                 services.AddRule(BuiltinRules.PlayingId, "有媒体正在播放");
                 services.AddRule<MediaFieldRuleSettings>(BuiltinRules.FieldId, "媒体字段是");
 

@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.ComponentModel;
+using System.Reflection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.DependencyInjection;
@@ -24,7 +25,9 @@ using OhMyLockScreen.Shared.Controls.Scene;
 using OhMyLockScreen.Shared.Helpers;
 using OhMyLockScreen.Shared.Helpers.Serialization;
 using OhMyLockScreen.Shared.Models.Media;
+using OhMyLockScreen.Shared.Models.Ruleset;
 using OhMyLockScreen.Shared.Models.Scene;
+using OhMyLockScreen.Shared.Services;
 using Windows.Storage;
 using Windows.UI.Xaml;
 
@@ -294,6 +297,34 @@ internal static class MediaTests
 
     internal static async Task RunAsync(Func<string, Func<Task>, Task> run)
     {
+        await run("Media session rule stays satisfied while paused and clears when the session ends", async () =>
+        {
+            var factory = typeof(OhMyLockScreen.App).GetMethod("CreateHost", BindingFlags.Static | BindingFlags.NonPublic)!;
+            using var host = (IHost)factory.Invoke(null, null)!;
+            var rules = host.Services.GetRequiredService<IRulesetService>();
+            var media = new ObservableMediaService();
+            var builtins = ActivatorUtilities.CreateInstance<BuiltinRules>(host.Services, media);
+            await builtins.StartAsync(CancellationToken.None);
+
+            var session = new Ruleset();
+            session.Groups[0].Rules[0].Id = BuiltinRules.HasSessionId;
+            var playing = new Ruleset();
+            playing.Groups[0].Rules[0].Id = BuiltinRules.PlayingId;
+            var dispatcher = Window.Current.Dispatcher;
+            var results = new List<bool>();
+            using var observation = new RulesetObservation(rules, session, dispatcher, results.Add);
+            media.State = new MediaState { HasSession = true, IsPlaying = true, PlaybackStatus = MediaPlaybackStatus.Playing };
+            dispatcher.Drain();
+            Check(rules.IsRulesetSatisfied(playing), "Playback should match while playing.");
+            media.State = media.State with { IsPlaying = false, PlaybackStatus = MediaPlaybackStatus.Paused };
+            dispatcher.Drain();
+            Check(!rules.IsRulesetSatisfied(playing), "Playback should not match a paused session.");
+            media.State = MediaState.Empty;
+            dispatcher.Drain();
+            Check(results.SequenceEqual([false, true, true, false]), "Session rule did not track real session changes.");
+            await builtins.StopAsync(CancellationToken.None);
+        });
+
         await run("Media service publishes projected timeline snapshots and releases its shared timer", async () =>
         {
             var clock = new MediaClock();

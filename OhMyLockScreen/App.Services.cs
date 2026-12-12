@@ -161,6 +161,7 @@ public sealed partial class App
         services.AddSingleton<IRulesetService, RulesetService>();
         services.AddRule<CurrentWeatherRuleSettings, CurrentWeatherRuleControl>(BuiltinRules.WeatherId, "当前天气是", "\uE706");
         services.AddRule<RainTimeRuleSettings, RainTimeRuleControl>(BuiltinRules.RainId, "距离降水开始/结束还剩", BuiltinRules.RainIcon);
+        services.AddRule(BuiltinRules.HasSessionId, "有媒体会话时", "\uE93C");
         services.AddRule(BuiltinRules.PlayingId, "有媒体正在播放", "\uE768");
         services.AddRule<MediaFieldRuleSettings, MediaFieldRuleControl>(BuiltinRules.FieldId, "媒体字段是", "\uE8D6");
         services.AddHostedService<BuiltinRules>();

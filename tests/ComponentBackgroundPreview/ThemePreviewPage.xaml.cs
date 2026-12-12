@@ -336,7 +336,7 @@ public sealed partial class App
                 && allComponents.All(c => c.ActualTheme == ElementTheme.Dark),
                 $"All ComponentPresenters and component roots have Dark ActualTheme ({string.Join(", ", allComponents.Select(c => $"{c.GetType().Name}={c.ActualTheme}"))})");
 
-            void InspectControllers(string label, FrameworkElement host, bool checkDefaultButtonBg = false)
+            async Task InspectControllersAsync(string label, FrameworkElement host)
             {
                 var controllers = Descendants(host).OfType<MediaController>().ToArray();
                 Check(controllers.Length > 0, $"{label} contains MediaController instances (count={controllers.Length})");
@@ -346,6 +346,9 @@ public sealed partial class App
                     var cp = Descendants(button).OfType<ContentPresenter>().FirstOrDefault(x => x.Name == "ContentPresenter")
                         ?? Descendants(button).OfType<ContentPresenter>().First();
                     var icon = Descendants(controller).OfType<ViewFluentIcon>().First();
+                    await WaitForMediaThreadingAsync(
+                        () => button.IsEnabled && IsOpaqueLightTextBrush(icon.Foreground),
+                        $"{label}[{controller.Action}] enabled icon foreground");
                     _report.Add($"INFO: {label}[{controller.Action}] theme={controller.ActualTheme}, btnTheme={button.ActualTheme}, enabled={button.IsEnabled}, ctrlFg={DescribeBrush(controller.Foreground)}, btnFg={DescribeBrush(button.Foreground)}, btnBg={DescribeBrush(button.Background)}, cpFg={DescribeBrush(cp.Foreground)}, iconFg={DescribeBrush(icon.Foreground)}");
                     Check(controller.ActualTheme == ElementTheme.Dark
                         && button.ActualTheme == ElementTheme.Dark
@@ -353,19 +356,16 @@ public sealed partial class App
                         && IsOpaqueLightTextBrush(cp.Foreground)
                         && IsOpaqueLightTextBrush(icon.Foreground),
                         $"{label}[{controller.Action}] button & ContentPresenter keep Dark theme opaque light foreground (btnFg={DescribeBrush(button.Foreground)}, cpFg={DescribeBrush(cp.Foreground)}, iconFg={DescribeBrush(icon.Foreground)})");
-                    if (checkDefaultButtonBg)
-                    {
-                        var isDarkButtonBg = button.Background is SolidColorBrush bg && bg.Color.R > 200 && bg.Color.A < 0x40;
-                        Check(isDarkButtonBg,
-                            $"{label}[{controller.Action}] default Button Background is Dark-themed ({DescribeBrush(button.Background)})");
-                    }
+                    Check(button.Background is SolidColorBrush { Color.A: 0 }
+                        && cp.Background is SolidColorBrush { Color.A: 0 },
+                        $"{label}[{controller.Action}] button background is transparent (btnBg={DescribeBrush(button.Background)}, cpBg={DescribeBrush(cp.Background)})");
                 }
             }
 
-            InspectControllers("Media(Lite+Fg)", liteWithFg);
-            InspectControllers("Media(Lite)", liteNoFg);
-            InspectControllers("Media(Full)", fullNoFg);
-            InspectControllers("MediaController(Standalone)", standaloneCtrl, checkDefaultButtonBg: true);
+            await InspectControllersAsync("Media(Lite+Fg)", liteWithFg);
+            await InspectControllersAsync("Media(Lite)", liteNoFg);
+            await InspectControllersAsync("Media(Full)", fullNoFg);
+            await InspectControllersAsync("MediaController(Standalone)", standaloneCtrl);
 
             var iconOnlyGlyph = Descendants(iconOnly).OfType<FluentIcon>().First();
             _report.Add($"INFO: Media(IconOnly) theme={iconOnlyGlyph.ActualTheme}, fg={DescribeBrush(iconOnlyGlyph.Foreground)}");
