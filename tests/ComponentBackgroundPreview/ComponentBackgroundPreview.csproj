@@ -22,6 +22,7 @@
     <ProjectReference Include="../../OhMyLockScreen.Shared/OhMyLockScreen.Shared.csproj" />
     <Content Include="../../OhMyLockScreen/Assets/*.png" Link="Assets/%(Filename)%(Extension)" />
     <Content Include="../../OhMyLockScreen/Assets/DefaultScene.json" Link="Assets/DefaultScene.json" />
+    <Content Include="../VideoBackgroundPreview/TestVideo.mp4" Link="TestVideo.mp4" CopyToOutputDirectory="PreserveNewest" />
     <Compile Include="../../OhMyLockScreen/WindowTransparency.cs" Link="WindowTransparency.cs" />
     <Compile Include="../../OhMyLockScreen/Models/Features/**/*.cs" Link="Models/Features/%(RecursiveDir)%(Filename)%(Extension)" />
     <Compile Include="../../OhMyLockScreen/Services/Features/Appearance/BorderFeature.cs" Link="Services/BorderFeature.cs" />
@@ -41,6 +42,8 @@
     <Compile Include="../../OhMyLockScreen/Services/Scene/SceneBlobStorageService.cs" Link="Services/SceneBlobStorageService.cs" />
     <Compile Include="../../OhMyLockScreen/Services/Scene/SceneService.cs" Link="Services/SceneService.cs" />
     <Compile Include="../../OhMyLockScreen/Services/Scene/SceneService.Package.cs" Link="Services/SceneService.Package.cs" />
+    <Compile Include="../../OhMyLockScreen/Services/Scene/SceneService.Previews.cs" Link="Services/SceneService.Previews.cs" />
+    <Compile Include="../../OhMyLockScreen/Helpers/UI/SceneScreenshotCapture.cs" Link="Helpers/UI/SceneScreenshotCapture.cs" />
     <Compile Include="../../OhMyLockScreen/Services/Scene/DefaultSceneFactory.cs" Link="Services/DefaultSceneFactory.cs" />
     <Compile Include="../../OhMyLockScreen/Services/SettingsService.cs" Link="Services/SettingsService.cs" />
     <Page Include="../../OhMyLockScreen/Controls/Rules/*.xaml" Link="Controls/Rules/%(Filename)%(Extension)" />
@@ -67,6 +70,10 @@
     <Compile Include="../../OhMyLockScreen/Services/Audio/*.cs" Link="Services/Audio/%(Filename)%(Extension)" />
     <Compile Include="../../OhMyLockScreen/Controls/Components/AudioSpectrum*.cs" Link="Controls/Components/%(Filename)%(Extension)" />
     <Compile Include="../../OhMyLockScreen/Controls/Components/WebView2*.cs" Link="Controls/Components/%(Filename)%(Extension)" />
+    <Compile Include="../../OhMyLockScreen/Services/WebView/*.cs" Exclude="../../OhMyLockScreen/Services/WebView/WallpaperEngineLibrary*.cs" Link="Services/WebView/%(Filename)%(Extension)" />
+    <Compile Include="../../OhMyLockScreen/ViewModels/WallpaperEngineSettingsViewModel.cs" Link="ViewModels/WallpaperEngineSettingsViewModel.cs" />
+    <Compile Include="../../OhMyLockScreen/Controls/Components/WallpaperEnginePropertyTemplateSelector.cs" Link="Controls/Components/WallpaperEnginePropertyTemplateSelector.cs" />
+    <Page Include="../../OhMyLockScreen/Controls/Components/WebView2SettingsControl.xaml" Link="Controls/Components/WebView2SettingsControl.xaml" />
     <Compile Include="../../OhMyLockScreen/Helpers/UI/WebView2SecurityState.cs" Link="Helpers/UI/WebView2SecurityState.cs" />
     <Compile Include="../../OhMyLockScreen/Helpers/UI/WebView2SecurityOverlayLayout.cs" Link="Helpers/UI/WebView2SecurityOverlayLayout.cs" />
     <Page Include="../../OhMyLockScreen/Controls/Components/*Component.xaml" Link="Controls/Components/%(Filename)%(Extension)" />

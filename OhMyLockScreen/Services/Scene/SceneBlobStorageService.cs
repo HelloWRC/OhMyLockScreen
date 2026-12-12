@@ -8,6 +8,11 @@ internal sealed class SceneBlobStorageService(SceneService scenes) : ISceneBlobS
 {
     internal const string TemporaryFilePrefix = ".blob-import-";
 
+    public Uri? GetPreviewImageUri(Guid sceneId, string? customBlobId) =>
+        string.IsNullOrWhiteSpace(customBlobId)
+            ? scenes.GetAutoPreviewUri(sceneId)
+            : GetBlobUri(sceneId, customBlobId);
+
     public Uri? GetBlobUri(Guid sceneId, string? blobId)
     {
         if (GetBlobFilePath(sceneId, blobId) == null)

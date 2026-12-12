@@ -192,6 +192,7 @@ public sealed partial class SceneService
             Directory.Move(directory, GetDirectory(info.Id));
             _savedSnapshots[info.Id] = snapshot;
             _scenes.Add(info.Id, info);
+            SchedulePreview(info.Id);
         }
 
         SceneSaved?.Invoke(this, new SceneChangedEventArgs(info.Id));

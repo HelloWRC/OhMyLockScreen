@@ -73,7 +73,7 @@ public sealed partial class SceneManagerViewModel : ObservableObject
             item.Author = info.Author;
             item.License = info.License;
             item.PreviewImageBlobId = info.PreviewImageBlobId;
-            item.PreviewImageUri = _blobs.GetBlobUri(info.Id, info.PreviewImageBlobId);
+            item.PreviewImageUri = _blobs.GetPreviewImageUri(info.Id, info.PreviewImageBlobId);
             item.IsActive = info.Id == activeId;
             nextAll.Add(item);
         }
@@ -85,6 +85,14 @@ public sealed partial class SceneManagerViewModel : ObservableObject
 
         _allItems = nextAll;
         ApplyFilter();
+    }
+
+    internal void RefreshPreview(Guid id)
+    {
+        if (_itemsById.TryGetValue(id, out var item))
+        {
+            item.PreviewImageUri = _blobs.GetPreviewImageUri(id, item.PreviewImageBlobId);
+        }
     }
 
     public void SetActive(Guid id)

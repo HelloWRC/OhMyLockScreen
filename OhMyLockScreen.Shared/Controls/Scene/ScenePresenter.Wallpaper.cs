@@ -11,6 +11,7 @@ public sealed partial class ScenePresenter
 {
     internal bool ShowSystemBackgroundPreview { get; set; }
     internal BitmapImage? CurrentSystemWallpaper => _systemWallpaper;
+    internal Task SystemWallpaperReady { get; private set; } = Task.CompletedTask;
 
     private Window? _systemBackgroundWindow;
     private bool _systemBackgroundWindowActive;
@@ -34,7 +35,7 @@ public sealed partial class ScenePresenter
             _systemBackgroundWindow = Window.Current;
             _systemBackgroundWindow.Activated += OnSystemBackgroundWindowActivated;
             _systemBackgroundWindowActive = true;
-            _ = RefreshSystemBackgroundAsync();
+            SystemWallpaperReady = RefreshSystemBackgroundAsync();
         }
 
         UpdateSystemBackgroundPreview();
@@ -61,7 +62,7 @@ public sealed partial class ScenePresenter
         _systemBackgroundWindowActive = active;
         if (reactivated)
         {
-            _ = RefreshSystemBackgroundAsync();
+            SystemWallpaperReady = RefreshSystemBackgroundAsync();
         }
     }
 

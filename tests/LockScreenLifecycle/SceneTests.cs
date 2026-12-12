@@ -2230,6 +2230,115 @@ internal static class SceneTests
             Check(!fixture.Service.HasPendingChanges(scene.SceneId), "An unchanged saved snapshot created another pending write.");
         });
 
+        await runAsync("Local previews follow successful edits, survive reloads and never enter exported packages", async () =>
+        {
+            using var fixture = new Fixture();
+            var scenes = fixture.Service;
+            var manager = fixture.Manager();
+            var scene = manager.CreateScene("本地预览");
+            var id = scene.SceneId;
+            SceneService.PreviewRequest Pending() => scenes.GetPendingPreviews().Single(item => item.SceneId == id);
+            var request = Pending();
+            var json = Path.Combine(scenes.GetSceneDirectory(id), "scene.json");
+            var before = File.ReadAllText(json);
+            var saves = 0;
+            scenes.SceneSaved += (_, _) => saves++;
+            Check(await scenes.PublishPreviewAsync(request, [1, 2], default), "The initial screenshot was rejected.");
+            manager.RefreshPreview(id);
+            var card = manager.FilteredScenes.Single(item => item.Id == id);
+            var original = card.PreviewImageUri;
+            Check(original != null && card.PreviewImageBlobId == null && File.ReadAllText(json) == before && saves == 0,
+                "Publishing a local preview changed the scene or raised a recursive save.");
+            scenes.Reload();
+            manager.RefreshScenes();
+            using var editor = fixture.Editor();
+            editor.Open(id);
+            Check(editor.HasPreviewImage && !editor.HasCustomPreviewImage && editor.PreviewImageUri == original,
+                "The editor failed to recover the same automatic preview as the manager.");
+            scenes.QueueSave(editor.Scene!);
+            scenes.FlushPending();
+            Check(!scenes.GetPendingPreviews().Any(item => item.SceneId == id), "An unchanged scene triggered a capture.");
+
+            using var package = new MemoryStream();
+            await scenes.ExportAsync(id, package);
+            package.Position = 0;
+            using (var archive = new ZipArchive(package, ZipArchiveMode.Read, leaveOpen: true))
+            {
+                Check(archive.Entries.Single().FullName == "scene.json", "A local preview leaked into the exported package.");
+            }
+
+            package.Position = 0;
+            var imported = await manager.ImportSceneAsync(package);
+            var copy = manager.DuplicateScene(id);
+            foreach (var created in new[] { imported, copy })
+            {
+                Check(scenes.GetPendingPreviews().Any(item => item.SceneId == created.SceneId)
+                    && scenes.GetAutoPreviewUri(created.SceneId) == null, "Import or duplication reused a local preview.");
+            }
+
+            manager.RenameScene(id, "修改一");
+            var superseded = Pending();
+            manager.RenameScene(id, "修改二");
+            Check(!await scenes.PublishPreviewAsync(superseded, [3], default), "A superseded capture overwrote a newer edit.");
+            scenes.Reload();
+            manager.RefreshScenes();
+            var current = Pending();
+            Check(scenes.GetAutoPreviewUri(id) == original && current != superseded, "A pending refresh did not survive reload.");
+            var cache = Path.Combine(ApplicationData.Current.LocalFolder.Path, "ScenePreviews");
+            var target = Path.Combine(cache, $"{id:N}.{current.Revision:N}.png");
+            Directory.CreateDirectory(target);
+            try
+            {
+                await scenes.PublishPreviewAsync(current, [4], default);
+                throw new InvalidOperationException("A blocked preview destination was accepted.");
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                Check(Pending() == current && scenes.GetAutoPreviewUri(id) == original, "Failed capture lost its retry or last image.");
+            }
+            Directory.Delete(target);
+            Check(await scenes.PublishPreviewAsync(current, [5], default)
+                && scenes.GetAutoPreviewUri(id) != original && Directory.GetFiles(cache, $"{id:N}.*").Length == 1,
+                "A retry did not replace the old image and retire its marker.");
+            manager.RenameScene(id, "删除前");
+            var deleted = Pending();
+            manager.DeleteScene(id);
+            Check(!await scenes.PublishPreviewAsync(deleted, [6], default) && !Directory.EnumerateFiles(cache, $"{id:N}.*").Any(),
+                "Deleting a scene left a cached preview or allowed a late write.");
+        });
+
+        await runAsync("Custom previews take precedence until explicitly cleared and legacy scenes are not backfilled", async () =>
+        {
+            using var fixture = new Fixture();
+            var scenes = fixture.Service;
+            var scene = scenes.Create("自定义预览");
+            var id = scene.SceneId;
+            var pending = scenes.GetPendingPreviews().Single(item => item.SceneId == id);
+            using var editor = fixture.Editor();
+            editor.Open(id);
+            var custom = await fixture.Blobs.ImportAsync(id, new MemoryStream([1, 2, 3]));
+            editor.Scene!.PreviewImageBlobId = custom;
+            Check(!await scenes.PublishPreviewAsync(pending, [4], default), "An in-flight capture overwrote an unsaved custom choice.");
+            scenes.FlushPending();
+            editor.Scene.Description = "保留手动图";
+            scenes.FlushPending();
+            Check(editor.HasCustomPreviewImage && editor.PreviewImageUri == fixture.Blobs.GetBlobUri(id, custom)
+                && !scenes.GetPendingPreviews().Any(item => item.SceneId == id), "Custom preview was not protected.");
+            var copy = scenes.Duplicate(id);
+            Check(!scenes.GetPendingPreviews().Any(item => item.SceneId == copy.SceneId), "A custom preview copy was scheduled.");
+            editor.Scene.PreviewImageBlobId = null;
+            scenes.FlushPending();
+            Check(!editor.HasCustomPreviewImage && scenes.GetPendingPreviews().Any(item => item.SceneId == id),
+                "Clearing a custom preview failed to restore automatic capture.");
+
+            var legacy = scenes.Create("升级前的场景");
+            File.Delete(Path.Combine(ApplicationData.Current.LocalFolder.Path, "ScenePreviews", $"{legacy.SceneId:N}.pending"));
+            scenes.Reload();
+            _ = scenes.GetScenes();
+            Check(!scenes.GetPendingPreviews().Any(item => item.SceneId == legacy.SceneId),
+                "Listing old scenes scheduled an unsolicited backfill.");
+        });
+
         await runAsync("Scene metadata persists across saves, reloads, duplicates, and rejects blank editor names", async () =>
         {
             using var legacy = new MemoryStream("{}"u8.ToArray());
@@ -2336,6 +2445,8 @@ internal static class SceneTests
             exportedStream.Position = 0;
             using var nonSeekable = new NonSeekableReadStream(exportedStream);
             var imported = await fixture.Service.ImportAsync(nonSeekable);
+            Check(!fixture.Service.GetPendingPreviews().Any(item => item.SceneId == imported.SceneId),
+                "Import scheduled a capture over a packaged custom preview.");
             Check(imported.SceneId != source.SceneId
                 && imported.Name == source.Name
                 && imported.Description == source.Description

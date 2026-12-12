@@ -10,6 +10,9 @@
                 <ResourceDictionary Source="ms-appx:///Controls/Editor/EditorResources.xaml" />
                 <ResourceDictionary Source="ms-appx:///OhMyLockScreen.Shared/Controls/Weather/WeatherIconTemplates.xaml" />
             </ResourceDictionary.MergedDictionaries>
+            <DataTemplate x:Key="PreviewCaptureHost">
+                <Canvas Opacity="0" IsHitTestVisible="False" />
+            </DataTemplate>
         </ResourceDictionary>
     </Application.Resources>
 </Application>

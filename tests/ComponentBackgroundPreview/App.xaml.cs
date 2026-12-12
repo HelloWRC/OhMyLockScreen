@@ -132,6 +132,12 @@ public sealed partial class App : Application
             return;
         }
 
+        if (args.Arguments == "auto-preview")
+        {
+            LaunchSceneBlobPreview(automaticPreview: true);
+            return;
+        }
+
         if (args.Arguments.Contains("scene-blobs", StringComparison.OrdinalIgnoreCase))
         {
             LaunchSceneBlobPreview();

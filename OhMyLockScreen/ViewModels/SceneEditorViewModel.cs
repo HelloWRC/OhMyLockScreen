@@ -106,6 +106,7 @@ public sealed partial class SceneEditorViewModel : ObservableObject, IDisposable
         "保留所有权利"
     ];
     public bool HasPreviewImage => PreviewImageUri != null;
+    public bool HasCustomPreviewImage => !string.IsNullOrWhiteSpace(Scene?.PreviewImageBlobId);
     public bool HasMetadataNameError => !string.IsNullOrEmpty(MetadataNameError);
     public object? SelectedModel => SelectedItem?.Model;
     public bool CanEditSelection => SelectedModel is ComponentSettings or LayerSettings;
@@ -213,10 +214,13 @@ public sealed partial class SceneEditorViewModel : ObservableObject, IDisposable
             : _scenes.GetSaveError(scene.SceneId) != null ? "保存失败" : "正在保存…";
     }
 
-    public void RefreshPreviewImageUri() =>
+    public void RefreshPreviewImageUri()
+    {
         PreviewImageUri = Scene is { } scene
-            ? _blobs.GetBlobUri(scene.SceneId, scene.PreviewImageBlobId)
+            ? _blobs.GetPreviewImageUri(scene.SceneId, scene.PreviewImageBlobId)
             : null;
+        OnPropertyChanged(nameof(HasCustomPreviewImage));
+    }
 
     internal void CommitMetadataName()
     {

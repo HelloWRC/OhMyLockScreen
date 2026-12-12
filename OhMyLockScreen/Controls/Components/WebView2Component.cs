@@ -28,7 +28,7 @@ namespace OhMyLockScreen.Controls.Components;
 
 [ComponentInfo(Id, "网页（WebView2）", FluentIcons.Common.Icon.Globe, "显示指定地址的网页。")]
 [ComponentDefaultFeatures(typeof(WebView2ComponentDefaults))]
-public sealed class WebView2Component : ComponentBase<WebView2ComponentSettings>
+public sealed class WebView2Component : ComponentBase<WebView2ComponentSettings>, IComponentLoadState
 {
     public const string Id = "omls.components.webView2";
 
@@ -94,6 +94,8 @@ public sealed class WebView2Component : ComponentBase<WebView2ComponentSettings>
 
     private WebView2ComponentSettings? _observedSettings;
     private WebView2? _webView;
+    private ulong? _navigationId;
+    private TaskCompletionSource<bool>? _navigationCompletion;
     private ResolvedWebTarget? _activeTarget;
     private WallpaperEngineProjectInfo? _wallpaperProject;
     private CancellationTokenSource? _sessionCts;
@@ -124,6 +126,11 @@ public sealed class WebView2Component : ComponentBase<WebView2ComponentSettings>
     private bool _sceneDismissing;
     private bool? _lastReportedWallpaperPaused;
     private (double ViewportWidth, double ViewportHeight, SecurityRect WebBounds, bool InputWarning, bool InteractionWarning)? _lastOverlaySnapshot;
+
+    Task<bool> IComponentLoadState.LoadCompletion => _navigationCompletion?.Task ?? Task.FromResult(false);
+
+    // Wallpaper Engine 在 window.load 后才派发初始属性，给脚本和首帧绘制留出时间。
+    TimeSpan IComponentLoadState.ScreenshotDelay => TimeSpan.FromMilliseconds(500);
 
     public WebView2Component(
         ILogger<WebView2Component> logger,
@@ -447,6 +454,7 @@ public sealed class WebView2Component : ComponentBase<WebView2ComponentSettings>
                 var view = _allowsInteraction ? new WebView2() : new DisplayWebView();
                 Content = view;
                 _webView = view;
+                _navigationCompletion = new(TaskCreationOptions.RunContinuationsAsynchronously);
                 _sessionCts?.Cancel();
                 _sessionCts?.Dispose();
                 _sessionCts = new CancellationTokenSource();
@@ -634,6 +642,13 @@ public sealed class WebView2Component : ComponentBase<WebView2ComponentSettings>
             args.Cancel = nextAddress == null;
             if (!args.Cancel && ReferenceEquals(view, _webView))
             {
+                if (_navigationId is { } previousId && previousId != args.NavigationId)
+                {
+                    _navigationCompletion?.TrySetResult(false);
+                    _navigationCompletion = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                }
+
+                _navigationId = args.NavigationId;
                 if (_allowsInteraction)
                 {
                     UpdateSecurityAddress(nextAddress);
@@ -959,6 +974,11 @@ public sealed class WebView2Component : ComponentBase<WebView2ComponentSettings>
 
     private void OnNavigationCompleted(WebView2 sender, CoreWebView2NavigationCompletedEventArgs args)
     {
+        if (ReferenceEquals(sender, _webView) && _navigationId == args.NavigationId)
+        {
+            _navigationCompletion?.TrySetResult(args.IsSuccess);
+        }
+
         if (!args.IsSuccess && args.WebErrorStatus != CoreWebView2WebErrorStatus.OperationCanceled)
         {
             _logger.LogWarning("网页组件加载失败：{WebErrorStatus}", args.WebErrorStatus);
@@ -997,6 +1017,9 @@ public sealed class WebView2Component : ComponentBase<WebView2ComponentSettings>
         _sessionCts?.Cancel();
         _sessionCts?.Dispose();
         _sessionCts = null;
+        _navigationCompletion?.TrySetResult(false);
+        _navigationCompletion = null;
+        _navigationId = null;
         _webView = null;
         _activeTarget = null;
         _requestedAddress = null;

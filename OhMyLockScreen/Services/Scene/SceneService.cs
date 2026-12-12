@@ -27,6 +27,7 @@ public sealed partial class SceneService : ISceneService, IDisposable
         _settings = settings;
         _logger = logger;
         ScenesPath = Path.Combine(dataPath, "Scenes");
+        _previewsPath = Path.Combine(dataPath, "ScenePreviews");
         _saveTimer = new Timer(_ => FlushPending(), null, Timeout.Infinite, Timeout.Infinite);
     }
 
@@ -106,6 +107,8 @@ public sealed partial class SceneService : ISceneService, IDisposable
             // the active selection before resetting cached scene state.
             _settings.ReloadSettings();
             _scenes.Clear();
+            _previewRequests.Clear();
+            _previewFiles.Clear();
             _savedSnapshots.Clear();
             _saveErrors.Clear();
             _loadErrors.Clear();
@@ -192,6 +195,7 @@ public sealed partial class SceneService : ISceneService, IDisposable
             EnsureReady();
             WriteSnapshot(scene.SceneId, Serialize(scene));
             _scenes.Add(scene.SceneId, CreateInfo(scene));
+            SchedulePreview(scene.SceneId);
         }
 
         SceneSaved?.Invoke(this, new SceneChangedEventArgs(scene.SceneId));
@@ -220,6 +224,7 @@ public sealed partial class SceneService : ISceneService, IDisposable
             _savedSnapshots.Remove(id);
             _saveErrors.Remove(id);
             _scenes.Remove(id);
+            RemovePreview(id);
             if (_settings.Settings.LastEditedSceneId == id)
             {
                 _settings.Settings.LastEditedSceneId = activeId;
@@ -296,6 +301,7 @@ public sealed partial class SceneService : ISceneService, IDisposable
                     WriteSnapshot(id, snapshot);
                     _pending.Remove(id);
                     _saveErrors.Remove(id);
+                    SchedulePreview(id);
                     results.Add(new SceneChangedEventArgs(id));
                 }
                 catch (Exception exception)
@@ -513,8 +519,10 @@ public sealed partial class SceneService : ISceneService, IDisposable
             var scene = DefaultSceneFactory.Create("默认");
             WriteSnapshot(scene.SceneId, Serialize(scene));
             _scenes.Add(scene.SceneId, CreateInfo(scene));
+            SchedulePreview(scene.SceneId);
         }
 
+        RestorePreviews();
         var activeId = _settings.Settings.ActiveSceneId ?? Guid.Empty;
         if (!_scenes.ContainsKey(activeId))
         {

@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using Microsoft.UI.Xaml.Controls;
 using OhMyLockScreen.Controls.SceneManager;
 using OhMyLockScreen.Controls.Update;
@@ -32,7 +33,11 @@ public sealed partial class SceneManagerPage : Page
     private static readonly Uri DiscussionsShowcaseUri = new("https://github.com/HelloWRC/OhMyLockScreen/discussions/categories/%E4%BD%9C%E5%93%81%E5%B1%95%E7%A4%BA");
     private static readonly Uri QqGroupUri = new("https://qm.qq.com/q/deGCj77jv");
 
-    private readonly ISceneService _scenes;
+    private readonly SceneService _scenes;
+    private readonly ISceneBlobStorageService _blobs;
+    private readonly ILogger<SceneManagerPage> _logger;
+    private readonly HashSet<SceneService.PreviewRequest> _failedPreviews = [];
+    private CancellationTokenSource? _previewCancellation;
     private readonly DiagnosticService _diagnostics;
     private readonly LockScreenReplacementService _lockScreenReplacement;
     private readonly ScenePackageImportQueue _importQueue;
@@ -55,7 +60,9 @@ public sealed partial class SceneManagerPage : Page
 
     public SceneManagerPage()
     {
-        _scenes = IAppHost.GetRequiredService<ISceneService>();
+        _scenes = IAppHost.GetRequiredService<SceneService>();
+        _blobs = IAppHost.GetRequiredService<ISceneBlobStorageService>();
+        _logger = IAppHost.GetRequiredService<ILogger<SceneManagerPage>>();
         _diagnostics = IAppHost.GetRequiredService<DiagnosticService>();
         _lockScreenReplacement = IAppHost.GetRequiredService<LockScreenReplacementService>();
         _importQueue = IAppHost.GetRequiredService<ScenePackageImportQueue>();
@@ -107,6 +114,7 @@ public sealed partial class SceneManagerPage : Page
         }
 
         _ = ProcessPendingImportsAsync();
+        QueuePreviewCapture();
         await RefreshLockScreenStatusAsync();
     }
 
@@ -122,6 +130,9 @@ public sealed partial class SceneManagerPage : Page
         }
 
         _loaded = false;
+        _previewCancellation?.Cancel();
+        _previewCancellation = null;
+        _failedPreviews.Clear();
         _listMotion.Detach();
         ClearPageToasts();
         _navigation!.BackRequested -= OnBackRequested;
@@ -211,12 +222,98 @@ public sealed partial class SceneManagerPage : Page
             try
             {
                 ViewModel.RefreshScenes();
+                QueuePreviewCapture();
             }
             catch (Exception exception)
             {
                 ShowError(exception);
             }
         });
+    }
+
+    private void QueuePreviewCapture()
+    {
+        if (!_loaded || _previewCancellation != null || ViewModel.IsBusy || _processingImportQueue)
+        {
+            return;
+        }
+
+        var request = _scenes.GetPendingPreviews().FirstOrDefault(item => !_failedPreviews.Contains(item));
+        if (request == default)
+        {
+            return;
+        }
+
+        _previewCancellation = new CancellationTokenSource();
+        _ = CapturePreviewAsync(Dispatcher, request, _previewCancellation);
+    }
+
+    private async Task CapturePreviewAsync(
+        CoreDispatcher dispatcher,
+        SceneService.PreviewRequest request,
+        CancellationTokenSource cancellation)
+    {
+        var token = cancellation.Token;
+        var attempted = false;
+        var published = false;
+        try
+        {
+            // 让新建场景的导航和列表布局先完成，每次低优先级调度只渲染一个场景。
+            Task<SceneScreenshotCapture.CapturedPngResult>? capture = null;
+            await dispatcher.RunAsync(CoreDispatcherPriority.Low, () =>
+            {
+                if (token.IsCancellationRequested || ViewModel.IsBusy || _processingImportQueue
+                    || !_scenes.IsPreviewCurrent(request))
+                {
+                    return;
+                }
+
+                attempted = true;
+                var scene = _scenes.Load(request.SceneId);
+                if (string.IsNullOrWhiteSpace(scene.PreviewImageBlobId))
+                {
+                    capture = SceneScreenshotCapture.Capture16By9PngAsync(scene, null, CaptureHost, _blobs, token);
+                }
+            });
+
+            if (capture != null)
+            {
+                var result = await capture;
+                published = await _scenes.PublishPreviewAsync(request, result.PngBytes, token);
+            }
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+        }
+        catch (Exception error)
+        {
+            attempted = true;
+            _logger.LogWarning(error, "无法生成场景预览图：{SceneId}", request.SceneId);
+        }
+        finally
+        {
+            await OnViewAsync(() =>
+            {
+                if (_previewCancellation != cancellation)
+                {
+                    return;
+                }
+
+                _previewCancellation = null;
+                if (published)
+                {
+                    ViewModel.RefreshPreview(request.SceneId);
+                }
+                else if (attempted && _scenes.IsPreviewCurrent(request))
+                {
+                    // 保留磁盘标记，下一次加载页面再重试同一版本。
+                    _failedPreviews.Add(request);
+                }
+
+                QueuePreviewCapture();
+            });
+            cancellation.Dispose();
+        }
     }
 
     private async Task OnViewAsync(Action action)
@@ -405,6 +502,7 @@ public sealed partial class SceneManagerPage : Page
             }
 
             ViewModel.RefreshScenes();
+            QueuePreviewCapture();
             var imported = items.Count - failures.Count;
             if (imported > 0)
             {
@@ -638,6 +736,7 @@ public sealed partial class SceneManagerPage : Page
         finally
         {
             _processingImportQueue = false;
+            QueuePreviewCapture();
             if (_loaded && _window is { } pendingWindow && !ViewModel.IsBusy && _importQueue.HasPending(pendingWindow))
             {
                 await OnViewAsync(() => _ = ProcessPendingImportsAsync());

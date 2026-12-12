@@ -120,7 +120,7 @@ public sealed partial class ScenePresenter
         return null;
     }
 
-    private static async Task<SoftwareBitmap?> TryExtractMediaThumbnailAsync(
+    internal static async Task<SoftwareBitmap?> TryExtractMediaThumbnailAsync(
         string path,
         TimeSpan position,
         CancellationToken cancellationToken)

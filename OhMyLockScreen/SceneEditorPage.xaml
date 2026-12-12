@@ -726,7 +726,7 @@
                                     HorizontalAlignment="Stretch"
                                     Content="清除预览图"
                                     Click="OnClearPreviewClick"
-                                    Visibility="{x:Bind ViewModel.HasPreviewImage, Mode=OneWay, Converter={StaticResource BooleanVisibilityConverter}}" />
+                                    Visibility="{x:Bind ViewModel.HasCustomPreviewImage, Mode=OneWay, Converter={StaticResource BooleanVisibilityConverter}}" />
 
                                 <TextBox
                                     Header="名称"

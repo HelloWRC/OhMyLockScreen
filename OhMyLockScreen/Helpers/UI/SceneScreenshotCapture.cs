@@ -1,5 +1,7 @@
 using System.Runtime.InteropServices.WindowsRuntime;
+using CommunityToolkit.WinUI;
 using Microsoft.Graphics.Canvas;
+using OhMyLockScreen.Shared.Abstractions.Controls.Scene;
 using OhMyLockScreen.Shared.Abstractions.Services.Scene;
 using OhMyLockScreen.Shared.Controls.Scene;
 using OhMyLockScreen.Shared.Helpers;
@@ -38,7 +40,19 @@ internal static class SceneScreenshotCapture
         ArgumentNullException.ThrowIfNull(livePresenter);
         ArgumentNullException.ThrowIfNull(blobs);
 
-        var captured = await CapturePngBytesAsync(
+        var captured = await Capture16By9PngAsync(scene, livePresenter, captureHost, blobs, cancellationToken);
+        using var pngStream = new MemoryStream(captured.PngBytes, writable: false);
+        return await blobs.ImportAsync(scene.SceneId, pngStream, cancellationToken);
+    }
+
+    internal static Task<CapturedPngResult> Capture16By9PngAsync(
+        SceneSettings scene,
+        ScenePresenter? livePresenter,
+        Panel captureHost,
+        ISceneBlobStorageService blobs,
+        CancellationToken cancellationToken)
+    {
+        return CapturePngBytesAsync(
             scene,
             livePresenter,
             captureHost,
@@ -46,10 +60,8 @@ internal static class SceneScreenshotCapture
             (int)DefaultLogicalHeight,
             PreviewOutputWidth,
             PreviewOutputHeight,
-            cancellationToken);
-
-        using var pngStream = new MemoryStream(captured.PngBytes, writable: false);
-        return await blobs.ImportAsync(scene.SceneId, pngStream, cancellationToken);
+            cancellationToken,
+            previewStorage: blobs);
     }
 
     internal static async Task<CapturedPngResult> CapturePngBytesAsync(
@@ -60,7 +72,8 @@ internal static class SceneScreenshotCapture
         int logicalHeight,
         int outputWidth,
         int outputHeight,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        ISceneBlobStorageService? previewStorage = null)
     {
         ArgumentNullException.ThrowIfNull(scene);
         ArgumentNullException.ThrowIfNull(captureHost);
@@ -70,13 +83,15 @@ internal static class SceneScreenshotCapture
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(outputHeight);
 
         var snapshot = ConfigureFileHelper.CopyObject(scene);
-        SoftwareBitmap? videoFrame = null;
-        if (snapshot.Background.Mode == BackgroundMode.Video
-            && livePresenter != null
-            && livePresenter.Scene?.SceneId == scene.SceneId)
-        {
-            videoFrame = await livePresenter.TryCaptureVideoFrameAsync(cancellationToken);
-        }
+        var videoPath = livePresenter == null && snapshot.Background.Mode == BackgroundMode.Video
+            ? previewStorage?.GetBlobFilePath(snapshot.SceneId, snapshot.Background.BlobId)
+            : null;
+        using var videoFrame = videoPath != null
+            ? await ScenePresenter.TryExtractMediaThumbnailAsync(videoPath, TimeSpan.Zero, cancellationToken)
+            : snapshot.Background.Mode == BackgroundMode.Video && livePresenter?.Scene?.SceneId == scene.SceneId
+                ? await livePresenter.TryCaptureVideoFrameAsync(cancellationToken)
+                : null;
+        cancellationToken.ThrowIfCancellationRequested();
 
         var capturePresenter = new ScenePresenter
         {
@@ -105,7 +120,15 @@ internal static class SceneScreenshotCapture
         {
             capturePresenter.UpdateLayout();
             await WaitRenderFramesAsync(2, cancellationToken);
-            await MaterializeAndWaitBitmapsAsync(capturePresenter, cancellationToken);
+            if (livePresenter == null)
+            {
+                await capturePresenter.SystemWallpaperReady.WaitAsync(cancellationToken);
+            }
+
+            var componentsReady = previewStorage != null
+                ? WaitForComponentsAsync(capturePresenter.FindDescendants().OfType<IComponentLoadState>(), cancellationToken)
+                : Task.CompletedTask;
+            await Task.WhenAll(componentsReady, MaterializeAndWaitBitmapsAsync(capturePresenter, cancellationToken));
             capturePresenter.UpdateLayout();
             await WaitRenderFramesAsync(2, cancellationToken);
 
@@ -147,7 +170,6 @@ internal static class SceneScreenshotCapture
         finally
         {
             captureHost.Children.Remove(capturePresenter);
-            videoFrame?.Dispose();
         }
     }
 
@@ -242,6 +264,45 @@ internal static class SceneScreenshotCapture
         raStream.Seek(0);
         await using var readStream = raStream.AsStreamForRead();
         await readStream.CopyToAsync(destination);
+    }
+
+    internal static async Task WaitForComponentsAsync(
+        IEnumerable<IComponentLoadState> components,
+        CancellationToken cancellationToken)
+    {
+        var loads = components.Select(GetScreenshotDelayAsync).ToArray();
+        if (loads.Length == 0)
+        {
+            return;
+        }
+
+        try
+        {
+            var delays = await Task.WhenAll(loads).WaitAsync(TimeSpan.FromSeconds(5), cancellationToken);
+            var delay = delays.Max();
+            if (delay > TimeSpan.Zero)
+            {
+                await Task.Delay(delay, cancellationToken);
+            }
+        }
+        catch (TimeoutException)
+        {
+            // 超时后按当前画面截图，避免阻塞后续场景。
+        }
+    }
+
+    private static async Task<TimeSpan> GetScreenshotDelayAsync(IComponentLoadState component)
+    {
+        try
+        {
+            var delay = component.ScreenshotDelay;
+            return await component.LoadCompletion ? delay : TimeSpan.Zero;
+        }
+        catch (Exception exception)
+        {
+            System.Diagnostics.Debug.WriteLine($"组件加载失败：{exception.Message}");
+            return TimeSpan.Zero;
+        }
     }
 
     private static async Task WaitRenderFramesAsync(int count, CancellationToken cancellationToken)

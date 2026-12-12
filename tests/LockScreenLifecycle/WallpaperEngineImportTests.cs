@@ -90,6 +90,9 @@ internal static class WallpaperEngineImportTests
                 && File.Exists(storage.GetBlobFilePath(video.SceneId, video.Background.BlobId)), "Incorrect video blob.");
 
             var web = scenes.Load(all.Single(item => item.Name == "Clock").Id);
+            var pending = scenes.GetPendingPreviews().Select(item => item.SceneId).ToHashSet();
+            Check(pending.Contains(video.SceneId) && pending.Contains(web.SceneId),
+                "Wallpaper Engine imports did not schedule independent local previews.");
             Check(web.Author == "Author" && web.Layers.Count > 1 && web.Layers[0] is { Kind: LayoutKind.Grid, IsVisible: true },
                 "Missing bottom layer or default scene components.");
             var component = web.Layers[0].Children.Single();

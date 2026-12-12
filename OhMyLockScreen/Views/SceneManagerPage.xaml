@@ -51,6 +51,14 @@
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
+        <!-- 截图目标需要参与布局，仅隐藏它的父容器。 -->
+        <Canvas
+            x:Name="CaptureHost"
+            Grid.RowSpan="4"
+            Opacity="0"
+            IsHitTestVisible="False"
+            AutomationProperties.AccessibilityView="Raw" />
+
         <ContentDialog
             x:Name="NameDialog"
             Title="{x:Bind ViewModel.DialogTitle, Mode=OneWay}"
