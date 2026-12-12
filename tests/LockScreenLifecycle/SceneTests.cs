@@ -104,6 +104,9 @@ internal static class SceneTests
                 && ScenePreviewCardMotion.GetRestHeaderOffsetY(200.0f) == 172.0f
                 && ScenePreviewCardMotion.HoverHeaderOffsetY == 0.0f,
                 "Mask or header rest/hover Y offsets did not match 356x200 card geometry.");
+            Check(ScenePreviewCardMotion.GetRestMaskOffsetY(180f) == 126f
+                && ScenePreviewCardMotion.GetRestHeaderOffsetY(180f) == 152f,
+                "Wallpaper preview cards must keep the same mask height and bottom title inset at 180x180.");
 
             Check(ScenePreviewCardMotion.GetTargetLiftOffsetY(isExpanded: false, isPressed: false, animationsEnabled: true) == 0.0f
                 && ScenePreviewCardMotion.GetTargetLiftOffsetY(isExpanded: true, isPressed: false, animationsEnabled: true) == -2.0f

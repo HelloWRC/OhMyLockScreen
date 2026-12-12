@@ -96,6 +96,8 @@ public sealed partial class App
         services.AddSingleton<ISceneService>(provider => provider.GetRequiredService<SceneService>());
         services.AddSingleton<ISceneBlobStorageService, SceneBlobStorageService>();
         services.AddSingleton(_ => new WebPackageCacheService(Path.Combine(ApplicationData.Current.TemporaryFolder.Path, "wvc")));
+        services.AddSingleton<IWallpaperEngineLibraryService, WallpaperEngineLibraryService>();
+        services.AddSingleton<WallpaperEngineImportService>();
         services.AddSingleton<ScenePackageImportQueue>();
         services.AddSingleton(TimeProvider.System);
         var uiDispatcher = Window.Current?.Dispatcher;

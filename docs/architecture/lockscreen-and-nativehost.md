@@ -31,9 +31,14 @@
   - 一次性锁屏命令（解锁事件、状态查询）；
   - 音频频谱 loopback 采集（按租约运行，无客户端后释放采集并自动退出）；
   - 桌面编辑器恢复提示与 Explorer 重启；
-  - 本地 MCP HTTP.sys Controller 队列（按包内管道租约运行）。
+  - 本地 MCP HTTP.sys Controller 队列（按包内管道租约运行）；
+  - Wallpaper Engine 内容库扫描或单项资源暂存（每次请求后退出）。
 
 ## 桌面场景编辑器恢复机制
 
 - 桌面场景编辑器激活后在所属 UI 线程检查 `CoreWindow` 的根窗口类；超时后请求 `NativeHost` 独立显示恢复提示，本体随即退出。
 - 用户确认恢复后，`NativeHost` 依次执行：终止仍存活的请求进程 → 重启当前会话的 Explorer → 通过进程外系统激活启动应用 → 等待可见编辑器窗口确认就绪。
+
+## Wallpaper Engine 内容库扫描
+
+桌面 UWP 通过 `WallpaperEngineLibrary` 参数组请求 NativeHost 扫描 Steam Workshop 和用户补充目录。扫描时只暂存预览图，导入时按需暂存所选项目的资源，详见 [Wallpaper Engine 导入](wallpaper-engine-import.md)。

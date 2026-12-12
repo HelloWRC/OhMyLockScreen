@@ -101,7 +101,6 @@ public sealed partial class SceneService
                 // deserialize and snapshot on the caller's synchronization context.
                 var scene = DeserializeImportedScene(sceneBytes);
                 scene.RegenerateNodeIds();
-                var newId = scene.SceneId;
                 scene.Name = string.IsNullOrWhiteSpace(scene.Name) ? "导入的场景" : scene.Name.Trim();
                 var snapshot = Serialize(scene);
                 var info = CreateInfo(scene);
@@ -109,17 +108,8 @@ public sealed partial class SceneService
                 stagingDirectory = Path.Combine(ScenesPath, $"{SceneImportTemporaryPrefix}{Guid.NewGuid():N}");
                 await StageImportedSceneAsync(stagingDirectory, resourceEntries, snapshot, cancellationToken);
 
-                lock (_sync)
-                {
-                    EnsureReady();
-                    var targetDirectory = GetDirectory(newId);
-                    Directory.Move(stagingDirectory, targetDirectory);
-                    stagingDirectory = null;
-                    _savedSnapshots[newId] = snapshot;
-                    _scenes.Add(newId, info);
-                }
-
-                SceneSaved?.Invoke(this, new SceneChangedEventArgs(newId));
+                CommitImportedScene(stagingDirectory, snapshot, info);
+                stagingDirectory = null;
                 return scene;
             }
             finally
@@ -185,6 +175,26 @@ public sealed partial class SceneService
             FileShare.Read,
             bufferSize: 81920,
             FileOptions.Asynchronous | FileOptions.SequentialScan);
+    }
+
+    internal void CommitPreparedScene(string directory, SceneSettings scene)
+    {
+        var snapshot = Serialize(scene);
+        File.WriteAllBytes(Path.Combine(directory, "scene.json"), snapshot);
+        CommitImportedScene(directory, snapshot, CreateInfo(scene));
+    }
+
+    private void CommitImportedScene(string directory, byte[] snapshot, SceneInfo info)
+    {
+        lock (_sync)
+        {
+            EnsureReady();
+            Directory.Move(directory, GetDirectory(info.Id));
+            _savedSnapshots[info.Id] = snapshot;
+            _scenes.Add(info.Id, info);
+        }
+
+        SceneSaved?.Invoke(this, new SceneChangedEventArgs(info.Id));
     }
 
     internal static (ZipArchiveEntry SceneEntry, List<(ZipArchiveEntry Entry, string[] Segments, bool IsBlob)> ResourceEntries) CollectImportEntries(

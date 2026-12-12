@@ -26,6 +26,7 @@
     <Compile Include="../../OhMyLockScreen.NativeHost/LockScreenRegistryAccess.cs" Link="NativeHost/LockScreenRegistryAccess.cs" />
     <Compile Include="../../OhMyLockScreen.NativeHost/LockAppHostGlobalUnlockSignal.cs" Link="NativeHost/LockAppHostGlobalUnlockSignal.cs" />
     <Compile Include="../../OhMyLockScreen.NativeHost/LockScreenUnlockCommand.cs" Link="NativeHost/LockScreenUnlockCommand.cs" />
+    <Compile Include="../../OhMyLockScreen.NativeHost/WallpaperEngineLibraryHost.cs" Link="NativeHost/WallpaperEngineLibraryHost.cs" />
     <Compile Include="../../OhMyLockScreen.NativeHost/HttpSysQueueController.cs" Link="NativeHost/HttpSysQueueController.cs" />
     <Compile Include="../../OhMyLockScreen/MainPage.xaml.cs" Link="MainPage.xaml.cs" />
     <Compile Include="../../OhMyLockScreen/Views/ScenePreviewPage.xaml.cs" Link="Views/ScenePreviewPage.xaml.cs" />

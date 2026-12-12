@@ -1,0 +1,222 @@
+<UserControl
+    x:Class="OhMyLockScreen.Controls.SceneManager.WallpaperEngineImportDrawer"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:muxc="using:Microsoft.UI.Xaml.Controls"
+    xmlns:icons="using:FluentIcons.Uwp"
+    xmlns:ui="using:OhMyLockScreen.Shared.Controls.UI"
+    xmlns:manager="using:OhMyLockScreen.Controls.SceneManager"
+    MaxWidth="782"
+    FontFamily="Microsoft YaHei UI">
+    <UserControl.Resources>
+        <DataTemplate x:Key="SkeletonTemplate">
+            <Grid Width="180" Height="180" CornerRadius="8" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
+                <Border
+                    Margin="8"
+                    Width="112"
+                    Height="12"
+                    HorizontalAlignment="Left"
+                    VerticalAlignment="Bottom"
+                    CornerRadius="4"
+                    Background="{ThemeResource ControlStrongFillColorDisabledBrush}" />
+                <Border
+                    Margin="6"
+                    Width="20"
+                    Height="20"
+                    HorizontalAlignment="Right"
+                    VerticalAlignment="Bottom"
+                    CornerRadius="4"
+                    Background="{ThemeResource ControlStrongFillColorDisabledBrush}" />
+            </Grid>
+        </DataTemplate>
+        <DataTemplate x:Key="WallpaperTemplate" x:DataType="manager:WallpaperEngineImportItemViewModel">
+            <manager:WallpaperEnginePreviewButton
+                Width="180"
+                Height="180"
+                AutomationProperties.Name="{x:Bind Item.Name}"
+                AutomationProperties.HelpText="{x:Bind Item.Description}"
+                IsChecked="{x:Bind IsSelected, Mode=TwoWay}"
+                UseSystemFocusVisuals="True">
+                <manager:WallpaperEnginePreviewButton.Template>
+                    <ControlTemplate TargetType="ToggleButton">
+                        <Grid Background="Transparent">
+                            <ContentPresenter Content="{TemplateBinding Content}" />
+                        </Grid>
+                    </ControlTemplate>
+                </manager:WallpaperEnginePreviewButton.Template>
+                <manager:PreviewCardSurface
+                    Title="{x:Bind Item.Name}"
+                    TitleMargin="0,0,24,0"
+                    Description="{x:Bind Item.Description}"
+                    IsHitTestVisible="False">
+                    <manager:PreviewCardSurface.Preview>
+                        <Grid Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
+                            <icons:FluentIcon Icon="Image" FontSize="32" Opacity="0.6" />
+                            <Image Source="{x:Bind Preview}" Stretch="UniformToFill" />
+                        </Grid>
+                    </manager:PreviewCardSurface.Preview>
+                    <manager:PreviewCardSurface.Footer>
+                        <Grid Padding="8,8,32,8" ColumnSpacing="4">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <icons:FluentIcon Icon="Person" FontSize="14" />
+                            <TextBlock Grid.Column="1" Text="{x:Bind Author}" FontSize="12" TextTrimming="CharacterEllipsis" />
+                            <TextBlock Grid.Column="2" Text="{x:Bind KindLabel}" FontSize="12" />
+                        </Grid>
+                    </manager:PreviewCardSurface.Footer>
+                    <manager:PreviewCardSurface.Overlay>
+                        <Grid>
+                            <CheckBox
+                                Width="20"
+                                MinWidth="0"
+                                Height="20"
+                                MinHeight="0"
+                                Margin="6"
+                                Padding="0"
+                                HorizontalAlignment="Right"
+                                VerticalAlignment="Bottom"
+                                IsHitTestVisible="False"
+                                IsTabStop="False"
+                                IsChecked="{x:Bind IsSelected, Mode=OneWay}" />
+                            <Border
+                                BorderBrush="{ThemeResource AccentFillColorDefaultBrush}"
+                                BorderThickness="2"
+                                CornerRadius="8"
+                                Visibility="{x:Bind IsSelected, Mode=OneWay, Converter={StaticResource BooleanVisibilityConverter}}" />
+                        </Grid>
+                    </manager:PreviewCardSurface.Overlay>
+                </manager:PreviewCardSurface>
+            </manager:WallpaperEnginePreviewButton>
+        </DataTemplate>
+    </UserControl.Resources>
+    <Grid Margin="16">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+        <Grid ColumnSpacing="8">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <TextBlock
+                Text="选择要从 Wallpaper Engine 导入的壁纸"
+                FontSize="20"
+                FontWeight="Bold"
+                VerticalAlignment="Center"
+                TextWrapping="Wrap" />
+            <Button
+                Grid.Column="1"
+                Click="OnChooseFolderClick"
+                ToolTipService.ToolTip="选择文件夹"
+                AutomationProperties.Name="选择文件夹"
+                Style="{StaticResource EditorToolbarIconButtonStyle}">
+                <icons:FluentIcon Icon="FolderOpen" FontSize="16" />
+            </Button>
+            <Button
+                Grid.Column="2"
+                Click="OnCloseClick"
+                ToolTipService.ToolTip="关闭"
+                AutomationProperties.Name="关闭"
+                Style="{StaticResource EditorToolbarIconButtonStyle}">
+                <icons:FluentIcon Icon="Dismiss" FontSize="16" />
+            </Button>
+        </Grid>
+        <Grid Grid.Row="1" Margin="0,16,0,12" ColumnSpacing="4">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <Grid Margin="0,0,8,0">
+                <TextBox
+                    x:Name="FilterText"
+                    Padding="42,5,8,5"
+                    PlaceholderText="筛选…"
+                    AutomationProperties.Name="筛选壁纸"
+                    TextChanged="OnFilterTextChanged" />
+                <icons:FluentIcon Icon="Search" FontSize="16" HorizontalAlignment="Left" Margin="16,0" IsHitTestVisible="False" />
+            </Grid>
+            <ToggleButton
+                x:Name="VideoFilter"
+                Grid.Column="1"
+                Content="视频"
+                IsChecked="True"
+                CornerRadius="16"
+                Click="OnFilterClick" />
+            <ToggleButton
+                x:Name="WebFilter"
+                Grid.Column="2"
+                Content="网页"
+                IsChecked="True"
+                CornerRadius="16"
+                Click="OnFilterClick" />
+        </Grid>
+        <Grid Grid.Row="2">
+            <ScrollViewer Margin="0,-4,0,0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <muxc:ItemsRepeater x:Name="Cards" Margin="0,4,0,0">
+                    <muxc:ItemsRepeater.Layout>
+                        <muxc:UniformGridLayout
+                            MinItemWidth="180"
+                            MinItemHeight="180"
+                            MinColumnSpacing="8"
+                            MinRowSpacing="8"
+                            ItemsStretch="None"
+                            ItemsJustification="Start" />
+                    </muxc:ItemsRepeater.Layout>
+                </muxc:ItemsRepeater>
+            </ScrollViewer>
+            <StackPanel x:Name="EmptyPanel" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="12" Visibility="Collapsed">
+                <ui:Empty x:Name="EmptyText" Text="没有找到可导入的壁纸" />
+                <Button Content="选择文件夹" Click="OnChooseFolderClick" HorizontalAlignment="Center" />
+            </StackPanel>
+            <StackPanel x:Name="ErrorPanel" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="8" Visibility="Collapsed">
+                <TextBlock Text="扫描 Wallpaper Engine 内容库失败" HorizontalAlignment="Center" />
+                <TextBlock x:Name="ErrorText" TextWrapping="Wrap" MaxWidth="420" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                <Button Content="重试" Click="OnRetryClick" HorizontalAlignment="Center" />
+            </StackPanel>
+        </Grid>
+        <Grid Grid.Row="3" Margin="0,12,0,0" Padding="0,12,0,0" BorderThickness="0,1,0,0" BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" RowSpacing="4">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+            <StackPanel Orientation="Horizontal" Spacing="4">
+                <CheckBox x:Name="DefaultComponentsCheckBox" Content="在导入后的场景添加默认组件" IsChecked="True" />
+                <Button Style="{StaticResource EditorToolbarIconButtonStyle}" AutomationProperties.Name="默认组件说明">
+                    <icons:FluentIcon Icon="QuestionCircle" FontSize="16" />
+                    <Button.Flyout>
+                        <Flyout>
+                            <TextBlock Text="取消勾选后，场景中只保留导入的壁纸。" TextWrapping="Wrap" />
+                        </Flyout>
+                    </Button.Flyout>
+                </Button>
+            </StackPanel>
+            <Grid Grid.Row="1" ColumnSpacing="8">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock
+                    Text="仅支持导入视频壁纸和网页壁纸，部分壁纸可能不工作。"
+                    TextWrapping="Wrap"
+                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                    VerticalAlignment="Center" />
+                <Button
+                    x:Name="ImportButton"
+                    Grid.Column="1"
+                    Content="导入"
+                    Click="OnImportClick"
+                    IsEnabled="False"
+                    Width="120"
+                    Style="{StaticResource AccentButtonStyle}" />
+            </Grid>
+        </Grid>
+    </Grid>
+</UserControl>

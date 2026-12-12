@@ -1,4 +1,5 @@
 using OhMyLockScreen.Shared.Models.Mcp;
+using OhMyLockScreen.Shared.Models.WallpaperEngine;
 
 namespace OhMyLockScreen.NativeHost;
 
@@ -17,6 +18,8 @@ internal static class Program
                 return await LockScreenProviderHost.RunUnlockPipeAsync();
             case "--editor-window-recovery":
                 return await EditorWindowRecovery.RunAsync();
+            case WallpaperEngineLibraryProtocol.CommandLineArgument:
+                return await WallpaperEngineLibraryHost.RunAsync();
             case McpHttpQueueProtocol.CommandLineArgument:
                 return await McpHttpQueueHost.RunAsync();
             case "":

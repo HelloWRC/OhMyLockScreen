@@ -1,4 +1,6 @@
 using Microsoft.UI.Xaml.Controls;
+using OhMyLockScreen.Controls.SceneManager;
+using OhMyLockScreen.Controls.Update;
 using OhMyLockScreen.Helpers.UI;
 using OhMyLockScreen.Services;
 using OhMyLockScreen.Services.LockScreenProvider;
@@ -9,6 +11,7 @@ using OhMyLockScreen.Shared.Controls.UI;
 using OhMyLockScreen.Shared.Helpers.UI;
 using OhMyLockScreen.Shared.Models.Scene;
 using OhMyLockScreen.Shared.Models.UI;
+using OhMyLockScreen.Shared.Models.WallpaperEngine;
 using OhMyLockScreen.ViewModels;
 using Windows.ApplicationModel.DataTransfer;
 using Windows.Storage;
@@ -34,6 +37,7 @@ public sealed partial class SceneManagerPage : Page
     private readonly LockScreenReplacementService _lockScreenReplacement;
     private readonly ScenePackageImportQueue _importQueue;
     private readonly SceneListMotionController _listMotion;
+    private readonly WallpaperEngineImportService _wallpaperEngineImport;
     private readonly SemaphoreSlim _dialogGate = new(1, 1);
     private readonly HashSet<ToastMessage> _pageToasts = [];
     private Window? _window;
@@ -41,6 +45,10 @@ public sealed partial class SceneManagerPage : Page
     private bool _processingImportQueue;
     private int _lockScreenStatusRequest;
     private bool? _lastLockScreenEnabled;
+    private CancellationTokenSource? _wallpaperEngineImportCancellation;
+    private WallpaperEngineImportRequestedEventArgs? _pendingWallpaperImport;
+    private SystemNavigationManager? _navigation;
+    private long _drawerCallback;
 
     public SceneManagerViewModel ViewModel { get; }
     public string DisplayVersion => App.AppVersionLong;
@@ -51,6 +59,7 @@ public sealed partial class SceneManagerPage : Page
         _diagnostics = IAppHost.GetRequiredService<DiagnosticService>();
         _lockScreenReplacement = IAppHost.GetRequiredService<LockScreenReplacementService>();
         _importQueue = IAppHost.GetRequiredService<ScenePackageImportQueue>();
+        _wallpaperEngineImport = IAppHost.GetRequiredService<WallpaperEngineImportService>();
         ViewModel = IAppHost.GetRequiredService<SceneManagerViewModel>();
         InitializeComponent();
         _listMotion = new SceneListMotionController(ScenesRepeater);
@@ -69,7 +78,12 @@ public sealed partial class SceneManagerPage : Page
         _loaded = true;
         _window = Window.Current;
         _lastLockScreenEnabled = null;
-        SystemNavigationManager.GetForCurrentView().AppViewBackButtonVisibility = AppViewBackButtonVisibility.Collapsed;
+        _navigation = SystemNavigationManager.GetForCurrentView();
+        _navigation.AppViewBackButtonVisibility = AppViewBackButtonVisibility.Collapsed;
+        _navigation.BackRequested += OnBackRequested;
+        _drawerCallback = WallpaperEngineDrawerHost.RegisterPropertyChangedCallback(
+            DrawerHost.IsDrawerOpenProperty, OnDrawerVisibilityChanged);
+        _window.Closed += OnWindowClosed;
 
         _window.Activated += OnWindowActivated;
         _window.CoreWindow.KeyDown += OnKeyDown;
@@ -96,7 +110,11 @@ public sealed partial class SceneManagerPage : Page
         await RefreshLockScreenStatusAsync();
     }
 
-    private void OnUnloaded(object sender, RoutedEventArgs args)
+    private void OnUnloaded(object sender, RoutedEventArgs args) => DetachView();
+
+    private void OnWindowClosed(object sender, CoreWindowEventArgs args) => DetachView();
+
+    private void DetachView()
     {
         if (!_loaded)
         {
@@ -106,11 +124,25 @@ public sealed partial class SceneManagerPage : Page
         _loaded = false;
         _listMotion.Detach();
         ClearPageToasts();
+        _navigation!.BackRequested -= OnBackRequested;
+        _navigation = null;
+        WallpaperEngineDrawerHost.UnregisterPropertyChangedCallback(DrawerHost.IsDrawerOpenProperty, _drawerCallback);
+        WallpaperEngineDrawerHost.IsDrawerOpen = false;
+        WallpaperEngineDrawerHost.DrawerContent = null;
+        _pendingWallpaperImport = null;
+        if (_wallpaperEngineImportCancellation != null)
+        {
+            _wallpaperEngineImportCancellation.Cancel();
+            _wallpaperEngineImportCancellation = null;
+            ViewModel.IsBusy = false;
+        }
+
         _importQueue.PendingChanged -= OnPendingImportsChanged;
         _scenes.SceneSaved -= OnSceneServiceChanged;
         _scenes.ActiveSceneChanged -= OnSceneServiceChanged;
         if (_window != null)
         {
+            _window.Closed -= OnWindowClosed;
             _window.Activated -= OnWindowActivated;
             _window.CoreWindow.KeyDown -= OnKeyDown;
             _window = null;
@@ -171,6 +203,11 @@ public sealed partial class SceneManagerPage : Page
     {
         await OnViewAsync(() =>
         {
+            if (_wallpaperEngineImportCancellation != null)
+            {
+                return;
+            }
+
             try
             {
                 ViewModel.RefreshScenes();
@@ -237,6 +274,149 @@ public sealed partial class SceneManagerPage : Page
         {
             ShowError(exception);
         }
+    }
+
+    private void OnDrawerVisibilityChanged(DependencyObject sender, DependencyProperty property)
+    {
+        if (_navigation != null)
+        {
+            _navigation.AppViewBackButtonVisibility = WallpaperEngineDrawerHost.IsDrawerOpen
+                ? AppViewBackButtonVisibility.Visible
+                : AppViewBackButtonVisibility.Collapsed;
+        }
+    }
+
+    private void OnBackRequested(object? sender, BackRequestedEventArgs args)
+    {
+        if (!args.Handled && WallpaperEngineDrawerHost.IsDrawerOpen)
+        {
+            args.Handled = true;
+            WallpaperEngineDrawerHost.IsDrawerOpen = false;
+        }
+    }
+
+    private void OnWallpaperEngineImportClick(object sender, RoutedEventArgs args)
+    {
+        if (ViewModel.IsBusy || !_loaded || _pendingWallpaperImport != null)
+        {
+            return;
+        }
+
+        var drawer = (WallpaperEngineImportDrawer)((DataTemplate)Resources["WallpaperEngineImportDrawerTemplate"]).LoadContent();
+        drawer.ImportRequested += OnWallpaperEngineImportRequested;
+        drawer.CloseRequested += OnWallpaperEngineDrawerCloseRequested;
+        drawer.Width = Math.Min(drawer.MaxWidth, ActualWidth);
+        WallpaperEngineDrawerHost.DrawerContent = drawer;
+        WallpaperEngineDrawerHost.IsDrawerOpen = true;
+    }
+
+    private void OnWallpaperEngineDrawerSizeChanged(object sender, SizeChangedEventArgs args)
+    {
+        if (WallpaperEngineDrawerHost.DrawerContent is WallpaperEngineImportDrawer drawer)
+        {
+            drawer.Width = Math.Min(drawer.MaxWidth, args.NewSize.Width);
+        }
+    }
+
+    private void OnWallpaperEngineDrawerCloseRequested(object? sender, EventArgs args) =>
+        WallpaperEngineDrawerHost.IsDrawerOpen = false;
+
+    private void OnWallpaperEngineImportRequested(object? sender, WallpaperEngineImportRequestedEventArgs args)
+    {
+        _pendingWallpaperImport = args;
+        WallpaperEngineDrawerHost.IsDrawerOpen = false;
+    }
+
+    private async void OnWallpaperEngineDrawerClosed(object? sender, EventArgs args)
+    {
+        WallpaperEngineDrawerHost.DrawerContent = null;
+        var request = _pendingWallpaperImport;
+        _pendingWallpaperImport = null;
+        if (_loaded && request != null && !ViewModel.IsBusy)
+        {
+            await ImportWallpaperEngineItemsAsync(request.Items, request.AddDefaultComponents);
+        }
+
+        await OnViewAsync(() => _ = ProcessPendingImportsAsync());
+    }
+
+    private async Task ImportWallpaperEngineItemsAsync(
+        IReadOnlyList<WallpaperEngineLibraryItem> items,
+        bool addDefaultComponents)
+    {
+        var dispatcher = Dispatcher;
+        using var cancellation = new CancellationTokenSource();
+        _wallpaperEngineImportCancellation = cancellation;
+        ViewModel.IsBusy = true;
+        var failures = new List<string>();
+        var progress = (UpdateDownloadProgressContent)((DataTemplate)Resources["ImportProgressTemplate"]).LoadContent();
+        var toast = ShowProgressToast("正在读取 Wallpaper Engine 项目…");
+        toast.Content = progress;
+        try
+        {
+            for (var index = 0; index < items.Count; index++)
+            {
+                cancellation.Token.ThrowIfCancellationRequested();
+                var item = items[index];
+                Task ReportAsync(string stage) => OnViewAsync(() =>
+                {
+                    if (toast.IsOpen)
+                    {
+                        toast.Message = $"{stage}（{index + 1}/{items.Count}） {item.Name}";
+                        progress.IsIndeterminate = items.Count == 1;
+                        progress.ProgressPercentage = 100d * index / items.Count;
+                    }
+                });
+
+                try
+                {
+                    await ReportAsync(item.Kind == WallpaperEngineContentKind.Video ? "正在复制视频" : "正在打包网页");
+                    await _wallpaperEngineImport.ImportAsync(item, addDefaultComponents, dispatcher, cancellation.Token,
+                        () => ReportAsync("正在保存场景"));
+                }
+                catch (Exception error) when (error is not OperationCanceledException)
+                {
+                    failures.Add($"{item.Name}：{error.Message}");
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+        finally
+        {
+            await OnViewAsync(() =>
+            {
+                if (_wallpaperEngineImportCancellation == cancellation)
+                {
+                    toast.Close();
+                    ViewModel.IsBusy = false;
+                    _wallpaperEngineImportCancellation = null;
+                }
+            });
+        }
+
+        await OnViewAsync(() =>
+        {
+            if (cancellation.IsCancellationRequested)
+            {
+                return;
+            }
+
+            ViewModel.RefreshScenes();
+            var imported = items.Count - failures.Count;
+            if (imported > 0)
+            {
+                TrackToast(this.ShowSuccessToastRef($"已导入 {imported} 个 Wallpaper Engine 壁纸场景"));
+            }
+
+            if (failures.Count > 0)
+            {
+                ShowMessage(imported == 0 ? "无法导入 Wallpaper Engine 壁纸" : "部分 Wallpaper Engine 壁纸未能导入",
+                    string.Join(Environment.NewLine, failures), imported == 0 ? InfoBarSeverity.Error : InfoBarSeverity.Warning);
+            }
+        });
     }
 
     private async void OnImportSceneClick(object sender, RoutedEventArgs args)
@@ -363,7 +543,8 @@ public sealed partial class SceneManagerPage : Page
 
     private async Task ProcessPendingImportsAsync()
     {
-        if (!_loaded || _window == null || _processingImportQueue || ViewModel.IsBusy)
+        if (!_loaded || _window == null || _processingImportQueue || ViewModel.IsBusy
+            || WallpaperEngineDrawerHost.IsDrawerOpen || _pendingWallpaperImport != null)
         {
             return;
         }

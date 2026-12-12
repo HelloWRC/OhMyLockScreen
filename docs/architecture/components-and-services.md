@@ -42,3 +42,7 @@
 - `Rule` 继承 `SettingsWithClientSettingsBase<IRuleSettings>`，通过 `[AutoJsonPolymorphic]` 自动多态持久化；`RuleJsonConverter` 兼容读取缺少 `$type` 的旧格式 JSON。
 - 规则编辑器可独立托管；运行时判定状态不序列化，也不触发场景保存。
 - 「按规则隐藏」在编辑态同样求值，与组件自身的隐藏意图合并，但不改变组件内部显示项。
+
+## Wallpaper Engine 导入
+
+`WallpaperEngineImportService` 将视频写入场景 Blob，或将网页项目完整压缩为 ZIP Blob，并创建全尺寸本地 WebView2 图层；网页入口和 Wallpaper Engine 配置复用现有网页包检测机制。

@@ -6,7 +6,7 @@
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     xmlns:icons="using:FluentIcons.Uwp"
     xmlns:toolkit="using:CommunityToolkit.WinUI.Controls"
-    xmlns:ui="using:OhMyLockScreen.Shared.Controls.UI"
+    xmlns:manager="using:OhMyLockScreen.Controls.SceneManager"
     mc:Ignorable="d"
     Width="356"
     Height="200"
@@ -105,94 +105,38 @@
             </VisualStateGroup>
         </VisualStateManager.VisualStateGroups>
 
-        <Grid x:Name="CardRoot">
-            <Grid
-                x:Name="CardClipHost"
-                SizeChanged="OnCardClipHostSizeChanged">
-                <!-- 默认渐变底色（与 Figma 占位一致） -->
-                <Border
-                    CornerRadius="8"
-                    IsHitTestVisible="False">
-                    <Border.Background>
-                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,0.58">
-                            <GradientStop Color="#805ED5D1" Offset="0.008" />
-                            <GradientStop Color="#803FC3BE" Offset="0.992" />
-                        </LinearGradientBrush>
-                    </Border.Background>
-                </Border>
+        <manager:PreviewCardSurface
+            x:Name="Surface"
+            Title="{x:Bind Item.Name, Mode=OneWay}"
+            Description="{x:Bind Item.Description, Mode=OneWay}">
+            <manager:PreviewCardSurface.Preview>
+                <Grid>
+                    <!-- 默认渐变底色（与 Figma 占位一致） -->
+                    <Border
+                        CornerRadius="8"
+                        IsHitTestVisible="False">
+                        <Border.Background>
+                            <LinearGradientBrush StartPoint="0,0" EndPoint="1,0.58">
+                                <GradientStop Color="#805ED5D1" Offset="0.008" />
+                                <GradientStop Color="#803FC3BE" Offset="0.992" />
+                            </LinearGradientBrush>
+                        </Border.Background>
+                    </Border>
 
-                <!-- 预览图 -->
-                <Border
-                    x:Name="PreviewImageLayer"
-                    CornerRadius="8"
-                    IsHitTestVisible="False" />
-
-                <!-- 渐进背景模糊遮罩由 Composition 在底部 54px 与整卡 200px 间滑动。 -->
-                <Border
-                    x:Name="BackdropMaskLayer"
-                    CornerRadius="8"
-                    IsHitTestVisible="False">
-                    <Border.Resources>
-                        <ResourceDictionary>
-                            <ResourceDictionary.ThemeDictionaries>
-                                <ResourceDictionary x:Key="Default">
-                                    <Color x:Key="PreviewMaskTintColor">#A3000000</Color>
-                                </ResourceDictionary>
-                                <ResourceDictionary x:Key="Light">
-                                    <Color x:Key="PreviewMaskTintColor">#A3FFFFFF</Color>
-                                </ResourceDictionary>
-                                <ResourceDictionary x:Key="HighContrast">
-                                    <StaticResource x:Key="PreviewMaskTintColor" ResourceKey="SystemColorWindowColor" />
-                                </ResourceDictionary>
-                            </ResourceDictionary.ThemeDictionaries>
-                        </ResourceDictionary>
-                    </Border.Resources>
-                    <Border.Background>
-                        <ui:MaskedBackdropBlurBrush
-                            x:Name="CardBackdropBrush"
-                            BlurAmount="30"
-                            TintColor="{ThemeResource PreviewMaskTintColor}"
-                            MaskFadeHeight="54"
-                            MaskOffsetY="146" />
-                    </Border.Background>
-                </Border>
-
-                <!-- 顶部信息层：标题在非悬停态下移至底部，悬停时滑移至顶部并淡入描述 -->
-                <StackPanel
-                    x:Name="HeaderOverlay"
-                    VerticalAlignment="Top"
-                    Padding="8"
-                    Spacing="4"
-                    IsHitTestVisible="False">
-                    <TextBlock
-                        x:Name="TitleTextBlock"
-                        Text="{x:Bind Item.Name, Mode=OneWay}"
-                        FontSize="13"
-                        LineHeight="16"
-                        Foreground="{ThemeResource TextFillColorPrimaryBrush}"
-                        MaxLines="1"
-                        TextTrimming="CharacterEllipsis" />
-
-                    <TextBlock
-                        x:Name="DescriptionTextBlock"
-                        Text="{x:Bind Item.Description, Mode=OneWay}"
-                        FontSize="10"
-                        LineHeight="13"
-                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                        MaxLines="5"
-                        TextWrapping="Wrap"
-                        TextTrimming="CharacterEllipsis"
-                        Visibility="{x:Bind Item.HasDescription, Mode=OneWay, Converter={StaticResource BooleanVisibilityConverter}, FallbackValue=Collapsed}" />
-                </StackPanel>
-
+                    <!-- 预览图 -->
+                    <Border
+                        x:Name="PreviewImageLayer"
+                        CornerRadius="8"
+                        IsHitTestVisible="False" />
+                </Grid>
+            </manager:PreviewCardSurface.Preview>
+            <manager:PreviewCardSurface.Footer>
                 <!-- 底部元信息与操作栏：悬停、触摸展开或选项菜单打开时淡入并启用命中 -->
                 <Grid
-                    x:Name="FooterOverlay"
                     VerticalAlignment="Bottom"
                     MinHeight="56"
                     Padding="8"
-                    ColumnSpacing="10"
-                    IsHitTestVisible="False">
+                    ColumnSpacing="10">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
@@ -302,15 +246,16 @@
                         </Button>
                     </StackPanel>
                 </Grid>
-            </Grid>
-
-            <!-- 边框叠层：保持内部布局尺寸在未选中/选中态之间不抖动 -->
-            <Border
-                x:Name="OutlineBorder"
-                CornerRadius="8"
-                BorderThickness="1"
-                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                IsHitTestVisible="False" />
-        </Grid>
+            </manager:PreviewCardSurface.Footer>
+            <manager:PreviewCardSurface.Overlay>
+                <!-- 边框叠层：保持内部布局尺寸在未选中/选中态之间不抖动 -->
+                <Border
+                    x:Name="OutlineBorder"
+                    CornerRadius="8"
+                    BorderThickness="1"
+                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                    IsHitTestVisible="False" />
+            </manager:PreviewCardSurface.Overlay>
+        </manager:PreviewCardSurface>
     </Grid>
 </UserControl>

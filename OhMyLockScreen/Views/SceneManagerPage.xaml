@@ -9,10 +9,17 @@
     xmlns:ui="using:OhMyLockScreen.Shared.Controls.UI"
     xmlns:vm="using:OhMyLockScreen.ViewModels"
     xmlns:manager="using:OhMyLockScreen.Controls.SceneManager"
+    xmlns:update="using:OhMyLockScreen.Controls.Update"
     mc:Ignorable="d"
     Foreground="{ThemeResource SystemControlForegroundBaseHighBrush}"
     FontFamily="Microsoft YaHei UI">
     <Page.Resources>
+        <DataTemplate x:Key="ImportProgressTemplate">
+            <update:UpdateDownloadProgressContent />
+        </DataTemplate>
+        <DataTemplate x:Key="WallpaperEngineImportDrawerTemplate">
+            <manager:WallpaperEngineImportDrawer />
+        </DataTemplate>
         <DataTemplate x:Key="RevealExportedFileButtonTemplate">
             <Button
                 Content="在文件资源管理器中显示"
@@ -26,6 +33,11 @@
                 NavigateUri="https://github.com/HelloWRC/OhMyLockScreen/discussions/categories/%E4%BD%9C%E5%93%81%E5%B1%95%E7%A4%BA" />
         </DataTemplate>
     </Page.Resources>
+    <ui:DrawerHost
+        x:Name="WallpaperEngineDrawerHost"
+        DrawerPlacement="Right"
+        SizeChanged="OnWallpaperEngineDrawerSizeChanged"
+        DrawerClosed="OnWallpaperEngineDrawerClosed">
     <Grid
         x:Name="PageRoot"
         Background="{ThemeResource SystemControlTransparentBrush}"
@@ -168,13 +180,25 @@
                 </Button>
                 <Button
                     Style="{StaticResource EditorToolbarIconButtonStyle}"
-                    ToolTipService.ToolTip="导入场景…"
-                    AutomationProperties.Name="导入场景"
-                    IsEnabled="{x:Bind ViewModel.IsBusy, Mode=OneWay, Converter={StaticResource InverseBooleanConverter}}"
-                    Click="OnImportSceneClick">
-                    <icons:FluentIcon
-                        Icon="ArrowImport"
-                        FontSize="16" />
+                    ToolTipService.ToolTip="导入"
+                    AutomationProperties.Name="导入"
+                    IsEnabled="{x:Bind ViewModel.IsBusy, Mode=OneWay, Converter={StaticResource InverseBooleanConverter}}">
+                    <icons:FluentIcon Icon="ArrowImport" FontSize="16" />
+                    <Button.Flyout>
+                        <MenuFlyout Placement="Bottom">
+                            <MenuFlyoutItem Text="场景文件 (.omls)…" Click="OnImportSceneClick">
+                                <MenuFlyoutItem.Icon>
+                                    <icons:FluentIcon Icon="DocumentArrowDown" />
+                                </MenuFlyoutItem.Icon>
+                            </MenuFlyoutItem>
+                            <MenuFlyoutSeparator />
+                            <MenuFlyoutItem Text="从 Wallpaper Engine 导入" Click="OnWallpaperEngineImportClick">
+                                <MenuFlyoutItem.Icon>
+                                    <icons:FluentIcon Icon="VideoClip" />
+                                </MenuFlyoutItem.Icon>
+                            </MenuFlyoutItem>
+                        </MenuFlyout>
+                    </Button.Flyout>
                 </Button>
                 <Button
                     Style="{StaticResource EditorToolbarIconButtonStyle}"
@@ -357,4 +381,5 @@
                 AutomationProperties.Name="应用版本" />
         </Grid>
     </Grid>
+    </ui:DrawerHost>
 </Page>

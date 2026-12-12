@@ -12,3 +12,4 @@
 - [本地 MCP 服务与脚本引擎](mcp-and-scripting.md)：HTTP.sys Split-Queue 架构、安全边界、MCP 工具集、Jint 脚本托管与遥测指标。
 - [遥测、诊断与应用内更新](diagnostics-and-updates.md)：Sentry 遥测与脱敏、诊断信息与反馈入口、Microsoft Store 应用内更新生命周期。
 - [构建、版本与打包](build-and-packaging.md)：构建环境依赖、Git 标签版本生成、AppX 部署布局同步、框架引用剥离与 LibVLC 插件白名单裁剪。
+- [Wallpaper Engine 导入](wallpaper-engine-import.md)涵盖内容库发现、预览暂存、按需打包与场景提交。

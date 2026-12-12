@@ -116,6 +116,20 @@ internal sealed class SceneBlobStorageService(SceneService scenes) : ISceneBlobS
         }
     }
 
+    internal static async Task<string> StageFileAsync(string directory, string source, CancellationToken token)
+    {
+        string hash;
+        await using (var stream = File.OpenRead(source))
+        {
+            hash = Convert.ToHexStringLower(await SHA256.HashDataAsync(stream, token).ConfigureAwait(false));
+        }
+
+        var target = GetBlobPath(directory, hash);
+        Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+        File.Move(source, target);
+        return hash;
+    }
+
     private static string GetBlobPath(string directory, string hash)
     {
         EnsureNotLink(Path.GetDirectoryName(directory)!);

@@ -115,6 +115,12 @@ if (args.Contains("--activation-only"))
     return;
 }
 
+if (args.Contains("--wallpaper-engine-only"))
+{
+    await WallpaperEngineImportTests.RunAsync(RunAsync);
+    return;
+}
+
 if (args.Contains("--scene-management-only"))
 {
     SceneTests.RunListMotion(Run);
@@ -141,6 +147,7 @@ if (args.Contains("--scene-only"))
     await SceneTests.RunManagementAsync(RunAsync);
     await SceneTests.RunAsync(Run, RunAsync);
     await SceneMediaImportTests.RunAsync(RunAsync);
+    await WallpaperEngineImportTests.RunAsync(RunAsync);
     await SceneBlobStorageTests.RunAsync(RunAsync);
     BackgroundParallaxTests.Run(Run);
     LayerParallaxTests.Run(Run);
@@ -308,6 +315,7 @@ SceneTests.RunPreviewCardInteraction(Run);
 await SceneTests.RunManagementAsync(RunAsync);
 await SceneTests.RunAsync(Run, RunAsync);
 await SceneMediaImportTests.RunAsync(RunAsync);
+await WallpaperEngineImportTests.RunAsync(RunAsync);
 await SceneBlobStorageTests.RunAsync(RunAsync);
 await DismissalTests.RunAsync(Run, RunAsync);
 WebView2SecurityTests.Run(Run);

@@ -45,6 +45,8 @@ public sealed class DrawerHost : ContentControl
     public DrawerPlacementEnum DrawerPlacement { get => (DrawerPlacementEnum)GetValue(DrawerPlacementProperty); set => SetValue(DrawerPlacementProperty, value); }
     public double ActualDrawerWidth { get => (double)GetValue(ActualDrawerWidthProperty); set => SetValue(ActualDrawerWidthProperty, value); }
 
+    public event EventHandler? DrawerClosed;
+
     private readonly UISettings _uiSettings = new();
     private readonly RectangleGeometry _clip = new();
     private Grid? _root;
@@ -253,6 +255,7 @@ public sealed class DrawerHost : ContentControl
             if (DrawerContent == null) _drawer.Content = null;
             _previousFocus?.Focus(FocusState.Programmatic);
             _previousFocus = null;
+            DrawerClosed?.Invoke(this, EventArgs.Empty);
         });
     }
 

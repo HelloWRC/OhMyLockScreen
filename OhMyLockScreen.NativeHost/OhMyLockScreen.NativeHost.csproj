@@ -13,7 +13,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <DisableRuntimeMarshalling>true</DisableRuntimeMarshalling>
-    <DefineConstants>$(DefineConstants);AUDIO_HOST</DefineConstants>
+    <DefineConstants>$(DefineConstants);AUDIO_HOST;NATIVE_HOST</DefineConstants>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)' == 'Release'">
     <PublishReadyToRun>true</PublishReadyToRun>
@@ -24,11 +24,13 @@
     <PackageReference Include="MathNet.Numerics" Version="5.0.0" />
     <PackageReference Include="System.Reactive" Version="6.1.0" />
     <Compile Include="../OhMyLockScreen/Services/Audio/*.cs" Exclude="../OhMyLockScreen/Services/Audio/AudioHostSpectrumClient.cs" Link="Audio/%(Filename)%(Extension)" />
+    <Compile Include="../OhMyLockScreen/Services/WebView/WallpaperEngineLibraryScanner.cs" Link="Services/WebView/WallpaperEngineLibraryScanner.cs" />
     <Compile Include="../OhMyLockScreen.Shared/Models/Audio/*.cs" Link="Models/%(Filename)%(Extension)" />
     <Compile Include="../OhMyLockScreen.Shared/Abstractions/Services/Audio/*.cs" Link="Abstractions/%(Filename)%(Extension)" />
     <Compile Include="../OhMyLockScreen.Shared/Models/LockScreenProvider/LockScreenProviderProtocol.cs"
              Link="LockScreenProviderProtocol.cs" />
     <Compile Include="../OhMyLockScreen.Shared/Models/EditorWindowRecoveryProtocol.cs" Link="EditorWindowRecoveryProtocol.cs" />
+    <Compile Include="../OhMyLockScreen.Shared/Models/WallpaperEngineLibraryProtocol.cs" Link="Models/WallpaperEngineLibraryProtocol.cs" />
     <Compile Include="../OhMyLockScreen.Shared/Models/Mcp/McpHttpQueueProtocol.cs" Link="McpHttpQueueProtocol.cs" />
   </ItemGroup>
   <Target Name="ExcludeNonOwnAssembliesFromReadyToRun"
