@@ -4,10 +4,11 @@
   xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
   xmlns:mp="http://schemas.microsoft.com/appx/2014/phone/manifest"
   xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+  xmlns:uap3="http://schemas.microsoft.com/appx/manifest/uap/windows10/3"
   xmlns:uap7="http://schemas.microsoft.com/appx/manifest/uap/windows10/7"
   xmlns:desktop="http://schemas.microsoft.com/appx/manifest/desktop/windows10"
   xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
-  IgnorableNamespaces="uap uap7 mp desktop rescap">
+  IgnorableNamespaces="uap uap3 uap7 mp desktop rescap">
 
   <Identity
     Name="HelloWRC.Dev.OhMyLockScreen"
@@ -73,6 +74,7 @@
     <rescap:Capability Name="confirmAppClose" />
     <Capability Name="internetClient" />
     <uap:Capability Name="picturesLibrary" />
+    <uap3:Capability Name="backgroundMediaPlayback" />
     <uap7:Capability Name="globalMediaControl" />
     <DeviceCapability Name="bluetooth" />
     <DeviceCapability Name="location" />

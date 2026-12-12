@@ -176,11 +176,7 @@ public sealed partial class ScenePresenter
 
             if (_videoView != null && uri == _backgroundUri)
             {
-                if (_backgroundPlayer != null)
-                {
-                    _backgroundPlayer.Mute = !scene.Background.EnableSound;
-                }
-
+                UpdateBackgroundAudio();
                 return;
             }
 
@@ -287,28 +283,31 @@ public sealed partial class ScenePresenter
         try
         {
             _libVlc = new LibVLC(_swapChainOptions);
-            var player = new MediaPlayer(_libVlc)
-            {
-                Mute = Scene?.Background.EnableSound != true
-            };
+            var player = new MediaPlayer(_libVlc);
             _backgroundPlayer = player;
             // LibVLCSharp sends its internal event manager as sender, not the player.
             EventHandler<EventArgs> onError = (_, _) => OnBackgroundPlaybackError(player);
             EventHandler<EventArgs> onEnd = (_, _) => OnBackgroundEndReached(player);
             EventHandler<MediaPlayerVoutEventArgs> onOutput = (_, args) => OnBackgroundVideoOutput(player, args);
+            EventHandler<MediaPlayerESAddedEventArgs> onTrackAdded = (_, args) => OnBackgroundTrackAdded(player, args);
             player.EncounteredError += onError;
             player.EndReached += onEnd;
             player.Vout += onOutput;
+            player.ESAdded += onTrackAdded;
             _backgroundEvents = Disposable.Create(() =>
             {
                 player.EncounteredError -= onError;
                 player.EndReached -= onEnd;
                 player.Vout -= onOutput;
+                player.ESAdded -= onTrackAdded;
             });
             player.SetVideoTitleDisplay(Position.Disable, 0);
             _videoView.MediaPlayer = player;
 
             using var media = new Media(_libVlc, _backgroundPath, FromType.FromPath);
+            // VLC's WinRT output ignores Mute before opening and later mutes the whole audio session.
+            // Disable automatic selection on every Play, then select audio per player when tracks arrive.
+            media.AddOption(":audio-language=none");
             UpdateBackgroundCrop();
             if (!player.Play(media))
             {
@@ -318,6 +317,49 @@ public sealed partial class ScenePresenter
         catch (Exception exception)
         {
             FailBackground($"无法播放背景视频：{exception.Message}");
+        }
+    }
+
+    private void OnBackgroundTrackAdded(MediaPlayer player, MediaPlayerESAddedEventArgs args)
+    {
+        if (args.Type != TrackType.Audio)
+        {
+            return;
+        }
+
+        DispatchBackground(() =>
+        {
+            if (ReferenceEquals(player, _backgroundPlayer))
+            {
+                UpdateBackgroundAudio();
+            }
+        });
+    }
+
+    private void UpdateBackgroundAudio()
+    {
+        if (_backgroundPlayer is not { } player)
+        {
+            return;
+        }
+
+        var enableSound = Scene?.Background.EnableSound == true && _viewWindow?.Visible == true && !IsDismissing;
+        if (player.AudioTrack >= 0)
+        {
+            if (!enableSound)
+            {
+                player.SetAudioTrack(-1);
+            }
+        }
+        else if (enableSound)
+        {
+            foreach (var track in player.AudioTrackDescription)
+            {
+                if (track.Id >= 0 && player.SetAudioTrack(track.Id))
+                {
+                    break;
+                }
+            }
         }
     }
 

@@ -137,18 +137,50 @@ internal static class VideoBackgroundTests
                 "The player did not use its view's swapchain.");
             Check(player.Media!.Source == fixture.VideoPath && player.Media.Type == FromType.FromPath,
                 "Local paths containing spaces, Chinese and URI characters were changed.");
-            Check(player.Mute && player.IsPlaying, "The background did not start muted.");
+            player.DiscoverAudio(7);
+            Check(player.AudioTrack == -1 && player.IsPlaying, "Audio started before the first UI callback.");
 
             presenter.BackgroundLayerElement.Resize(1920, 1080);
             player.OutputVideo();
             presenter.Dispatcher.Drain();
+            Check(player.AudioTrack == -1, "A muted background selected an audio track.");
             Check(player.CropGeometry == "1920:1080", "Video did not crop to the viewport aspect ratio.");
             presenter.BackgroundLayerElement.Resize(1080, 1920);
             Check(player.CropGeometry == "1080:1920", "Resizing did not update crop geometry.");
             fixture.Scene.Background.EnableSound = true;
-            Check(!player.Mute && player.PlayCalls == 1, "Changing sound restarted the video.");
+            Check(player.AudioTrack == 7 && player.PlayCalls == 1, "Enabling sound did not select the actual track in place.");
+            fixture.Scene.Background.EnableSound = false;
+            Check(player.AudioTrack == -1 && player.PlayCalls == 1, "Disabling sound did not deselect the track in place.");
             presenter.Load();
             Check(ReferenceEquals(view, fixture.View) && player.PlayCalls == 1, "Repeated Loaded restarted playback.");
+        });
+
+        run("Audio discovery respects the latest setting, window visibility and dismissal", () =>
+        {
+            using var fixture = new Fixture();
+            fixture.Scene.Background.EnableSound = true;
+            fixture.View.Initialize("audio");
+            var player = fixture.View.MediaPlayer!;
+            player.DiscoverAudio(3);
+            fixture.Scene.Background.EnableSound = false;
+            fixture.Presenter.Dispatcher.Drain();
+            Check(player.AudioTrack == -1, "A queued audio callback overrode the current setting.");
+
+            Window.Current.SetVisible(false);
+            fixture.Scene.Background.EnableSound = true;
+            Check(player.AudioTrack == -1, "A hidden window started playing sound.");
+            Window.Current.SetVisible(true);
+            Check(player.AudioTrack == 3, "A visible window did not recover enabled audio.");
+            Window.Current.SetVisible(false);
+            Check(player.AudioTrack == -1, "A hidden window kept playing sound.");
+            Window.Current.SetVisible(true);
+            _ = fixture.Presenter.PlayUnlockAnimationAsync();
+            Check(player.AudioTrack == -1, "Dismissing the scene left audio playing.");
+            player.DiscoverAudio(5);
+            fixture.Presenter.Dispatcher.Drain();
+            Check(player.AudioTrack == -1 && player.PlayCalls == 1, "Late discovery restored dismissed audio.");
+            fixture.Presenter.Unload();
+            Check(Window.Current.VisibilitySubscribers == 0, "The unloaded player retained its window.");
         });
 
         run("Video restarts after every end and sets fill cropping before the next frame", () =>
@@ -174,7 +206,9 @@ internal static class VideoBackgroundTests
                 presenter.Dispatcher.Drain();
                 Check(player.IsPlaying && player.PlayCalls == cycle + 1 && player.StopCalls == cycle,
                     "An end did not restart playback exactly once.");
-                Check(player.CropAtPlay == $"{1920 + cycle}:1200" && !player.Mute,
+                player.DiscoverAudio(cycle);
+                presenter.Dispatcher.Drain();
+                Check(player.CropAtPlay == $"{1920 + cycle}:1200" && player.AudioTrack == cycle,
                     "Loop playback lost fill cropping or the current sound setting.");
                 Check(ReferenceEquals(player.Media, media) && ReferenceEquals(view, fixture.View)
                     && !player.LibVlc.IsDisposed, "Looping unnecessarily replaced the media or rendering resources.");
@@ -274,6 +308,7 @@ internal static class VideoBackgroundTests
             var oldView = fixture.View;
             oldView.Initialize("first");
             var first = oldView.MediaPlayer!;
+            first.DiscoverAudio(3);
             var oldBackground = fixture.Scene.Background;
             var firstBlob = fixture.Scene.Background.BlobId;
             var secondBlob = fixture.AddVideo("second");
@@ -291,7 +326,10 @@ internal static class VideoBackgroundTests
             Check(ReferenceEquals(secondView, fixture.View), "An old model or swapchain changed the new video.");
             secondView.Initialize("second");
             var second = secondView.MediaPlayer!;
-            Check(second.Media!.Source == fixture.GetBlobPath(secondBlob) && !second.Mute, "Replacement settings were not applied.");
+            second.DiscoverAudio(9);
+            fixture.Presenter.Dispatcher.Drain();
+            Check(second.Media!.Source == fixture.GetBlobPath(secondBlob) && second.AudioTrack == 9,
+                "Replacement settings were not applied.");
 
             fixture.Scene.Background.BlobId = firstBlob;
             Check(second.IsDisposed && !ReferenceEquals(secondView, fixture.View), "Changing source kept the old player.");
@@ -467,6 +505,7 @@ internal static class VideoBackgroundTests
         run("Concurrent presenters own independent swapchains and players", () =>
         {
             using var fixture = new Fixture();
+            fixture.Scene.Background.EnableSound = true;
             var firstWindow = Window.Current;
             var secondWindow = new Window();
             Window.Current = secondWindow;
@@ -475,9 +514,16 @@ internal static class VideoBackgroundTests
             var secondView = (VideoView)second.BackgroundLayerElement.Children.Single();
             secondView.Initialize("two");
             var secondPlayer = secondView.MediaPlayer!;
+            secondPlayer.DiscoverAudio(2);
+            second.Dispatcher.Drain();
+            Check(secondPlayer.AudioTrack == -1, "A hidden view selected audio on startup.");
             Window.Current = firstWindow;
             fixture.View.Initialize("one");
             var firstPlayer = fixture.View.MediaPlayer!;
+            firstPlayer.DiscoverAudio(1);
+            fixture.Presenter.Dispatcher.Drain();
+            Check(firstPlayer.AudioTrack == 1 && secondPlayer.AudioTrack == -1,
+                "A hidden view affected the visible view's audio.");
             Check(!ReferenceEquals(firstPlayer.LibVlc, secondPlayer.LibVlc), "Views shared libvlc render targets.");
             var suspension = fixture.Application.Suspend();
             Check(!firstPlayer.IsPlaying && secondPlayer.IsPlaying && !suspension.SuspendingOperation.Deferral.IsComplete,
@@ -741,6 +787,7 @@ internal static class VideoBackgroundTests
 
         internal Fixture()
         {
+            Window.Current.SetVisible(true);
             var directory = ApplicationData.Current.LocalFolder.Path;
             _settings = new SettingsService(NullLogger<SettingsService>.Instance, Path.Combine(directory, "Settings.json"));
             _settings.LoadSettingsAsync().GetAwaiter().GetResult();

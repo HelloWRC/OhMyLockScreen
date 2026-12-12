@@ -227,6 +227,7 @@ public sealed partial class ScenePresenter : UserControl, ISceneBlobContext, IDe
         if (_viewWindow != null)
         {
             _viewWindow.Closed += OnWindowClosed;
+            _viewWindow.VisibilityChanged += OnWindowVisibilityChanged;
         }
 
         EnsureDefaultRequestedTheme();
@@ -250,6 +251,8 @@ public sealed partial class ScenePresenter : UserControl, ISceneBlobContext, IDe
         Deactivate();
     }
 
+    private void OnWindowVisibilityChanged(object sender, VisibilityChangedEventArgs args) => UpdateBackgroundAudio();
+
     private void OnWindowClosed(object sender, CoreWindowEventArgs args)
     {
         if (!IsActive)
@@ -266,6 +269,7 @@ public sealed partial class ScenePresenter : UserControl, ISceneBlobContext, IDe
         if (_viewWindow != null)
         {
             _viewWindow.Closed -= OnWindowClosed;
+            _viewWindow.VisibilityChanged -= OnWindowVisibilityChanged;
             _viewWindow = null;
         }
 
@@ -284,6 +288,7 @@ public sealed partial class ScenePresenter : UserControl, ISceneBlobContext, IDe
     private Task PlayUnlockAnimationCoreAsync()
     {
         IsDismissing = true;
+        UpdateBackgroundAudio();
         DismissalStarted?.Invoke(this, EventArgs.Empty);
         StopUnlockReturnAnimation();
         FreezeParallaxMotion();
