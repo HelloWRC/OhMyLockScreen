@@ -32,9 +32,12 @@ public sealed record SystemStatusSnapshot
     public SystemStatusAvailability Availability { get; init; }
     public int Percent { get; init; }
     public bool IsCharging { get; init; }
+    public bool IsPluggedIn { get; init; }
+    public bool IsEnergySaverOn { get; init; }
     public bool IsMuted { get; init; }
     public string NetworkName { get; init; } = "";
     public SystemNetworkKind NetworkKind { get; init; }
+    public byte? SignalBars { get; init; }
     public int ConnectedDeviceCount { get; init; }
 }
 

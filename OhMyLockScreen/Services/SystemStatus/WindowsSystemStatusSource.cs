@@ -7,8 +7,10 @@ using Windows.System.Power;
 
 namespace OhMyLockScreen.Services.SystemStatus;
 
-public sealed class WindowsSystemStatusSource(ILogger<WindowsSystemStatusSource> logger) : ISystemStatusSource
+public sealed class WindowsSystemStatusSource(ILogger<WindowsSystemStatusSource> logger, TimeProvider? clock = null) : ISystemStatusSource
 {
+    private static readonly TimeSpan SignalInterval = TimeSpan.FromSeconds(5);
+
     public IDisposable Watch(SystemStatusKind kind, Action<SystemStatusSnapshot> publish)
     {
         void ReportFailure(Exception exception)
@@ -27,21 +29,55 @@ public sealed class WindowsSystemStatusSource(ILogger<WindowsSystemStatusSource>
             return new AudioVolumeObserver(publish, ReportFailure);
         }
 
-        var stopped = 0;
-        void Refresh()
-        {
-            if (Volatile.Read(ref stopped) != 0)
-            {
-                return;
-            }
+        var sync = new object();
+        var stopped = false;
+        ITimer? signalTimer = null;
 
-            try
+        void Refresh(ITimer? tick = null)
+        {
+            lock (sync)
             {
-                publish(kind == SystemStatusKind.Battery ? ReadBattery() : ReadNetwork());
+                // A disposed timer can still have a callback queued from an earlier connection.
+                if (stopped || (tick != null && tick != signalTimer))
+                {
+                    return;
+                }
+
+                try
+                {
+                    var state = kind == SystemStatusKind.Battery ? ReadBattery() : ReadNetwork();
+                    if (state.NetworkKind is SystemNetworkKind.WiFi or SystemNetworkKind.Cellular)
+                    {
+                        if (signalTimer == null)
+                        {
+                            ITimer? timer = null;
+                            timer = (clock ?? TimeProvider.System).CreateTimer(
+                                _ => Refresh(timer), null, SignalInterval, SignalInterval);
+                            signalTimer = timer;
+                        }
+                    }
+                    else
+                    {
+                        signalTimer?.Dispose();
+                        signalTimer = null;
+                    }
+
+                    publish(state);
+                }
+                catch (Exception exception)
+                {
+                    ReportFailure(exception);
+                }
             }
-            catch (Exception exception)
+        }
+
+        void Stop()
+        {
+            lock (sync)
             {
-                ReportFailure(exception);
+                stopped = true;
+                signalTimer?.Dispose();
+                signalTimer = null;
             }
         }
 
@@ -51,13 +87,15 @@ public sealed class WindowsSystemStatusSource(ILogger<WindowsSystemStatusSource>
             PowerManager.BatteryStatusChanged += Changed;
             PowerManager.RemainingChargePercentChanged += Changed;
             PowerManager.PowerSupplyStatusChanged += Changed;
+            PowerManager.EnergySaverStatusChanged += Changed;
             Refresh();
             return Disposable.Create(() =>
             {
-                Interlocked.Exchange(ref stopped, 1);
+                Stop();
                 PowerManager.BatteryStatusChanged -= Changed;
                 PowerManager.RemainingChargePercentChanged -= Changed;
                 PowerManager.PowerSupplyStatusChanged -= Changed;
+                PowerManager.EnergySaverStatusChanged -= Changed;
             });
         }
 
@@ -66,7 +104,7 @@ public sealed class WindowsSystemStatusSource(ILogger<WindowsSystemStatusSource>
         Refresh();
         return Disposable.Create(() =>
         {
-            Interlocked.Exchange(ref stopped, 1);
+            Stop();
             NetworkInformation.NetworkStatusChanged -= NetworkChanged;
         });
     }
@@ -76,7 +114,9 @@ public sealed class WindowsSystemStatusSource(ILogger<WindowsSystemStatusSource>
         Availability = PowerManager.BatteryStatus == BatteryStatus.NotPresent
             ? SystemStatusAvailability.Missing : SystemStatusAvailability.Available,
         Percent = PowerManager.RemainingChargePercent,
-        IsCharging = PowerManager.BatteryStatus == BatteryStatus.Charging
+        IsCharging = PowerManager.BatteryStatus == BatteryStatus.Charging,
+        IsPluggedIn = PowerManager.PowerSupplyStatus != PowerSupplyStatus.NotPresent,
+        IsEnergySaverOn = PowerManager.EnergySaverStatus == EnergySaverStatus.On
     };
 
     private static SystemStatusSnapshot ReadNetwork()
@@ -105,12 +145,27 @@ public sealed class WindowsSystemStatusSource(ILogger<WindowsSystemStatusSource>
         }
 
         var name = profile.IsWlanConnectionProfile ? profile.WlanConnectionProfileDetails?.GetConnectedSsid() : null;
+        var kind = GetNetworkKind(profile);
         return new SystemStatusSnapshot
         {
             Availability = SystemStatusAvailability.Available,
             NetworkName = string.IsNullOrWhiteSpace(name) ? profile.ProfileName : name,
-            NetworkKind = GetNetworkKind(profile)
+            NetworkKind = kind,
+            SignalBars = kind is SystemNetworkKind.WiFi or SystemNetworkKind.Cellular ? ReadSignalBars(profile) : null
         };
+    }
+
+    private static byte? ReadSignalBars(ConnectionProfile profile)
+    {
+        try
+        {
+            return profile.GetSignalBars();
+        }
+        catch (Exception)
+        {
+            // Signal strength is optional even when the connection itself is usable.
+            return null;
+        }
     }
 
     private static SystemNetworkKind GetNetworkKind(ConnectionProfile profile)

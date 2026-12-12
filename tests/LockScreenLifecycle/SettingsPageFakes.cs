@@ -225,6 +225,11 @@ namespace OhMyLockScreen.Views.SettingsPages
         private void InitializeComponent() { }
     }
 
+    public sealed partial class SystemStatusIconsSettingsPage
+    {
+        private void InitializeComponent() { }
+    }
+
     [SettingsPageInfo("wide-title", "Wide title", Icon.Settings)]
     [FullWidthPage]
     public sealed class WideTitleSettingsPage : SettingsPageBase;

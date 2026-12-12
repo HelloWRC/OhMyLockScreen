@@ -18,6 +18,7 @@ using OhMyLockScreen.Shared.Models.FeatureHost;
 using OhMyLockScreen.Shared.Extensions.Scene;
 using OhMyLockScreen.Shared.Models.Scene;
 using OhMyLockScreen.Shared.Models.SystemStatus;
+using OhMyLockScreen.Views.SettingsPages;
 using Windows.Storage;
 using Windows.UI;
 using Windows.UI.Xaml;
@@ -47,6 +48,7 @@ public sealed partial class App
             }).Build();
             var service = IAppHost.GetRequiredService<ISystemStatusService>();
             var components = IAppHost.GetRequiredService<IComponentsService>();
+            await VerifyStatusIconsAsync();
             var panel = new StackPanel
             {
                 Width = 470,
@@ -84,12 +86,12 @@ public sealed partial class App
             foreach (var kind in Enum.GetValues<SystemStatusKind>())
             {
                 var snapshot = service.GetState(kind);
+                var display = SystemStatusPresentation.Create(kind, snapshot);
                 Check(snapshot.Availability != SystemStatusAvailability.Unavailable,
-                    $"Native {kind}: {snapshot.Availability}, {SystemStatusPresentation.Create(kind, snapshot).Text}"
-                    + (kind == SystemStatusKind.Network ? $", type {snapshot.NetworkKind}" : ""));
+                    $"Native {kind}: {snapshot.Availability}, {display.Text}, icon {display.Icon}"
+                    + (kind == SystemStatusKind.Network ? $", type {snapshot.NetworkKind}, bars {snapshot.SignalBars}" : ""));
             }
 
-            await VerifyStatusIconsAsync(panel);
             await VerifyInheritedStatusFontSizeAsync(panel);
             var volumeReads = new System.Collections.Concurrent.ConcurrentQueue<SystemStatusSnapshot>();
             var volume = new AudioVolumeObserver(volumeReads.Enqueue, exception => errors.Enqueue("ERROR: " + exception));
@@ -241,57 +243,72 @@ public sealed partial class App
         }
     }
 
-    private async Task VerifyStatusIconsAsync(StackPanel panel)
+    private async Task VerifyStatusIconsAsync()
     {
-        var icons = new HashSet<FluentIcons.Common.Icon>();
+        var page = new SystemStatusIconsSettingsPage();
+        Window.Current.Content = page;
+        Window.Current.Activate();
+        await Task.Delay(250);
+
+        var scroll = (ScrollViewer)page.Content;
+        var coverage = new Dictionary<FluentIcons.Common.Icon, int>();
+        for (double offset = 0; ; offset += Math.Max(1, scroll.ViewportHeight * 0.75))
+        {
+            scroll.ChangeView(null, Math.Min(offset, scroll.ScrollableHeight), null, disableAnimation: true);
+            await Task.Delay(100);
+            if (offset == 0)
+            {
+                await CaptureAsync(page, "system-status-icons.png");
+            }
+
+            foreach (var icon in Descendants(page).OfType<OhMyLockScreen.Shared.Controls.UI.ViewFluentIcon>().ToArray())
+            {
+                if (coverage.ContainsKey(icon.Icon) || icon.ActualWidth == 0)
+                {
+                    continue;
+                }
+
+                var bitmap = new RenderTargetBitmap();
+                await bitmap.RenderAsync(icon);
+                var pixels = (await bitmap.GetPixelsAsync()).ToArray();
+                var painted = Enumerable.Range(0, pixels.Length / 4).Count(index => pixels[index * 4 + 3] > 20);
+                coverage[icon.Icon] = painted;
+                Check(painted > 3, $"Native status icon {icon.Icon} renders ({painted} pixels, glyph {icon.Glyph})");
+            }
+
+            if (offset >= scroll.ScrollableHeight)
+            {
+                await CaptureAsync(page, "system-status-icons-bottom.png");
+                break;
+            }
+        }
+
+        var samples = page.Groups.SelectMany(group => group.Items).ToArray();
+        Check(coverage.Count == samples.Length && samples.All(sample => coverage.ContainsKey(sample.Display.Icon)),
+            $"Debug matrix renders all {samples.Length} status icons");
+
+        page.Width = 360;
+        page.RequestedTheme = ElementTheme.Light;
+        await Task.Delay(150);
+        scroll.ChangeView(null, 0, null, disableAnimation: true);
+        await Task.Delay(100);
+        await CaptureAsync(page, "system-status-icons-narrow.png");
+        Check(scroll.ScrollableWidth == 0 && Descendants(page).OfType<TextBlock>().All(text => !text.IsTextTrimmed),
+            "The narrow status matrix fits its labels without horizontal scrolling");
+
         var available = new SystemStatusSnapshot { Availability = SystemStatusAvailability.Available };
-        for (var percent = 0; percent <= 100; percent += 10)
+        foreach (var kind in new[] { SystemNetworkKind.WiFi, SystemNetworkKind.Cellular })
         {
-            icons.Add(SystemStatusPresentation.Create(SystemStatusKind.Battery, available with { Percent = percent }).Icon);
-            icons.Add(SystemStatusPresentation.Create(SystemStatusKind.Battery, available with { Percent = percent, IsCharging = true }).Icon);
+            var previous = 0;
+            for (byte bars = 1; bars <= (kind == SystemNetworkKind.WiFi ? 4 : 5); bars++)
+            {
+                var display = SystemStatusPresentation.Create(SystemStatusKind.Network,
+                    available with { NetworkKind = kind, SignalBars = bars });
+                var painted = coverage[display.Icon];
+                Check(painted > previous, $"{kind} signal coverage increases at {bars} bars");
+                previous = painted;
+            }
         }
-
-        foreach (var kind in Enum.GetValues<SystemStatusKind>())
-        foreach (var availability in Enum.GetValues<SystemStatusAvailability>())
-        {
-            icons.Add(SystemStatusPresentation.Create(kind, available with { Availability = availability }).Icon);
-        }
-
-        foreach (var kind in Enum.GetValues<SystemNetworkKind>())
-        {
-            icons.Add(SystemStatusPresentation.Create(SystemStatusKind.Network, available with { NetworkKind = kind }).Icon);
-        }
-
-        foreach (var percent in new[] { 0, 20, 80 })
-        {
-            icons.Add(SystemStatusPresentation.Create(SystemStatusKind.Volume, available with { Percent = percent }).Icon);
-        }
-
-        icons.Add(FluentIcons.Common.Icon.BluetoothConnected);
-        var gallery = new Grid { Width = 40, Height = 40, HorizontalAlignment = HorizontalAlignment.Left };
-        var icon = new FluentIcons.Uwp.FluentIcon
-        {
-            IconSize = FluentIcons.Common.IconSize.Resizable,
-            FontSize = 24,
-            Foreground = new SolidColorBrush(Colors.White),
-            HorizontalAlignment = HorizontalAlignment.Center,
-            VerticalAlignment = VerticalAlignment.Center
-        };
-        gallery.Children.Add(icon);
-        panel.Children.Insert(1, gallery);
-        foreach (var value in icons)
-        {
-            icon.Icon = value;
-            gallery.UpdateLayout();
-            await Task.Delay(20);
-            var bitmap = new RenderTargetBitmap();
-            await bitmap.RenderAsync(gallery);
-            var pixels = (await bitmap.GetPixelsAsync()).ToArray();
-            var painted = Enumerable.Range(0, pixels.Length / 4).Count(index => pixels[index * 4 + 3] > 20);
-            Check(painted > 3, $"Native status icon {value} renders ({painted} pixels, glyph {icon.Glyph})");
-        }
-
-        panel.Children.Remove(gallery);
     }
 
     private sealed class StatusPreviewLogger(System.Collections.Concurrent.ConcurrentQueue<string> errors) : ILogger<WindowsSystemStatusSource>

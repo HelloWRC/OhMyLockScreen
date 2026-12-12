@@ -143,6 +143,7 @@ public sealed partial class App
         services.AddSettingsPage<WeatherSettingsPage>();
         services.AddSettingsPage<AboutSettingsPage>();
         services.AddSettingsPage<DebugSettingsPage>();
+        services.AddSettingsPage<SystemStatusIconsSettingsPage>();
         // Components
         services.AddComponent<TextComponent, TextSettingsControl>();
         services.AddComponent<ClockComponent, ClockSettingsControl>();

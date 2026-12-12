@@ -66,6 +66,8 @@
     <Compile Include="../../OhMyLockScreen/Services/Media/*.cs" Link="Services/Media/%(Filename)%(Extension)" />
     <Compile Include="../../OhMyLockScreen/Controls/Components/SystemStatus*.cs" Link="Controls/Components/%(Filename)%(Extension)" />
     <Compile Include="../../OhMyLockScreen/Services/SystemStatus/*.cs" Link="Services/SystemStatus/%(Filename)%(Extension)" />
+    <Compile Include="../../OhMyLockScreen/Views/SettingsPages/SystemStatusIconsSettingsPage.xaml.cs" Link="Views/SettingsPages/SystemStatusIconsSettingsPage.xaml.cs" />
+    <Page Include="../../OhMyLockScreen/Views/SettingsPages/SystemStatusIconsSettingsPage.xaml" Link="Views/SettingsPages/SystemStatusIconsSettingsPage.xaml" />
     <Compile Include="../../OhMyLockScreen/Services/NativeHostLaunchMonitor.cs" Link="Services/NativeHostLaunchMonitor.cs" />
     <Compile Include="../../OhMyLockScreen/Services/Audio/*.cs" Link="Services/Audio/%(Filename)%(Extension)" />
     <Compile Include="../../OhMyLockScreen/Controls/Components/AudioSpectrum*.cs" Link="Controls/Components/%(Filename)%(Extension)" />

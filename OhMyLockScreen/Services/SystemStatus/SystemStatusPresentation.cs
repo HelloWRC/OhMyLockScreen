@@ -12,18 +12,14 @@ public sealed record SystemStatusPresentation(Icon Icon, string Text)
         var icon = kind switch
         {
             SystemStatusKind.Battery when !available => Icon.BatteryWarning,
-            SystemStatusKind.Battery when state.IsCharging => BatteryIcon(percent, true),
+            SystemStatusKind.Battery when state.IsCharging || state.IsPluggedIn => BatteryIcon(percent, true),
+            SystemStatusKind.Battery when state.IsEnergySaverOn => Icon.BatterySaver,
             SystemStatusKind.Battery => BatteryIcon(percent, false),
             SystemStatusKind.Network when state.Availability == SystemStatusAvailability.Unavailable => Icon.GlobeWarning,
             SystemStatusKind.Network when !available => Icon.GlobeOff,
-            SystemStatusKind.Network => state.NetworkKind switch
-            {
-                SystemNetworkKind.WiFi => Icon.WiFi,
-                SystemNetworkKind.Cellular => Icon.CellularData5,
-                SystemNetworkKind.Ethernet => Icon.Connector,
-                _ => Icon.Globe
-            },
-            SystemStatusKind.Volume when !available || state.IsMuted => Icon.SpeakerMute,
+            SystemStatusKind.Network => NetworkIcon(state.NetworkKind, state.SignalBars),
+            SystemStatusKind.Volume when !available => Icon.SpeakerOff,
+            SystemStatusKind.Volume when state.IsMuted => Icon.SpeakerMute,
             SystemStatusKind.Volume => percent == 0 ? Icon.Speaker0 : percent <= 33 ? Icon.Speaker1 : Icon.Speaker2,
             SystemStatusKind.Bluetooth when state.Availability is SystemStatusAvailability.Disabled or SystemStatusAvailability.Missing => Icon.BluetoothDisabled,
             SystemStatusKind.Bluetooth when available && state.ConnectedDeviceCount > 0 => Icon.BluetoothConnected,
@@ -46,6 +42,29 @@ public sealed record SystemStatusPresentation(Icon Icon, string Text)
         };
         return new SystemStatusPresentation(icon, text);
     }
+
+    // FluentIcons numbers wireless glyphs from strongest to weakest.
+    private static Icon NetworkIcon(SystemNetworkKind kind, byte? bars) => kind switch
+    {
+        SystemNetworkKind.WiFi => bars switch
+        {
+            null => Icon.WiFi,
+            <= 1 => Icon.WiFi4,
+            2 => Icon.WiFi3,
+            3 => Icon.WiFi2,
+            _ => Icon.WiFi1
+        },
+        SystemNetworkKind.Cellular => bars switch
+        {
+            null or <= 1 => Icon.CellularData5,
+            2 => Icon.CellularData4,
+            3 => Icon.CellularData3,
+            4 => Icon.CellularData2,
+            _ => Icon.CellularData1
+        },
+        SystemNetworkKind.Ethernet => Icon.PlugConnected,
+        _ => Icon.Globe
+    };
 
     private static Icon BatteryIcon(int percent, bool charging)
     {

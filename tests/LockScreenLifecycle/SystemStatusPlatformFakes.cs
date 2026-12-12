@@ -2,21 +2,30 @@
 namespace Windows.System.Power
 {
     public enum BatteryStatus { NotPresent, Discharging, Idle, Charging }
+    public enum PowerSupplyStatus { NotPresent, Inadequate, Adequate }
+    public enum EnergySaverStatus { Disabled, Off, On }
     public static class PowerManager
     {
         public static BatteryStatus BatteryStatus { get; set; } = BatteryStatus.NotPresent;
+        public static PowerSupplyStatus PowerSupplyStatus { get; set; }
+        public static EnergySaverStatus EnergySaverStatus { get; set; }
         public static int RemainingChargePercent { get; set; }
         public static event EventHandler<object>? BatteryStatusChanged;
         public static event EventHandler<object>? RemainingChargePercentChanged;
         public static event EventHandler<object>? PowerSupplyStatusChanged;
+        public static event EventHandler<object>? EnergySaverStatusChanged;
         public static int Subscribers => (BatteryStatusChanged?.GetInvocationList().Length ?? 0)
             + (RemainingChargePercentChanged?.GetInvocationList().Length ?? 0)
-            + (PowerSupplyStatusChanged?.GetInvocationList().Length ?? 0);
+            + (PowerSupplyStatusChanged?.GetInvocationList().Length ?? 0)
+            + (EnergySaverStatusChanged?.GetInvocationList().Length ?? 0);
+        public static void NotifyEnergySaver() => EnergySaverStatusChanged?.Invoke(null, new object());
+        public static void NotifySupply() => PowerSupplyStatusChanged?.Invoke(null, new object());
         public static void Notify()
         {
             BatteryStatusChanged?.Invoke(null, new object());
             RemainingChargePercentChanged?.Invoke(null, new object());
-            PowerSupplyStatusChanged?.Invoke(null, new object());
+            NotifySupply();
+            NotifyEnergySaver();
         }
     }
 }
@@ -42,6 +51,8 @@ namespace Windows.Networking.Connectivity
         public bool IsWwanConnectionProfile { get; set; }
         public NetworkAdapter? NetworkAdapter { get; set; }
         public WlanConnectionProfileDetails? WlanConnectionProfileDetails { get; set; }
+        public Func<byte?> ReadSignal { get; set; } = () => null;
+        public byte? GetSignalBars() => ReadSignal();
         public NetworkConnectivityLevel GetNetworkConnectivityLevel() => Level;
     }
 

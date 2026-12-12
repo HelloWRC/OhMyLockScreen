@@ -5,11 +5,16 @@ using OhMyLockScreen.Models.Scene;
 using OhMyLockScreen.Services.SystemStatus;
 using OhMyLockScreen.Shared;
 using OhMyLockScreen.Shared.Abstractions.Services.SystemStatus;
+using OhMyLockScreen.Shared.Enums.SettingsPages;
 using OhMyLockScreen.Shared.Helpers;
 using OhMyLockScreen.Shared.Helpers.Serialization;
 using OhMyLockScreen.Shared.Models.Scene;
 using OhMyLockScreen.Shared.Models.SystemStatus;
+using OhMyLockScreen.Shared.Services.Registry;
+using OhMyLockScreen.Views.SettingsPages;
+using Windows.Networking.Connectivity;
 using Windows.Storage;
+using Windows.System.Power;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
 
@@ -28,6 +33,42 @@ internal static class SystemStatusTests
             var second = components.CreateComponent(settings);
             Check(first is SystemStatusComponent && second is SystemStatusComponent && !ReferenceEquals(first, second), "Production component registration failed.");
             Check(ReferenceEquals(service, Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<ISystemStatusService>(host.Services)), "Service is not shared.");
+            var registry = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<SettingsPageRegistry>(host.Services);
+            var page = registry.Find("system-status-icons");
+            Check(page?.PageType == typeof(SystemStatusIconsSettingsPage) && page.Info.Category == SettingsPageCategory.Debug,
+                "The status icon matrix should only appear in the debug menu.");
+        });
+
+        run("The debug matrix lists every system status glyph exactly once", () =>
+        {
+            var samples = new SystemStatusIconsSettingsPage().Groups.SelectMany(group => group.Items).ToArray();
+            var expected = new HashSet<Icon>();
+            foreach (var kind in Enum.GetValues<SystemStatusKind>())
+            foreach (var availability in Enum.GetValues<SystemStatusAvailability>())
+            {
+                expected.Add(Display(kind, new() { Availability = availability }).Icon);
+            }
+
+            for (var percent = 0; percent <= 100; percent++)
+            {
+                var state = Available(percent);
+                expected.Add(Display(SystemStatusKind.Battery, state).Icon);
+                expected.Add(Display(SystemStatusKind.Battery, state with { IsCharging = true }).Icon);
+                expected.Add(Display(SystemStatusKind.Volume, state).Icon);
+            }
+
+            foreach (var kind in Enum.GetValues<SystemNetworkKind>())
+            foreach (var bars in new byte?[] { null, 0, 1, 2, 3, 4, 5 })
+            {
+                expected.Add(Display(SystemStatusKind.Network, Available(0) with { NetworkKind = kind, SignalBars = bars }).Icon);
+            }
+
+            expected.Add(Display(SystemStatusKind.Battery, Available(50) with { IsPluggedIn = true }).Icon);
+            expected.Add(Display(SystemStatusKind.Battery, Available(50) with { IsEnergySaverOn = true }).Icon);
+            expected.Add(Display(SystemStatusKind.Volume, Available(20) with { IsMuted = true }).Icon);
+            expected.Add(Display(SystemStatusKind.Bluetooth, Available(0) with { ConnectedDeviceCount = 1 }).Icon);
+            Check(samples.Length == expected.Count && expected.SetEquals(samples.Select(item => item.Display.Icon)),
+                "The debug matrix has missing or duplicate icons.");
         });
 
         run("System status defaults, independent feature instances and polymorphic settings survive persistence", () =>
@@ -64,7 +105,7 @@ internal static class SystemStatusTests
             Check(Display(SystemStatusKind.Battery, available with { Percent = 100 }).Icon == Icon.Battery10, "Full battery icon missing.");
             Check(Display(SystemStatusKind.Volume, available with { IsMuted = true }) == new SystemStatusPresentation(Icon.SpeakerMute, "85%"), "Mute erased the configured volume.");
             Check(Display(SystemStatusKind.Network, available with { NetworkName = "Home", NetworkKind = SystemNetworkKind.WiFi }).Text == "Home", "Network name missing.");
-            Check(Display(SystemStatusKind.Network, available with { NetworkKind = SystemNetworkKind.Ethernet }).Icon == Icon.Connector, "Ethernet rendered as Wi-Fi.");
+            Check(Display(SystemStatusKind.Network, available with { NetworkKind = SystemNetworkKind.Ethernet }).Icon == Icon.PlugConnected, "Ethernet plug icon missing.");
             Check(Display(SystemStatusKind.Network, available with { NetworkKind = SystemNetworkKind.WiFi }).Icon == Icon.WiFi, "Wi-Fi type icon missing.");
             Check(Display(SystemStatusKind.Network, available with { NetworkKind = SystemNetworkKind.Cellular }).Icon == Icon.CellularData5, "Mobile data type icon missing.");
             Check(Display(SystemStatusKind.Network, new() { Availability = SystemStatusAvailability.Disconnected }).Icon == Icon.GlobeOff, "No network was represented as disabled Wi-Fi.");
@@ -74,9 +115,55 @@ internal static class SystemStatusTests
             Check(Display(SystemStatusKind.Network, new() { Availability = SystemStatusAvailability.Disconnected }).Text == "未连接网络", "Disconnected network hidden.");
             Check(Display(SystemStatusKind.Volume, new() { Availability = SystemStatusAvailability.Missing }).Text == "无音频输出设备", "Missing endpoint hidden.");
             Check(Display(SystemStatusKind.Bluetooth, new() { Availability = SystemStatusAvailability.Disabled }).Text == "蓝牙已关闭", "Disabled radio indistinguishable from disconnected.");
+            Check(Display(SystemStatusKind.Bluetooth, available).Icon == Icon.Bluetooth, "Idle radio icon missing.");
+            Check(Display(SystemStatusKind.Bluetooth, available with { ConnectedDeviceCount = 1 }).Icon == Icon.BluetoothConnected, "Connected radio icon missing.");
+            var missing = new SystemStatusSnapshot { Availability = SystemStatusAvailability.Missing };
+            Check(Display(SystemStatusKind.Bluetooth, missing).Icon == Icon.BluetoothDisabled, "Missing radio displayed as enabled.");
+            Check(Display(SystemStatusKind.Volume, missing).Icon == Icon.SpeakerOff, "Missing audio endpoint displayed as muted.");
+            Check(Display(SystemStatusKind.Network, SystemStatusSnapshot.Unavailable).Icon == Icon.GlobeWarning, "Network read failure icon missing.");
+            foreach (var (percent, expected) in new[] { (0, Icon.Speaker0), (1, Icon.Speaker1), (33, Icon.Speaker1), (34, Icon.Speaker2), (100, Icon.Speaker2) })
+            {
+                Check(Display(SystemStatusKind.Volume, Available(percent)).Icon == expected, $"Wrong volume icon at {percent}%.");
+            }
             foreach (var kind in Enum.GetValues<SystemStatusKind>())
             {
                 Check(Display(kind, SystemStatusSnapshot.Unavailable).Text == "状态不可用", "A read failure fabricated state.");
+            }
+        });
+
+        run("Battery status priority preserves the percentage and charging level", () =>
+        {
+            var state = Available(62) with { IsEnergySaverOn = true };
+            Check(Display(SystemStatusKind.Battery, state) == new SystemStatusPresentation(Icon.BatterySaver, "62%"), "Energy saver icon missing.");
+            state = state with { IsPluggedIn = true };
+            Check(Display(SystemStatusKind.Battery, state) == new SystemStatusPresentation(Icon.BatteryCharge6, "62%"), "External power did not take priority.");
+            for (var percent = 0; percent <= 100; percent++)
+            {
+                var charging = Display(SystemStatusKind.Battery, Available(percent) with { IsCharging = true });
+                var pluggedIn = Display(SystemStatusKind.Battery, Available(percent) with { IsPluggedIn = true });
+                Check(pluggedIn == charging, $"External power and charging displays differ at {percent}%.");
+            }
+
+            state = state with { IsCharging = true };
+            Check(Display(SystemStatusKind.Battery, state).Icon == Icon.BatteryCharge6, "Charging did not take priority.");
+            foreach (var availability in new[] { SystemStatusAvailability.Unavailable, SystemStatusAvailability.Missing })
+            {
+                Check(Display(SystemStatusKind.Battery, state with { Availability = availability }).Icon == Icon.BatteryWarning,
+                    "Unavailable battery showed a power state.");
+            }
+        });
+
+        run("Wireless icons clamp signal levels independently of connection availability", () =>
+        {
+            Icon[] wifi = [Icon.WiFi4, Icon.WiFi4, Icon.WiFi3, Icon.WiFi2, Icon.WiFi1, Icon.WiFi1, Icon.WiFi1];
+            Icon[] cellular = [Icon.CellularData5, Icon.CellularData5, Icon.CellularData4, Icon.CellularData3,
+                Icon.CellularData2, Icon.CellularData1, Icon.CellularData1];
+            for (byte bars = 0; bars < wifi.Length; bars++)
+            {
+                var state = Available(0) with { NetworkKind = SystemNetworkKind.WiFi, SignalBars = bars };
+                Check(Display(SystemStatusKind.Network, state).Icon == wifi[bars], $"Incorrect Wi-Fi icon for {bars} bars.");
+                state = state with { NetworkKind = SystemNetworkKind.Cellular };
+                Check(Display(SystemStatusKind.Network, state).Icon == cellular[bars], $"Incorrect cellular icon for {bars} bars.");
             }
         });
 
@@ -112,7 +199,21 @@ internal static class SystemStatusTests
             Windows.System.Power.PowerManager.RemainingChargePercent = 62;
             Windows.System.Power.PowerManager.Notify();
             Check(values[^1].Percent == 62 && values[^1].IsCharging, "Power events did not refresh data.");
-            Check(Windows.System.Power.PowerManager.Subscribers == 3, "Power events were not subscribed once.");
+            Check(PowerManager.Subscribers == 4, "Power events were not subscribed once.");
+            PowerManager.BatteryStatus = BatteryStatus.Discharging;
+            PowerManager.EnergySaverStatus = EnergySaverStatus.On;
+            PowerManager.NotifyEnergySaver();
+            Check(values[^1].IsEnergySaverOn && !values[^1].IsPluggedIn, "Saver event did not refresh data.");
+            PowerManager.EnergySaverStatus = EnergySaverStatus.Off;
+            foreach (var supply in new[] { PowerSupplyStatus.Inadequate, PowerSupplyStatus.Adequate })
+            {
+                PowerManager.PowerSupplyStatus = supply;
+                PowerManager.NotifySupply();
+                Check(values[^1] is { IsPluggedIn: true, IsCharging: false, IsEnergySaverOn: false }, $"Missed {supply} supply.");
+            }
+            PowerManager.PowerSupplyStatus = PowerSupplyStatus.NotPresent;
+            PowerManager.NotifySupply();
+            Check(!values[^1].IsPluggedIn, "Disconnecting external power retained the plugged-in state.");
             watch.Dispose();
             var count = values.Count;
             Windows.System.Power.PowerManager.Notify();
@@ -149,6 +250,69 @@ internal static class SystemStatusTests
             Check(values[^1].Availability == SystemStatusAvailability.Disconnected, "Disconnect retained the previous network name.");
             watch.Dispose();
             Check(Windows.Networking.Connectivity.NetworkInformation.Subscribers == 0, "Network observer survived disposal.");
+        });
+
+        run("Wireless signal polling is shared, survives signal failures and stops on network changes or release", () =>
+        {
+            var clock = new SignalClock();
+            var source = new WindowsSystemStatusSource(NullLogger<WindowsSystemStatusSource>.Instance, clock);
+            using var service = new SystemStatusService(source, NullLogger<SystemStatusService>.Instance);
+            SystemStatusSnapshot Current() => service.GetState(SystemStatusKind.Network);
+
+            var wifi = new ConnectionProfile
+            {
+                Level = NetworkConnectivityLevel.InternetAccess,
+                IsWlanConnectionProfile = true,
+                WlanConnectionProfileDetails = new("Home"),
+                ReadSignal = () => 2
+            };
+            NetworkInformation.Default = wifi;
+            var first = service.Acquire(SystemStatusKind.Network);
+            var second = service.Acquire(SystemStatusKind.Network);
+            Check(Current().SignalBars == 2 && NetworkInformation.Subscribers == 1, "Initial signal or shared listener missing.");
+            var timer = clock.Timers.Single();
+            Check(timer.Delay == TimeSpan.FromSeconds(5) && timer.Period == timer.Delay, "Unexpected signal polling interval.");
+            first.Dispose();
+            wifi.ReadSignal = () => 4;
+            timer.Tick();
+            Check(Current().SignalBars == 4, "Signal did not refresh without a network event.");
+            wifi.ReadSignal = () => throw new UnauthorizedAccessException();
+            timer.Tick();
+            Check(Current() is { SignalBars: null, NetworkName: "Home", NetworkKind: SystemNetworkKind.WiFi }
+                && Display(SystemStatusKind.Network, Current()).Icon == Icon.WiFi, "Signal failure lost the usable network.");
+
+            NetworkInformation.Default = new ConnectionProfile
+            {
+                Level = NetworkConnectivityLevel.InternetAccess,
+                NetworkAdapter = new() { IanaInterfaceType = 6 }
+            };
+            NetworkInformation.Notify();
+            Check(Current().NetworkKind == SystemNetworkKind.Ethernet && clock.Timers.Count == 0, "Ethernet retained polling.");
+            var cellular = new ConnectionProfile
+            {
+                Level = NetworkConnectivityLevel.InternetAccess,
+                IsWwanConnectionProfile = true,
+                ReadSignal = () => 3
+            };
+            NetworkInformation.Default = cellular;
+            NetworkInformation.Notify();
+            Check(Current().SignalBars == 3, "Cellular connection did not refresh immediately.");
+            cellular.ReadSignal = () => 1;
+            timer.Tick();
+            Check(Current().SignalBars == 3, "A queued Wi-Fi tick refreshed the replacement connection.");
+            clock.Timers.Single().Tick();
+            Check(Current().SignalBars == 1, "Cellular signal did not refresh.");
+            NetworkInformation.Default = null;
+            NetworkInformation.Notify();
+            Check(Current().Availability == SystemStatusAvailability.Disconnected && clock.Timers.Count == 0, "Disconnect retained polling.");
+            NetworkInformation.Default = cellular;
+            NetworkInformation.Notify();
+            timer = clock.Timers.Single();
+            second.Dispose();
+            timer.Tick();
+            Check(clock.Timers.Count == 0 && NetworkInformation.Subscribers == 0 && Current() == SystemStatusSnapshot.Unavailable,
+                "Final release retained polling or accepted a stale callback.");
+            NetworkInformation.Default = null;
         });
 
         run("Network types follow physical connections behind tunnels and adapter interface types", () =>
@@ -333,14 +497,22 @@ internal static class SystemStatusTests
 
         run("Icon size stays independent of text size and refreshes after settings changes and reload", () =>
         {
-            using var service = CreateService(new Source());
+            var source = new Source();
+            using var service = CreateService(source);
             var component = CreateComponent(service);
             component.Load();
-            var icon = (FontIcon)((Grid)component.Content!).Children[0];
+            var icon = (FluentIcons.Uwp.FluentIcon)((Grid)component.Content!).Children[0];
             component.FontSize = 40;
             Check(icon.FontSize == 24, "Text size changed the default icon size.");
             component.Settings.IconSize = 36;
             Check(icon.FontSize == 36 && component.FontSize == 40, "Icon size changed text size or did not refresh.");
+            component.Settings.Kind = SystemStatusKind.Network;
+            source.Observers[^1].Emit(Available(0) with { NetworkKind = SystemNetworkKind.Ethernet });
+            Check(icon is { Icon: Icon.PlugConnected, IconSize: IconSize.Resizable, FontSize: 36 },
+                "Ethernet did not use the plug icon at the configured display size.");
+            source.Observers[^1].Emit(Available(0) with { NetworkKind = SystemNetworkKind.WiFi });
+            Check(icon is { Icon: Icon.WiFi, IconSize: IconSize.Resizable, FontSize: 36 },
+                "Switching to Wi-Fi did not preserve the configured display size.");
             component.Unload();
             component.Settings.IconSize = 20;
             component.Load();
@@ -423,6 +595,39 @@ internal static class SystemStatusTests
         if (!condition)
         {
             throw new InvalidOperationException(message);
+        }
+    }
+
+    private sealed class SignalClock : TimeProvider
+    {
+        public List<SignalTimer> Timers { get; } = [];
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            var timer = new SignalTimer(this, () => callback(state));
+            timer.Change(dueTime, period);
+            Timers.Add(timer);
+            return timer;
+        }
+
+        public sealed class SignalTimer(SignalClock clock, Action tick) : ITimer
+        {
+            public TimeSpan Delay { get; private set; }
+            public TimeSpan Period { get; private set; }
+            public void Tick() => tick();
+            public bool Change(TimeSpan dueTime, TimeSpan period)
+            {
+                Delay = dueTime;
+                Period = period;
+                return true;
+            }
+
+            public void Dispose() => clock.Timers.Remove(this);
+            public ValueTask DisposeAsync()
+            {
+                Dispose();
+                return ValueTask.CompletedTask;
+            }
         }
     }
 
