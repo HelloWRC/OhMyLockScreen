@@ -4,6 +4,19 @@ using OhMyLockScreen.Shared.Attributes;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
 
+namespace Microsoft.UI.Xaml.Controls
+{
+    public sealed class NumberBox
+    {
+        public double Value { get; set; }
+    }
+
+    public sealed class NumberBoxValueChangedEventArgs(double newValue) : EventArgs
+    {
+        public double NewValue => newValue;
+    }
+}
+
 namespace Windows.ApplicationModel.DataTransfer
 {
     public sealed class DataPackage
@@ -154,8 +167,26 @@ namespace OhMyLockScreen.Controls.Settings
 namespace OhMyLockScreen.Views
 {
     public sealed class ApplicationSettingsPage : Page;
+    public sealed class OobePage : Page;
     public sealed class EasterPage : Page;
-    public sealed class SceneManagerPage : Page;
+    public sealed partial class SceneManagerPage : Page
+    {
+        private Shared.Abstractions.Services.Scene.ISceneService _scenes =>
+            Shared.IAppHost.GetRequiredService<Shared.Abstractions.Services.Scene.ISceneService>();
+
+        public int WallpaperRequests { get; private set; }
+        public int ShowcaseRequests { get; private set; }
+
+        public void FinishImportQueue() => RunPendingOobeAction();
+
+        private void OpenWallpaperEngineDrawer() => WallpaperRequests++;
+
+        private Task OpenShowcaseAsync()
+        {
+            ShowcaseRequests++;
+            return Task.CompletedTask;
+        }
+    }
 }
 
 namespace OhMyLockScreen.Views.SettingsPages
@@ -181,6 +212,8 @@ namespace OhMyLockScreen.Views.SettingsPages
         }
 
         public void ClickCopyMcpEndpoint() => OnCopyMcpEndpointClick(this, new());
+
+        public void ClickRestartOobe() => OnRestartOobeClick(this, new());
 
         public Task ClickUpdateActionAsync() => HandleUpdateActionClickAsync();
     }

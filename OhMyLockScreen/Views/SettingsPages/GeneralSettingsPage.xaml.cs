@@ -9,6 +9,7 @@ using OhMyLockScreen.Services;
 using OhMyLockScreen.Shared;
 using OhMyLockScreen.Shared.Abstractions.Controls;
 using OhMyLockScreen.Shared.Attributes;
+using OhMyLockScreen.Shared.Controls.UI;
 using OhMyLockScreen.Shared.Enums.SettingsPages;
 using OhMyLockScreen.Shared.Helpers.UI;
 using OhMyLockScreen.Shared.Models.Mcp;
@@ -100,6 +101,20 @@ public sealed partial class GeneralSettingsPage : SettingsPageBase
 
     public Settings Settings { get; }
 
+    private bool CanSetVideoIdleTimeout(VideoIdlePauseMode mode) => mode != VideoIdlePauseMode.Never;
+
+    private void OnVideoIdleTimeoutChanged(
+        Microsoft.UI.Xaml.Controls.NumberBox sender,
+        Microsoft.UI.Xaml.Controls.NumberBoxValueChangedEventArgs args)
+    {
+        if (double.IsFinite(args.NewValue))
+        {
+            Settings.VideoIdleTimeoutMinutes = (int)Math.Round(args.NewValue, MidpointRounding.AwayFromZero);
+        }
+
+        sender.Value = Settings.VideoIdleTimeoutMinutes;
+    }
+
     public string McpEndpointUrl => _mcpServer?.EndpointUrl ?? McpHttpQueueProtocol.DefaultEndpointUrl;
 
     public string McpEndpointDisplayText
@@ -181,6 +196,14 @@ public sealed partial class GeneralSettingsPage : SettingsPageBase
         Unloaded += OnUnloaded;
         UpdateMcpState();
         UpdateAppUpdateState();
+    }
+
+    private void OnRestartOobeClick(object sender, RoutedEventArgs args)
+    {
+        if (Window.Current.Content is WindowToastHost { Frame.Content: ApplicationSettingsPage } host)
+        {
+            DesktopNavigation.RestartOobe(host.Frame, Settings);
+        }
     }
 
     private void OnLoaded(object sender, RoutedEventArgs args)

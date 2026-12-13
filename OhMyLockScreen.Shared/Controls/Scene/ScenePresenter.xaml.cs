@@ -288,6 +288,7 @@ public sealed partial class ScenePresenter : UserControl, ISceneBlobContext, IDe
     private Task PlayUnlockAnimationCoreAsync()
     {
         IsDismissing = true;
+        StopVideoIdleMonitoring();
         UpdateBackgroundAudio();
         DismissalStarted?.Invoke(this, EventArgs.Empty);
         StopUnlockReturnAnimation();

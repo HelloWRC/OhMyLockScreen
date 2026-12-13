@@ -52,6 +52,7 @@ internal static class InfrastructureTests
     internal static Task RunActivationRoutingAsync(Func<string, Func<Task>, Task> runAsync) =>
         runAsync("The shared entry routes desktop and lock-screen activations to their own windows", async () =>
         {
+            TestEnvironment.SeedCompletedOobe();
             var app = new App(() => BuildHost(new HostedProbe()));
             var editorWindow = Window.Current;
             var lockWindow = new Window();
@@ -92,6 +93,120 @@ internal static class InfrastructureTests
             Storyboard.LastCreated!.Advance(TimeSpan.FromMilliseconds(300));
             await app.ExitAsync();
         });
+
+    internal static async Task RunOobeAsync(Func<string, Func<Task>, Task> runAsync)
+    {
+        await runAsync("First desktop launch retains OOBE across activations and isolates the lock screen", async () =>
+        {
+            var app = new App(() => BuildHost(new HostedProbe()));
+            var desktop = Window.Current;
+            LockScreenHosting.IsHosted = () => !ReferenceEquals(Window.Current, desktop);
+            app.Launch(new LaunchActivatedEventArgs());
+            var frame = ((WindowToastHost)desktop.Content!).Frame;
+            var page = frame.Content;
+            Check(page is OobePage && !frame.CanGoBack, "A new installation did not start directly in OOBE.");
+            Window.Current = new Window();
+            app.Launch(new LaunchActivatedEventArgs());
+            Check(Window.Current.Content is WindowToastHost { Frame.Content: MainPage }, "OOBE replaced the lock screen.");
+            Window.Current = desktop;
+            app.Launch(new LaunchActivatedEventArgs());
+            Check(ReferenceEquals(page, frame.Content), "Reactivation reset the current OOBE step.");
+            await app.ExitAsync();
+            Check(!ConfigureFileHelper.LoadConfig<Settings>(SettingsPath).IsOobeCompleted, "Closing completed OOBE.");
+        });
+
+        await runAsync("OOBE actions, restart, telemetry and root editor back navigation persist correctly", async () =>
+        {
+            File.WriteAllText(SettingsPath, """{"EnableSentryTelemetry":false}""");
+            var app = CreateOobeApp();
+            app.Launch(new LaunchActivatedEventArgs());
+            var frame = ((WindowToastHost)Window.Current.Content!).Frame;
+            var settings = IAppHost.GetRequiredService<SettingsService>().Settings;
+            var scenes = IAppHost.GetRequiredService<ISceneService>();
+            var active = scenes.ActiveSceneId;
+            Check(frame.Content is OobePage && !settings.EnableSentryTelemetry, "Old settings skipped OOBE or reset telemetry.");
+            object? parameter = null;
+            frame.Navigated += (_, args) => parameter = args.Parameter;
+            foreach (var action in new[] { OobeAction.Explore, OobeAction.ImportWallpaper, OobeAction.OpenShowcase })
+            {
+                DesktopNavigation.CompleteOobe(frame, settings, scenes, action, false);
+                Check(frame.Content is SceneManagerPage && !frame.CanGoBack && Equals(parameter, action),
+                    $"Incorrect manager destination for {action}.");
+                var manager = (SceneManagerPage)frame.Content!;
+                manager.FinishImportQueue();
+                manager.FinishImportQueue();
+                Check(manager.WallpaperRequests == (action == OobeAction.ImportWallpaper ? 1 : 0)
+                    && manager.ShowcaseRequests == (action == OobeAction.OpenShowcase ? 1 : 0),
+                    $"Manager did not execute {action} exactly once.");
+                Check(ConfigureFileHelper.LoadConfig<Settings>(SettingsPath).IsOobeCompleted, "Completion was not saved.");
+                frame.Navigate(typeof(ApplicationSettingsPage));
+                new GeneralSettingsPage().ClickRestartOobe();
+                Check(frame.Content is OobePage && !frame.CanGoBack && !settings.EnableSentryTelemetry
+                    && !ConfigureFileHelper.LoadConfig<Settings>(SettingsPath).IsOobeCompleted, "Restart did not reset only OOBE.");
+            }
+
+            settings.EnableSentryTelemetry = true;
+            DesktopNavigation.CompleteOobe(frame, settings, scenes, OobeAction.CreateScene, false);
+            DesktopNavigation.CompleteOobe(frame, settings, scenes, OobeAction.CreateScene, false);
+            var created = scenes.GetScenes().Single(scene => scene.Id != active);
+            Check(frame.Content is SceneEditorPage && !frame.CanGoBack && Equals(parameter, created.Id)
+                && scenes.ActiveSceneId == active && created.Name == "新场景", "Create did not open exactly one independent scene.");
+            var edited = scenes.Load(created.Id);
+            edited.Name = "已编辑";
+            scenes.QueueSave(edited);
+            DesktopNavigation.LeaveEditor(frame, scenes);
+            Check(frame.Content is SceneManagerPage && !frame.CanGoBack && !scenes.HasPendingChanges(created.Id)
+                && scenes.Load(created.Id).Name == edited.Name, "Root editor back did not save and open the manager.");
+            await app.ExitAsync();
+            var saved = ConfigureFileHelper.LoadConfig<Settings>(SettingsPath);
+            Check(saved.IsOobeCompleted && saved.EnableSentryTelemetry, "Completion or telemetry was lost.");
+        });
+
+        await runAsync("File activation during OOBE keeps ordered imports before the chosen action", async () =>
+        {
+            var app = CreateOobeApp();
+            var first = new StorageFile { Path = @"C:\Scenes\first.omls" };
+            var second = new StorageFile { Path = @"C:\Scenes\second.omls" };
+            app.ActivateFile(new FileActivatedEventArgs([first]));
+            var window = Window.Current;
+            var frame = ((WindowToastHost)window.Content!).Frame;
+            var page = frame.Content;
+            app.ActivateFile(new FileActivatedEventArgs([second]));
+            Check(page is OobePage && ReferenceEquals(page, frame.Content), "File activation bypassed or restarted OOBE.");
+            var scenes = IAppHost.GetRequiredService<ISceneService>();
+            var queue = IAppHost.GetRequiredService<ScenePackageImportQueue>();
+            object? parameter = null;
+            frame.Navigated += (_, args) => parameter = args.Parameter;
+            DesktopNavigation.CompleteOobe(frame, IAppHost.GetRequiredService<SettingsService>().Settings, scenes,
+                OobeAction.CreateScene, queue.HasPending(window));
+            Check(frame.Content is SceneManagerPage && !frame.CanGoBack && parameter is OobeAction.CreateScene
+                && scenes.GetScenes().Count == 1, "Scene creation did not defer to package imports.");
+            Check(queue.TryDequeue(window, out var one) && one.Single() == first &&
+                queue.TryDequeue(window, out var two) && two.Single() == second && !queue.HasPending(window),
+                "File activations were lost, duplicated or reordered.");
+            var manager = (SceneManagerPage)frame.Content!;
+            manager.FinishImportQueue();
+            manager.FinishImportQueue();
+            Check(frame.Content is SceneEditorPage && !frame.CanGoBack && scenes.GetScenes().Count == 2,
+                "Cancelled imports did not resume the deferred action exactly once.");
+            await app.ExitAsync();
+        });
+    }
+
+    private static App CreateOobeApp()
+    {
+        LockScreenHosting.IsHosted = () => false;
+        AutoJsonPolymorphicRegistrationHelper.DiscoverAndRegisterForAssembly(typeof(SceneSettings).Assembly);
+        AutoJsonPolymorphicRegistrationHelper.DiscoverAndRegisterForAssembly(typeof(LayoutFeatureSettings).Assembly);
+        return new App(() => BuildHost(new HostedProbe(), configureServices: services =>
+        {
+            services.AddSingleton<ISceneService>(provider => new SceneService(
+                provider.GetRequiredService<SettingsService>(),
+                provider.GetRequiredService<ILogger<SceneService>>(),
+                ApplicationData.Current.LocalFolder.Path));
+            services.AddSingleton<ScenePackageImportQueue>();
+        }));
+    }
 
     internal static Task RunDesktopMicaBackdropAsync(Func<string, Func<Task>, Task> runAsync) =>
         runAsync("Desktop windows follow EnableMicaBackdrop while lock-screen windows remain transparent", async () =>
@@ -157,6 +272,7 @@ internal static class InfrastructureTests
     {
         await runAsync("File activation routes desktop views to SceneManagerPage, flushes pending edits, and isolates lock views", async () =>
         {
+            TestEnvironment.SeedCompletedOobe();
             AutoJsonPolymorphicRegistrationHelper.DiscoverAndRegisterForAssembly(typeof(SceneSettings).Assembly);
             AutoJsonPolymorphicRegistrationHelper.DiscoverAndRegisterForAssembly(typeof(LayoutFeatureSettings).Assembly);
 
@@ -253,6 +369,7 @@ internal static class InfrastructureTests
 
         await runAsync("Queued file activations during delayed startup preserve every batch in FIFO order", async () =>
         {
+            TestEnvironment.SeedCompletedOobe();
             var probe = new HostedProbe { StartGate = new(TaskCreationOptions.RunContinuationsAsynchronously) };
             var app = new App(() => BuildHost(probe, configureServices: services => services.AddSingleton<ScenePackageImportQueue>()));
             LockScreenHosting.IsHosted = () => false;
@@ -704,6 +821,7 @@ internal static class InfrastructureTests
 
         await runAsync("Desktop activation restores the system title bar and retains settings on reactivation", async () =>
         {
+            TestEnvironment.SeedCompletedOobe();
             LockScreenHosting.IsHosted = () => false;
             var app = new App(() => BuildHost(new HostedProbe()));
             var titleBar = CoreApplication.GetCurrentView().TitleBar;
@@ -915,6 +1033,7 @@ internal static class InfrastructureTests
 
         await runAsync("Delayed startup shares one task and returns to each owning view", async () =>
         {
+            TestEnvironment.SeedCompletedOobe();
             var probe = new HostedProbe { StartGate = new(TaskCreationOptions.RunContinuationsAsynchronously) };
             var app = new App(() => BuildHost(probe));
             LockScreenHosting.IsHosted = () => false;
@@ -1135,6 +1254,7 @@ internal static class InfrastructureTests
 
         await runAsync("Cold-start desktop launch runs host and scene initialization directly on the UI thread", async () =>
         {
+            TestEnvironment.SeedCompletedOobe();
             var probe = new HostedProbe();
             var desktopView = new ViewContext(useSynchronizationContext: false);
             desktopView.Window.EnforceThreadAccess = true;
@@ -1176,6 +1296,7 @@ internal static class InfrastructureTests
 
         await runAsync("Activation without a synchronization context dispatches each window and preserves its latest role", async () =>
         {
+            TestEnvironment.SeedCompletedOobe();
             var probe = new HostedProbe { StartGate = new(TaskCreationOptions.RunContinuationsAsynchronously) };
             var builds = 0;
             var app = new App(() => { builds++; return BuildHost(probe); });

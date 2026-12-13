@@ -6,13 +6,22 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using System.Runtime.InteropServices;
 using System.Text;
+using OhMyLockScreen.Controls;
+using OhMyLockScreen.Models;
 using OhMyLockScreen.Services;
+using OhMyLockScreen.Services.SystemStatus;
+using OhMyLockScreen.Shared.Abstractions.Services.SystemStatus;
+using OhMyLockScreen.Shared.Models.SystemStatus;
+using Windows.Devices.Input;
+using Windows.System;
+using Windows.UI.Xaml.Input;
 using OhMyLockScreen.Services.FeatureHost;
 using OhMyLockScreen.Services.Scene;
 using OhMyLockScreen.Shared;
 using OhMyLockScreen.Shared.Abstractions.Services.FeatureHost;
 using OhMyLockScreen.Shared.Abstractions.Services.Scene;
 using OhMyLockScreen.Shared.Controls.Scene;
+using OhMyLockScreen.Shared.Helpers;
 using OhMyLockScreen.Shared.Models.Scene;
 using OhMyLockScreen.Shared.Services.FeatureHost;
 using Windows.Storage;
@@ -24,6 +33,243 @@ internal static class VideoBackgroundTests
 {
     internal static void Run(Action<string, Action> run)
     {
+        run("Old settings and scenes inherit battery-only idle pause and looping playback", () =>
+        {
+            using var settingsJson = new MemoryStream("""{"EnableMicaBackdrop":false}"""u8.ToArray());
+            using var sceneJson = new MemoryStream("""{"Background":{"Mode":1,"EnableSound":true}}"""u8.ToArray());
+            var settings = ConfigureFileHelper.LoadConfigUnWrapped<Settings>(settingsJson);
+            var scene = ConfigureFileHelper.LoadConfigUnWrapped<SceneSettings>(sceneJson);
+            Check(!settings.EnableMicaBackdrop && settings.VideoIdlePauseMode == VideoIdlePauseMode.OnBattery
+                && settings.VideoIdleTimeoutMinutes == 5 && scene.Background.EnableSound && !scene.Background.PlayOnce,
+                "Legacy configuration lost existing values or did not inherit video defaults.");
+        });
+
+        run("Idle policy defaults, persists separately and tracks replacement settings", () =>
+        {
+            using var fixture = new Fixture(monitor: true);
+            var service = fixture.Settings;
+            Check(service.Settings.VideoIdlePauseMode == VideoIdlePauseMode.OnBattery
+                && service.Settings.VideoIdleTimeoutMinutes == 5 && !fixture.Scene.Background.PlayOnce,
+                "Wrong video defaults.");
+            service.Settings.VideoIdleTimeoutMinutes = 0;
+            service.Settings.VideoIdlePauseMode = VideoIdlePauseMode.Always;
+            var previous = service.Settings;
+            service.ReloadSettings();
+            previous.VideoIdlePauseMode = VideoIdlePauseMode.Never;
+            Check(service.Settings.VideoIdleTimeoutMinutes == 1
+                && service.Settings.VideoIdlePauseMode == VideoIdlePauseMode.Always, "Timeout was not clamped and persisted.");
+            fixture.View.Initialize("reload");
+            var player = fixture.View.MediaPlayer!;
+            fixture.Clock.Advance(TimeSpan.FromMinutes(1));
+            player.Finish();
+            fixture.Presenter.Dispatcher.Drain();
+            Check(!player.IsPlaying, "Settings reload lost the one-minute threshold.");
+            service.Settings.VideoIdleTimeoutMinutes = 2;
+            fixture.Presenter.Dispatcher.Drain();
+            Check(player.PlayCalls == 2, "Increasing the timeout did not wake the ended video.");
+            fixture.Clock.Advance(TimeSpan.FromMinutes(1));
+            player.Finish();
+            fixture.Presenter.Dispatcher.Drain();
+            Check(!player.IsPlaying, "New timeout not applied.");
+            service.Settings.VideoIdlePauseMode = VideoIdlePauseMode.Never;
+            fixture.Presenter.Dispatcher.Drain();
+            Check(player.PlayCalls == 3 && service.Settings.VideoIdleTimeoutMinutes == 2, "Never lost timeout or kept video idle.");
+            fixture.Clock.Advance(TimeSpan.FromHours(1));
+            player.Finish();
+            fixture.Presenter.Dispatcher.Drain();
+            Check(player.PlayCalls == 4, "Never paused the loop.");
+        });
+
+        run("Play once retains the frame across activity, power and resume until the next session", () =>
+        {
+            using var fixture = new Fixture(monitor: true);
+            fixture.Scene.Background.PlayOnce = true;
+            fixture.Scene.Background.EnableSound = true;
+            var view = fixture.View;
+            view.Initialize("once");
+            var player = view.MediaPlayer!;
+            player.DiscoverAudio(7);
+            fixture.Presenter.Dispatcher.Drain();
+            Check(player.AudioTrack == 7, "First play unexpectedly muted.");
+            player.Finish();
+            player.Finish();
+            fixture.Presenter.Dispatcher.Drain();
+            fixture.Input.MovePointer(new Pointer(1, PointerDeviceType.Mouse), default, 1, handled: true);
+            fixture.Input.PressKey(VirtualKey.A);
+            fixture.Battery.SetPower(pluggedIn: true);
+            fixture.Settings.Settings.VideoIdlePauseMode = VideoIdlePauseMode.Never;
+            fixture.Application.Suspend();
+            fixture.Application.Resume();
+            player.DiscoverAudio(9);
+            fixture.Presenter.Dispatcher.Drain();
+            Check(ReferenceEquals(view, fixture.View) && !player.IsPlaying && player.PlayCalls == 1
+                && player.StopCalls == 0 && player.AudioTrack == -1 && !player.IsDisposed,
+                "Play once restarted, lost its surface or restored audio.");
+            fixture.Presenter.Unload();
+            fixture.Presenter.Load();
+            fixture.View.Initialize("next");
+            Check(fixture.View.MediaPlayer!.IsPlaying && player.IsDisposed, "Next session did not play once again.");
+        });
+
+        run("Activity resets the idle deadline, and handled pointer and keyboard input wake the loop", () =>
+        {
+            using var fixture = new Fixture(monitor: true);
+            fixture.View.Initialize("input");
+            var player = fixture.View.MediaPlayer!;
+            var mouse = new Pointer(1, PointerDeviceType.Mouse);
+            var input = fixture.Input;
+            var timeout = TimeSpan.FromMinutes(5);
+            fixture.Clock.Advance(timeout - TimeSpan.FromTicks(1));
+            player.Finish();
+            fixture.Presenter.Dispatcher.Drain();
+            Check(player.PlayCalls == 2, "Paused before reaching the timeout.");
+            fixture.Clock.Advance(TimeSpan.FromSeconds(1));
+            Check(player.IsPlaying, "Video was cut off mid-cycle.");
+            Check(input.PressKey(VirtualKey.A, handled: true).Handled, "Changed consumed key input.");
+            player.Finish();
+            fixture.Presenter.Dispatcher.Drain();
+            Check(player.PlayCalls == 3, "Activity before the end did not cancel the pause.");
+
+            Action[] actions =
+            [
+                () => input.MovePointer(mouse, default, 1, handled: true),
+                () => input.PressPointer(PointerDeviceType.Mouse, handled: true),
+                () => input.WheelPointer(mouse),
+                () => input.PressPointer(PointerDeviceType.Touch, handled: true),
+                () => input.PressPointer(PointerDeviceType.Pen, handled: true),
+                () => input.ReleasePointer(mouse),
+                () => input.PressKey(VirtualKey.A, handled: true)
+            ];
+            foreach (var action in actions)
+            {
+                var count = player.PlayCalls;
+                fixture.Clock.Advance(timeout);
+                player.Finish();
+                fixture.Presenter.Dispatcher.Drain();
+                Check(!player.IsPlaying && player.PlayCalls == count, "Exactly five minutes did not pause at the end.");
+                action();
+                fixture.Presenter.Dispatcher.Drain();
+                Check(player.IsPlaying && player.PlayCalls == count + 1, "Input did not restart exactly once.");
+            }
+        });
+
+        run("Battery mode honors availability and external power, and releases subscriptions", () =>
+        {
+            using var fixture = new Fixture(monitor: true);
+            fixture.View.Initialize("battery");
+            var player = fixture.View.MediaPlayer!;
+            fixture.Clock.Advance(TimeSpan.FromMinutes(6));
+            foreach (var availability in new[] { SystemStatusAvailability.Unavailable, SystemStatusAvailability.Missing })
+            {
+                fixture.Battery.SetPower(false, availability);
+                player.Finish();
+                fixture.Presenter.Dispatcher.Drain();
+                Check(player.IsPlaying, "Missing battery data was treated as battery operation.");
+            }
+            fixture.Battery.SetPower(false);
+            player.Finish();
+            fixture.Presenter.Dispatcher.Drain();
+            Check(!player.IsPlaying, "Battery operation did not pause.");
+            fixture.Application.Suspend();
+            fixture.Battery.SetPower(true);
+            fixture.Presenter.Dispatcher.Drain();
+            Check(!player.IsPlaying, "Power change restarted video during suspension.");
+            fixture.Application.Resume();
+            fixture.Presenter.Dispatcher.Drain();
+            Check(player.IsPlaying, "Power change did not restore the loop after resume.");
+            fixture.Battery.SetPower(false);
+            player.Finish();
+            fixture.Presenter.Dispatcher.Drain();
+            fixture.Battery.SetPower(true);
+            fixture.Presenter.Dispatcher.Drain();
+            Check(player.IsPlaying && player.PlayCalls == 5, "Connecting power did not restart the loop.");
+            fixture.Presenter.Unload();
+            Check(!fixture.Battery.Watching && fixture.Input.HandledInputSubscribers == 0, "Unloaded video retained listeners.");
+        });
+
+        run("Video replacement and scene switches reset idle time", () =>
+        {
+            using var fixture = new Fixture(monitor: true);
+            fixture.View.Initialize("old");
+            fixture.Clock.Advance(TimeSpan.FromMinutes(6));
+            fixture.Scene.Background.BlobId = fixture.AddVideo("new");
+            fixture.View.Initialize("new");
+            var player = fixture.View.MediaPlayer!;
+            player.Finish();
+            fixture.Presenter.Dispatcher.Drain();
+            Check(player.IsPlaying, "Replacement inherited the old idle timeout.");
+            fixture.Clock.Advance(TimeSpan.FromMinutes(6));
+            player.Finish();
+            fixture.Presenter.Dispatcher.Drain();
+            Check(!player.IsPlaying, "Replacement did not monitor activity.");
+            fixture.Presenter.Scene = fixture.CreateVideoScene();
+            fixture.View.Initialize("new scene");
+            var next = fixture.View.MediaPlayer!;
+            next.Finish();
+            fixture.Presenter.Dispatcher.Drain();
+            Check(next.IsPlaying && player.IsDisposed, "Scene switch retained the old pause state.");
+            _ = fixture.Presenter.PlayUnlockAnimationAsync();
+            Check(!fixture.Battery.Watching, "Dismissing view retained battery monitoring.");
+        });
+
+        run("Editor honors play once, reframes the held image and resumes looping without idle pause", () =>
+        {
+            using var editor = new Fixture(monitor: true, editing: true);
+            editor.Presenter.BackgroundLayerElement.Resize(800, 600);
+            editor.View.Initialize("editor");
+            var preview = editor.View.MediaPlayer!;
+            var panel = (Windows.UI.Xaml.Controls.SwapChainPanel)editor.View.Children.Single();
+            var chain = editor.View.GetSwapChain()!;
+            panel.Resize(800, 600);
+            preview.Media!.Tracks = [new MediaTrack(TrackType.Video, 1, new(new VideoTrack(1920, 1080)))];
+            preview.OutputVideo();
+            editor.Presenter.Dispatcher.Drain();
+            editor.Scene.Background.PlayOnce = true;
+            Check(preview.CropGeometry == string.Empty && chain.FullFrame == (1920, 1080),
+                "Play once discarded the sides of the original video in a 4:3 viewport.");
+            preview.Finish();
+            editor.Presenter.Dispatcher.Drain();
+            var updates = chain.UpdateSizeCalls;
+            foreach (var (w, h) in new[] { (640, 360), (1080, 1920), (2560, 1080), (3840, 2160) })
+            {
+                editor.Presenter.BackgroundLayerElement.Resize(w, h);
+                panel.Resize(w, h);
+                Check(!preview.IsPlaying && preview.PlayCalls == 1 && preview.StopCalls == 0
+                    && chain.HeldViewport == (w, h) && chain.UpdateSizeCalls == updates,
+                    "Editor resize restarted the player or resized the held buffer.");
+            }
+
+            editor.Scene.Background.PlayOnce = false;
+            Check(preview.IsPlaying && preview.PlayCalls == 2 && chain.HeldViewport == null
+                && chain.FullFrame == null && preview.CropAtPlay == "3840:2160", "Toggling off did not restore live layout.");
+            editor.Clock.Advance(TimeSpan.FromHours(1));
+            preview.Finish();
+            editor.Presenter.Dispatcher.Drain();
+            Check(preview.IsPlaying && preview.PlayCalls == 3 && !editor.Battery.Watching, "Editor applied idle pause.");
+        });
+
+        run("Idle hold follows layout and DPI without losing the rotated full frame", () =>
+        {
+            using var fixture = new Fixture(monitor: true);
+            fixture.View.Initialize("idle-resize");
+            var player = fixture.View.MediaPlayer!;
+            var rotated = new VideoTrack(720, 576, 16, 15, VideoOrientation.RightTop);
+            player.Media!.Tracks = [new MediaTrack(TrackType.Video, 1, new(rotated))];
+            player.OutputVideo();
+            fixture.Presenter.Dispatcher.Drain();
+            var chain = fixture.View.GetSwapChain()!;
+            Check(chain.FullFrame == (576, 768), "Rotation or non-square video pixels were ignored.");
+            fixture.Clock.Advance(TimeSpan.FromMinutes(5));
+            player.Finish();
+            fixture.Presenter.Dispatcher.Drain();
+            var panel = (Windows.UI.Xaml.Controls.SwapChainPanel)fixture.View.Children.Single();
+            panel.Resize(480, 640);
+            Windows.Graphics.Display.DisplayInformation.Current.SetScale(1.5);
+            Check(chain.HeldViewport == (480, 640) && !player.IsPlaying, "DPI or size changes disturbed the idle hold.");
+            fixture.Input.PressKey(VirtualKey.A, handled: true);
+            Check(chain.HeldViewport == null && player.IsPlaying && player.PlayCalls == 2, "Idle wake kept the frozen layout.");
+        });
+
         run("Repeated video toggles and scene switches release players before detaching and disposing GPU resources", () =>
         {
             using var fixture = new Fixture();
@@ -774,6 +1020,31 @@ internal static class VideoBackgroundTests
         }
     }
 
+    private sealed class VideoClock : TimeProvider
+    {
+        private long _ticks;
+        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+        public override long GetTimestamp() => _ticks;
+        public void Advance(TimeSpan duration) => _ticks += duration.Ticks;
+    }
+
+    private sealed class BatterySource : ISystemStatusSource
+    {
+        private Action<SystemStatusSnapshot>? _publish;
+        internal bool Watching => _publish != null;
+
+        public IDisposable Watch(SystemStatusKind kind, Action<SystemStatusSnapshot> publish)
+        {
+            Check(kind == SystemStatusKind.Battery, "Unexpected native observer.");
+            _publish = publish;
+            SetPower(false);
+            return System.Reactive.Disposables.Disposable.Create(() => _publish = null);
+        }
+
+        internal void SetPower(bool pluggedIn, SystemStatusAvailability availability = SystemStatusAvailability.Available) =>
+            _publish?.Invoke(new SystemStatusSnapshot { Availability = availability, IsPluggedIn = pluggedIn });
+    }
+
     private sealed class Fixture : IDisposable
     {
         internal Application Application { get; } = new();
@@ -785,7 +1056,12 @@ internal static class VideoBackgroundTests
         private readonly SceneBlobStorageService _blobs;
         private readonly SettingsService _settings;
 
-        internal Fixture()
+        internal SettingsService Settings => _settings;
+        internal VideoClock Clock { get; } = new();
+        internal BatterySource Battery { get; } = new();
+        internal UIElement Input { get; } = new Windows.UI.Xaml.Controls.Grid();
+
+        internal Fixture(bool monitor = false, bool editing = false)
         {
             Window.Current.SetVisible(true);
             var directory = ApplicationData.Current.LocalFolder.Path;
@@ -798,6 +1074,9 @@ internal static class VideoBackgroundTests
                 .ConfigureServices(services =>
                 {
                     services.AddSingleton(_settings);
+                    services.AddSingleton<TimeProvider>(Clock);
+                    services.AddSingleton<ISystemStatusSource>(Battery);
+                    services.AddSingleton<ISystemStatusService, SystemStatusService>();
                     services.AddSingleton<ISceneService>(_scenes);
                     services.AddSingleton<ISceneBlobStorageService>(_blobs);
                     services.AddSingleton<FeatureRegistryService>();
@@ -808,7 +1087,12 @@ internal static class VideoBackgroundTests
             VideoPath = GetBlobPath(blobId);
             Scene.Background.Mode = BackgroundMode.Video;
             Scene.Background.BlobId = blobId;
-            Presenter = new ScenePresenter { Scene = Scene };
+            Presenter = new ScenePresenter { Scene = Scene, IsEditing = editing };
+            if (monitor)
+            {
+                Presenter.ParallaxInputSurface = Input;
+                Presenter.VideoIdleTimeout = VideoIdlePolicy.Observe();
+            }
             Presenter.Load();
         }
 

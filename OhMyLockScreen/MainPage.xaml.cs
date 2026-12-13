@@ -48,6 +48,7 @@ public sealed partial class MainPage : Page
     {
         InitializeComponent();
         RootScenePresenter.ParallaxInputSurface = this;
+        RootScenePresenter.VideoIdleTimeout = VideoIdlePolicy.Observe();
         _scenes = IAppHost.TryGetService<ISceneService>();
         _lockScreenUnlockService = lockScreenUnlockService;
         _dismissal = new LockScreenDismissalController(

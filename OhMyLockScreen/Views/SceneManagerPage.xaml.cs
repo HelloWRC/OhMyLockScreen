@@ -392,7 +392,9 @@ public sealed partial class SceneManagerPage : Page
         }
     }
 
-    private void OnWallpaperEngineImportClick(object sender, RoutedEventArgs args)
+    private void OnWallpaperEngineImportClick(object sender, RoutedEventArgs args) => OpenWallpaperEngineDrawer();
+
+    private void OpenWallpaperEngineDrawer()
     {
         if (ViewModel.IsBusy || !_loaded || _pendingWallpaperImport != null)
         {
@@ -736,11 +738,23 @@ public sealed partial class SceneManagerPage : Page
         finally
         {
             _processingImportQueue = false;
-            QueuePreviewCapture();
-            if (_loaded && _window is { } pendingWindow && !ViewModel.IsBusy && _importQueue.HasPending(pendingWindow))
+            await OnViewAsync(() =>
             {
-                await OnViewAsync(() => _ = ProcessPendingImportsAsync());
-            }
+                QueuePreviewCapture();
+                if (ViewModel.IsBusy || _window == null)
+                {
+                    return;
+                }
+
+                if (_importQueue.HasPending(_window))
+                {
+                    _ = ProcessPendingImportsAsync();
+                }
+                else if (_pendingOobeAction != OobeAction.Explore)
+                {
+                    TryAction(RunPendingOobeAction);
+                }
+            });
         }
     }
 
@@ -844,8 +858,9 @@ public sealed partial class SceneManagerPage : Page
     private async void OnQqGroupClick(object sender, RoutedEventArgs args) =>
         await OpenExternalUriAsync(QqGroupUri, "无法打开 QQ 群链接");
 
-    private async void OnOpenDiscussionsClick(object sender, RoutedEventArgs args) =>
-        await OpenExternalUriAsync(DiscussionsShowcaseUri, "无法打开讨论区页面");
+    private async void OnOpenDiscussionsClick(object sender, RoutedEventArgs args) => await OpenShowcaseAsync();
+
+    private Task OpenShowcaseAsync() => OpenExternalUriAsync(DiscussionsShowcaseUri, "无法打开讨论区页面");
 
     private async Task OpenExternalUriAsync(Uri uri, string failureTitle)
     {

@@ -399,7 +399,7 @@ internal static class LockScreenReplacementTests
             Check(!logger.Levels.Contains(LogLevel.Error), "Direct file unlock logged an Error event.");
         });
 
-        await runAsync("Startup NativeHost launch failure shows non-auto-closing warning toast on desktop and lock screen", async () =>
+        await runAsync("Startup NativeHost launch failure shows non-auto-closing warning toast in OOBE and on lock screen", async () =>
         {
             var probeCompleted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             Windows.ApplicationModel.FullTrustProcessLauncher.Launch = group =>
@@ -425,16 +425,17 @@ internal static class LockScreenReplacementTests
                 .Build());
 
             LockScreenHosting.IsHosted = () => false;
-            var desktopWindow = Window.Current = new Window();
-            app.Launch(new LaunchActivatedEventArgs());
+            var desktop = new InfrastructureTests.ViewContext(useSynchronizationContext: false);
+            desktop.Invoke(() => app.Launch(new LaunchActivatedEventArgs()));
             await probeCompleted.Task.WaitAsync(TimeSpan.FromSeconds(5));
             await WaitUntilAsync(() =>
             {
-                desktopWindow.Dispatcher.Drain();
-                return desktopWindow.Content is WindowToastHost { Toasts.Messages.Count: 1 };
+                desktop.Drain();
+                return desktop.Window.Content is WindowToastHost { Toasts.Messages.Count: 1 };
             });
 
-            var desktopHost = (WindowToastHost)desktopWindow.Content!;
+            var desktopHost = (WindowToastHost)desktop.Window.Content!;
+            Check(desktopHost.Frame.Content is OhMyLockScreen.Views.OobePage, "Startup warning displaced OOBE.");
             var desktopToast = desktopHost.Toasts.Messages.Single();
             Check(desktopToast.Severity == InfoBarSeverity.Warning && !desktopToast.AutoClose,
                 "Desktop NativeHost failure toast did not use non-auto-closing Warning severity.");
@@ -443,7 +444,7 @@ internal static class LockScreenReplacementTests
                 desktopToast.Message.Contains(NativeHostLaunchMonitor.UntrustedMountPointNotice, StringComparison.Ordinal),
                 $"Unexpected desktop NativeHost failure toast message: {desktopToast.Message}");
 
-            app.Launch(new LaunchActivatedEventArgs());
+            desktop.Invoke(() => app.Launch(new LaunchActivatedEventArgs()));
             Check(desktopHost.Toasts.Messages.Count == 1, "Repeated desktop activation duplicated the NativeHost warning toast.");
 
             LockScreenHosting.IsHosted = () => true;

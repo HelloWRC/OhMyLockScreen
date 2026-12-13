@@ -3,9 +3,19 @@ using OhMyLockScreen.Shared.Models.Weather;
 using System.Text.Json.Serialization;
 
 namespace OhMyLockScreen.Models;
+
+public enum VideoIdlePauseMode
+{
+    Always,
+    OnBattery,
+    Never
+}
+
 /// <summary>应用设置。在此添加使用 SetProperty 通知变更的持久化属性。</summary>
 public partial class Settings : ObservableObject
 {
+    [ObservableProperty]
+    private bool _isOobeCompleted;
     [ObservableProperty]
     private Guid? _activeSceneId;
     [ObservableProperty]
@@ -14,6 +24,17 @@ public partial class Settings : ObservableObject
     private bool _compatibilityUnlockMode;
     [ObservableProperty]
     private bool _enableMicaBackdrop = true;
+    [ObservableProperty]
+    private VideoIdlePauseMode _videoIdlePauseMode = VideoIdlePauseMode.OnBattery;
+
+    private int _videoIdleTimeoutMinutes = 5;
+
+    public int VideoIdleTimeoutMinutes
+    {
+        get => _videoIdleTimeoutMinutes;
+        set => SetProperty(ref _videoIdleTimeoutMinutes, Math.Max(1, value));
+    }
+
     [ObservableProperty]
     private WeatherLocation _weatherLocation = new();
     [ObservableProperty]

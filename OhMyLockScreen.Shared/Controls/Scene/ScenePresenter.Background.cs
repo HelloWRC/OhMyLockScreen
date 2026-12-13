@@ -28,7 +28,7 @@ public sealed partial class ScenePresenter
     private string[]? _swapChainOptions;
     private bool _backgroundSuspended;
     private bool _resumeBackground;
-    private bool _backgroundRestartPending;
+    private bool _backgroundEnded;
     private int _backgroundLifetime;
     private long _backgroundRequest;
 
@@ -176,6 +176,9 @@ public sealed partial class ScenePresenter
 
             if (_videoView != null && uri == _backgroundUri)
             {
+                UpdateVideoIdleMonitoring();
+                UpdateBackgroundCrop();
+                TryRestartEndedVideo();
                 UpdateBackgroundAudio();
                 return;
             }
@@ -240,6 +243,7 @@ public sealed partial class ScenePresenter
         _videoView.Initialized += OnBackgroundInitialized;
         _videoView.Releasing += OnBackgroundReleasing;
         _videoView.Failed += OnBackgroundInitializationFailed;
+        UpdateVideoIdleMonitoring();
         BackgroundLayer.Visibility = Visibility.Visible;
         BackgroundLayer.Children.Add(_videoView);
     }
@@ -343,7 +347,8 @@ public sealed partial class ScenePresenter
             return;
         }
 
-        var enableSound = Scene?.Background.EnableSound == true && _viewWindow?.Visible == true && !IsDismissing;
+        var enableSound = !_backgroundEnded && Scene?.Background.EnableSound == true
+            && _viewWindow?.Visible == true && !IsDismissing;
         if (player.AudioTrack >= 0)
         {
             if (!enableSound)
@@ -368,25 +373,35 @@ public sealed partial class ScenePresenter
         // Stop/Play must run outside libvlc's input callback to avoid deadlocks.
         DispatchBackground(() =>
         {
-            if (ReferenceEquals(player, _backgroundPlayer)
+            if (!_backgroundEnded && ReferenceEquals(player, _backgroundPlayer)
                 && player.State is VLCState.Ended or VLCState.Stopped)
             {
-                _backgroundRestartPending = true;
-                if (!_backgroundSuspended)
+                _backgroundEnded = true;
+                _resumeBackground = false;
+                TryRestartEndedVideo();
+                if (_backgroundEnded)
                 {
-                    RestartBackgroundPlayer(player);
+                    _videoView?.HoldFrame(true);
+                    UpdateBackgroundAudio();
                 }
             }
         });
     }
 
-    private void RestartBackgroundPlayer(MediaPlayer player)
+    private void TryRestartEndedVideo()
     {
+        if (!_backgroundEnded || _backgroundSuspended || IsDismissing || _backgroundPlayer is not { } player
+            || PlayVideoOnce || IsVideoIdle)
+        {
+            return;
+        }
+
         try
         {
             player.Stop();
+            _backgroundEnded = false;
+            _videoView?.HoldFrame(false);
             UpdateBackgroundCrop();
-            _backgroundRestartPending = false;
             if (!player.Play())
             {
                 FailBackground("无法播放背景视频：播放器无法重新启动。");
@@ -430,11 +445,20 @@ public sealed partial class ScenePresenter
 
     private void UpdateBackgroundCrop()
     {
-        if (_backgroundPlayer != null && BackgroundLayer.ActualWidth > 0 && BackgroundLayer.ActualHeight > 0)
+        if (_backgroundEnded || _backgroundPlayer is not { } player || _videoView == null)
+        {
+            return;
+        }
+
+        if (_videoView.UseFullFrame(PlayVideoOnce || _videoIdleTimeout.HasValue))
+        {
+            player.CropGeometry = string.Empty;
+        }
+        else if (BackgroundLayer.ActualWidth > 0 && BackgroundLayer.ActualHeight > 0)
         {
             var width = Math.Max(1, (int)Math.Round(BackgroundLayer.ActualWidth));
             var height = Math.Max(1, (int)Math.Round(BackgroundLayer.ActualHeight));
-            _backgroundPlayer.CropGeometry = string.Create(CultureInfo.InvariantCulture, $"{width}:{height}");
+            player.CropGeometry = string.Create(CultureInfo.InvariantCulture, $"{width}:{height}");
         }
     }
 
@@ -554,9 +578,9 @@ public sealed partial class ScenePresenter
             {
                 StartBackgroundPlayer();
             }
-            else if (_backgroundRestartPending)
+            else if (_backgroundEnded)
             {
-                RestartBackgroundPlayer(_backgroundPlayer);
+                TryRestartEndedVideo();
             }
             else if (_resumeBackground)
             {
@@ -613,7 +637,7 @@ public sealed partial class ScenePresenter
         var libVlc = _libVlc;
         _libVlc = null;
         _resumeBackground = false;
-        _backgroundRestartPending = false;
+        _backgroundEnded = false;
         try
         {
             if (player != null)
@@ -636,6 +660,7 @@ public sealed partial class ScenePresenter
 
     private void ReleaseBackground()
     {
+        StopVideoIdleMonitoring();
         var view = _videoView;
         try
         {

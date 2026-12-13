@@ -594,25 +594,27 @@ public sealed partial class App : Application
                 DesktopBackdrop.Apply(rootFrame, enableMica: false);
             }
         }
-        var pageType = isLockScreen ? typeof(MainPage) : typeof(SceneManagerPage);
+        var showOobe = !isLockScreen && (rootFrame.Content is OobePage ||
+            !IAppHost.GetRequiredService<SettingsService>().Settings.IsOobeCompleted);
+        var pageType = isLockScreen ? typeof(MainPage) : showOobe ? typeof(OobePage) : typeof(SceneManagerPage);
         // A retained lock view cannot re-enter after its dismissal animation completed.
         var lockScreenRequiresFreshPage = isLockScreen &&
             rootFrame.Content is MainPage { IsDismissalStarted: true };
         var hasPendingFileImports = !isLockScreen && activation.PendingFileImports.Count > 0;
-        var fileImportRequiresManager = hasPendingFileImports && rootFrame.Content is not SceneManagerPage;
+        var fileImportRequiresNavigation = hasPendingFileImports && rootFrame.Content?.GetType() != pageType;
         var pageChanged = isLockScreen
             ? rootFrame.Content is not MainPage || lockScreenRequiresFreshPage
-            : fileImportRequiresManager || rootFrame.Content is not (SceneManagerPage or SceneEditorPage or ScenePreviewPage or ApplicationSettingsPage or EasterPage);
+            : fileImportRequiresNavigation || rootFrame.Content is not (OobePage or SceneManagerPage or SceneEditorPage or ScenePreviewPage or ApplicationSettingsPage or EasterPage);
         if (pageChanged)
         {
-            if (fileImportRequiresManager && rootFrame.Content is SceneEditorPage)
+            if (fileImportRequiresNavigation && rootFrame.Content is SceneEditorPage)
             {
                 IAppHost.TryGetService<ISceneService>()?.FlushPending();
             }
 
             IAppHost.TryGetService<ILogger<App>>()?.LogInformation(
                 "OhMyLockScreen {Version} 启动，生命周期：{Lifetime}",
-                AppVersionLong, isLockScreen ? "锁屏" : "场景管理器");
+                AppVersionLong, isLockScreen ? "锁屏" : showOobe ? "首次使用引导" : "场景管理器");
             using (activation.DesktopUpdatePresenter?.BeginProgrammaticHostClear())
             {
                 toastHost.Clear();

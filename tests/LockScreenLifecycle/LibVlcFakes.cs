@@ -38,6 +38,7 @@ namespace LibVLCSharp.Shared
         public string Source { get; } = source;
         public FromType Type { get; } = type;
         public List<string> Options { get; } = [];
+        public MediaTrack[] Tracks { get; set; } = [];
         public void AddOption(string option) => Options.Add(option);
         public void Dispose()
         {
@@ -57,6 +58,12 @@ namespace LibVLCSharp.Shared
 
     public sealed record TrackDescription(int Id);
 
+    public enum VideoOrientation { TopLeft, LeftTop, LeftBottom, RightTop, RightBottom }
+    public readonly record struct VideoTrack(uint Width, uint Height, uint SarNum = 1, uint SarDen = 1,
+        VideoOrientation Orientation = VideoOrientation.TopLeft);
+    public readonly record struct MediaTrackData(VideoTrack Video);
+    public readonly record struct MediaTrack(TrackType TrackType, int Id, MediaTrackData Data);
+
     public sealed class MediaPlayerESAddedEventArgs(TrackType type) : EventArgs
     {
         public TrackType Type { get; } = type;
@@ -68,6 +75,7 @@ namespace LibVLCSharp.Shared
         public LibVLC LibVlc { get; } = libVlc;
         private bool _autoSelectAudio;
         public int AudioTrack { get; private set; } = -1;
+        public int VideoTrack => 1;
         public TrackDescription[] AudioTrackDescription { get; private set; } = [];
         public bool IsPlaying { get; private set; }
         public VLCState State { get; private set; } = VLCState.Stopped;

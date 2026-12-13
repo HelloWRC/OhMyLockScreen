@@ -17,6 +17,8 @@ internal sealed class BackgroundVideoView : Grid, IVideoView, IDisposable
     private VideoSwapChain? _swapChain;
     private DisplayInformation? _displayInformation;
     private (int Width, int Height, double ScaleX, double ScaleY)? _lastMetrics;
+    private (int Width, int Height)? _fullFrameSize;
+    private bool _holdingFrame;
     private bool _loaded;
     private bool _disposed;
 
@@ -91,6 +93,70 @@ internal sealed class BackgroundVideoView : Grid, IVideoView, IDisposable
         return double.IsFinite(scale) && scale > 0 ? scale : 1.0;
     }
 
+    internal bool UseFullFrame(bool enabled)
+    {
+        if (enabled == _fullFrameSize.HasValue)
+        {
+            return enabled;
+        }
+
+        if (enabled)
+        {
+            if (MediaPlayer is not { VoutCount: > 0 } player || GetFrameSize(player) is not { } size)
+            {
+                return false;
+            }
+
+            _fullFrameSize = size;
+        }
+        else
+        {
+            _fullFrameSize = null;
+        }
+
+        UpdateSwapChain();
+        return enabled;
+    }
+
+    internal static (int Width, int Height)? GetFrameSize(MediaPlayer player)
+    {
+        using var media = player.Media;
+        if (media == null)
+        {
+            return null;
+        }
+
+        var selected = player.VideoTrack;
+        var track = media.Tracks.FirstOrDefault(track =>
+            track.TrackType == TrackType.Video && (selected < 0 || track.Id == selected));
+        var video = track.Data.Video;
+        if (video.Width == 0 || video.Height == 0)
+        {
+            return null;
+        }
+
+        var pixelAspect = video.SarNum > 0 && video.SarDen > 0 ? (double)video.SarNum / video.SarDen : 1;
+        var width = video.Width * pixelAspect;
+        var height = (double)video.Height;
+        if (video.Orientation is VideoOrientation.LeftTop or VideoOrientation.LeftBottom
+            or VideoOrientation.RightTop or VideoOrientation.RightBottom)
+        {
+            (width, height) = (height, width);
+        }
+
+        var metrics = ComputeSwapChainMetrics(width, height, 1, 1);
+        return (metrics.Width, metrics.Height);
+    }
+
+    internal void HoldFrame(bool hold)
+    {
+        if (_holdingFrame != hold)
+        {
+            _holdingFrame = hold;
+            UpdateSwapChain();
+        }
+    }
+
     private void UpdateSwapChain()
     {
         if (_disposed || !_loaded || _panel.ActualWidth <= 0 || _panel.ActualHeight <= 0)
@@ -100,6 +166,21 @@ internal sealed class BackgroundVideoView : Grid, IVideoView, IDisposable
 
         try
         {
+            if (_swapChain != null && _holdingFrame)
+            {
+                _lastMetrics = null;
+                _swapChain.FitFrame(_panel.ActualWidth, _panel.ActualHeight);
+                return;
+            }
+
+            if (_swapChain != null && _fullFrameSize is { } frame)
+            {
+                // Keep pixels outside the current viewport so a held frame can be reframed without decoding again.
+                _lastMetrics = null;
+                _swapChain.UpdateFullFrame(frame.Width, frame.Height, _panel.ActualWidth, _panel.ActualHeight);
+                return;
+            }
+
             // Drive swapchain pixels from DIP size and display DPI so DWM scales zoomed stages uniformly with no async backbuffer jitter.
             var displayScale = GetDisplayScale();
             var metrics = ComputeSwapChainMetrics(
@@ -174,6 +255,8 @@ internal sealed class BackgroundVideoView : Grid, IVideoView, IDisposable
     {
         var chain = _swapChain;
         _lastMetrics = null;
+        _fullFrameSize = null;
+        _holdingFrame = false;
         if (chain == null)
         {
             return;

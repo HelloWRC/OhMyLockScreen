@@ -1138,6 +1138,11 @@
                                 Content="启用声音"
                                 IsChecked="{x:Bind ViewModel.Scene.Background.EnableSound, Mode=TwoWay}"
                                 Visibility="{x:Bind GetVideoControlsVisibility(ViewModel.Scene.Background.Mode), Mode=OneWay}" />
+                            <CheckBox
+                                Content="仅播放一次"
+                                ToolTipService.ToolTip="视频播完后停在最后一帧。"
+                                IsChecked="{x:Bind ViewModel.Scene.Background.PlayOnce, Mode=TwoWay}"
+                                Visibility="{x:Bind GetVideoControlsVisibility(ViewModel.Scene.Background.Mode), Mode=OneWay}" />
                             <StackPanel
                                 Spacing="8"
                                 Visibility="{x:Bind GetWallpaperControlsVisibility(ViewModel.Scene.Background.Mode), Mode=OneWay}">

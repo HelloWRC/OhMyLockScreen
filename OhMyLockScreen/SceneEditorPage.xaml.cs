@@ -49,7 +49,6 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
 {
     private SystemNavigationManager? _systemNavigation;
     private long _drawerToken;
-    private long _rootBackToken;
 
     void Controls.Rules.IRulesetDrawerHost.OpenRulesetDrawer(Shared.Models.Ruleset.Ruleset ruleset)
     {
@@ -102,14 +101,13 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
             return;
         }
 
-        if (Frame is { CanGoBack: true } frame && ReferenceEquals(frame.Content, this))
+        if (Frame is { } frame && ReferenceEquals(frame.Content, this))
         {
             EndDrag();
             ClearHover();
             ClearPageToasts();
-            _scenes.FlushPending();
-            frame.GoBack();
             args.Handled = true;
+            TryAction(() => DesktopNavigation.LeaveEditor(frame, _scenes));
         }
     }
 
@@ -118,20 +116,6 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
         if (!EditorDrawer.IsDrawerOpen)
         {
             EditorDrawer.DrawerContent = null;
-        }
-
-        UpdateSystemBackButton();
-    }
-
-    private void OnBackNavigationChanged(DependencyObject sender, DependencyProperty property) => UpdateSystemBackButton();
-
-    private void UpdateSystemBackButton()
-    {
-        if (_systemNavigation != null)
-        {
-            _systemNavigation.AppViewBackButtonVisibility = EditorDrawer.IsDrawerOpen || Frame?.CanGoBack == true
-                ? AppViewBackButtonVisibility.Visible
-                : AppViewBackButtonVisibility.Collapsed;
         }
     }
 
@@ -270,13 +254,9 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
         _backdropSubscription ??= DesktopBackdrop.Attach(PageBackdropLayer, _settings);
         _systemNavigation = SystemNavigationManager.GetForCurrentView();
         _systemNavigation.BackRequested += OnSystemBackRequested;
-        if (Frame != null)
-        {
-            _rootBackToken = Frame.RegisterPropertyChangedCallback(Frame.CanGoBackProperty, OnBackNavigationChanged);
-        }
+        _systemNavigation.AppViewBackButtonVisibility = AppViewBackButtonVisibility.Visible;
 
         _drawerToken = EditorDrawer.RegisterPropertyChangedCallback(Shared.Controls.UI.DrawerHost.IsDrawerOpenProperty, OnDrawerChanged);
-        UpdateSystemBackButton();
         ViewModel.SelectionChanged += OnSelectionChanged;
         ViewModel.StructureChanged += OnStructureChanged;
         ViewModel.InspectorChanged += OnInspectorChanged;
@@ -358,11 +338,6 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
         ClearPageToasts();
         EditorDrawer.IsDrawerOpen = false;
         EditorDrawer.UnregisterPropertyChangedCallback(Shared.Controls.UI.DrawerHost.IsDrawerOpenProperty, _drawerToken);
-        if (Frame != null && _rootBackToken != 0)
-        {
-            Frame.UnregisterPropertyChangedCallback(Frame.CanGoBackProperty, _rootBackToken);
-            _rootBackToken = 0;
-        }
 
         if (_systemNavigation != null)
         {

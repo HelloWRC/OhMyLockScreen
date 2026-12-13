@@ -46,6 +46,39 @@
                             IsOn="{x:Bind Settings.EnableMicaBackdrop, Mode=TwoWay}" />
                     </toolkit:SettingsCard>
                     <toolkit:SettingsExpander
+                        Header="无动作后播完暂停"
+                        Description="锁屏或全屏预览中，超过指定时间没有操作，背景视频将在本轮播完后暂停。再次操作即可恢复循环播放。">
+                        <toolkit:SettingsExpander.HeaderIcon>
+                            <icons:FluentIcon Icon="Video" />
+                        </toolkit:SettingsExpander.HeaderIcon>
+                        <toolkit:SettingsExpander.Content>
+                            <ComboBox
+                                AutomationProperties.Name="无动作后播完暂停"
+                                SelectedIndex="{x:Bind Settings.VideoIdlePauseMode, Mode=TwoWay, Converter={StaticResource EnumIndexConverter}}">
+                                <ComboBoxItem Content="总是" />
+                                <ComboBoxItem Content="使用电池时" />
+                                <ComboBoxItem Content="从不" />
+                            </ComboBox>
+                        </toolkit:SettingsExpander.Content>
+                        <toolkit:SettingsExpander.Items>
+                            <toolkit:SettingsCard
+                                Header="无动作超时"
+                                IsEnabled="{x:Bind CanSetVideoIdleTimeout(Settings.VideoIdlePauseMode), Mode=OneWay}">
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <muxc:NumberBox
+                                        Width="112"
+                                        Minimum="1"
+                                        Maximum="2147483647"
+                                        SpinButtonPlacementMode="Compact"
+                                        AutomationProperties.Name="无动作超时（分钟）"
+                                        Value="{x:Bind Settings.VideoIdleTimeoutMinutes, Mode=OneWay}"
+                                        ValueChanged="OnVideoIdleTimeoutChanged" />
+                                    <TextBlock Text="分钟" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </toolkit:SettingsCard>
+                        </toolkit:SettingsExpander.Items>
+                    </toolkit:SettingsExpander>
+                    <toolkit:SettingsExpander
                         x:Name="UpdateSettingsExpander"
                         Header="软件更新"
                         Description="{x:Bind UpdateSectionDescription, Mode=OneWay}"
@@ -162,6 +195,15 @@
                         <ToggleSwitch
                             AutomationProperties.Name="启用 Sentry 遥测"
                             IsOn="{x:Bind Settings.EnableSentryTelemetry, Mode=TwoWay}" />
+                    </toolkit:SettingsCard>
+                    <toolkit:SettingsCard Header="首次使用引导">
+                        <toolkit:SettingsCard.HeaderIcon>
+                            <icons:FluentIcon Icon="ArrowReset" />
+                        </toolkit:SettingsCard.HeaderIcon>
+                        <Button
+                            Content="重新开始"
+                            Click="OnRestartOobeClick"
+                            AutomationProperties.Name="重新开始首次使用引导" />
                     </toolkit:SettingsCard>
                 </StackPanel>
             </Grid>

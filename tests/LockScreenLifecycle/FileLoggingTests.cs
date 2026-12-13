@@ -19,6 +19,7 @@ internal static class FileLoggingTests
     {
         await run("Desktop and lock-screen activations share one flushed, filtered and masked log", async () =>
         {
+            TestEnvironment.SeedCompletedOobe();
             var app = await LaunchEditorAsync(app => ReportUnhandled(app, "before-host"));
             var logger = IAppHost.GetRequiredService<ILoggerFactory>().CreateLogger("Verification");
             logger.LogInformation("editor-started");

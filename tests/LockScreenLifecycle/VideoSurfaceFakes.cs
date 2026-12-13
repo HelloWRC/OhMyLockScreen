@@ -13,6 +13,8 @@ namespace OhMyLockScreen.Shared.Controls.Scene
         internal Action? BeforeDispose { get; set; }
         internal int TrimCalls { get; private set; }
         internal int UpdateSizeCalls { get; private set; }
+        internal (double Width, double Height)? HeldViewport { get; private set; }
+        internal (int Width, int Height)? FullFrame { get; private set; }
         internal (int Width, int Height, double ScaleX, double ScaleY) Size { get; private set; }
             = (width, height, scaleX, scaleY);
         internal VideoSwapChain SwapChain => this;
@@ -30,9 +32,20 @@ namespace OhMyLockScreen.Shared.Controls.Scene
 
         internal void UpdateSize(int width, int height, double scaleX, double scaleY)
         {
+            HeldViewport = null;
+            FullFrame = null;
             UpdateSizeCalls++;
             Size = (width, height, scaleX, scaleY);
         }
+
+        internal void UpdateFullFrame(int width, int height, double panelWidth, double panelHeight)
+        {
+            HeldViewport = null;
+            FullFrame = (width, height);
+        }
+
+        internal void FitFrame(double panelWidth, double panelHeight) => HeldViewport = (panelWidth, panelHeight);
+
         internal void Trim() => TrimCalls++;
 
         public void Dispose()

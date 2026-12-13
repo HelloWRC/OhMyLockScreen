@@ -19,7 +19,7 @@
   - **导出**：统一以最高压缩级别打包 `scene.json` 及目录内全部 Blob 文件，不做裁剪；跳过临时/备份文件并拒绝符号链接。
   - **导入**：分配新 `SceneId`，校验路径穿越与 Blob SHA-256，验证通过后原子提交。
 - 应用通过 `windows.fileTypeAssociation` 声明 `.omls` 文件关联与 `ScenePackageLogo` 图标集。
-- 双击文件激活（`OnFileActivated`）会将桌面视图切换至 `SceneManagerPage`（切离编辑器前先落盘待保存变更），并与场景管理页拖拽导入共用按窗口的 `ScenePackageImportQueue`、`ScenePackageImport` 轻量元数据预览及确认弹窗串行导入流程。
+- 双击文件激活（`OnFileActivated`）与场景管理页拖拽导入共用按窗口的 `ScenePackageImportQueue`、`ScenePackageImport` 轻量元数据预览及确认弹窗串行导入流程。常规激活切换至 `SceneManagerPage`（切离编辑器前先落盘待保存变更），[首次使用引导](app-lifecycle.md)期间则保留文件至引导结束。
 
 ## 场景管理与静态壁纸
 

@@ -18,6 +18,9 @@ using Windows.UI.Xaml.Media.Animation;
 
 internal sealed class TestEnvironment : IDisposable
 {
+    internal static void SeedCompletedOobe() =>
+        File.WriteAllText(Path.Combine(ApplicationData.Current.LocalFolder.Path, "Settings.json"), """{"IsOobeCompleted":true}""");
+
     private static readonly string DefaultSceneJson = BuildDefaultSceneJson();
     private readonly DirectoryInfo directory = Directory.CreateTempSubdirectory("OhMyLockScreen.Tests.");
 

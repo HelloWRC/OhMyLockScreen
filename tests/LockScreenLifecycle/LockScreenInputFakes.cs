@@ -15,6 +15,7 @@ namespace Windows.UI.Xaml.Input
 {
     public sealed record Pointer(uint PointerId, PointerDeviceType PointerDeviceType);
     public delegate void PointerEventHandler(object sender, PointerRoutedEventArgs args);
+    public delegate void KeyEventHandler(object sender, KeyRoutedEventArgs args);
 
     public sealed class PointerRoutedEventArgs(Pointer pointer, PointerPoint point, DependencyObject source) : EventArgs
     {
@@ -33,7 +34,14 @@ namespace Windows.UI.Xaml
     public partial class UIElement
     {
         public static readonly RoutedEvent PointerMovedEvent = new();
-        private event PointerEventHandler? HandledPointerMoved;
+        public static readonly RoutedEvent PointerPressedEvent = new();
+        public static readonly RoutedEvent PointerReleasedEvent = new();
+        public static readonly RoutedEvent PointerWheelChangedEvent = new();
+        public static readonly RoutedEvent KeyDownEvent = new();
+        private readonly Dictionary<RoutedEvent, PointerEventHandler?> _pointerHandlers = [];
+        private event KeyEventHandler? HandledKeyDown;
+        public int HandledInputSubscribers => _pointerHandlers.Values.Sum(handler => handler?.GetInvocationList().Length ?? 0)
+            + (HandledKeyDown?.GetInvocationList().Length ?? 0);
         public event UwpEventHandler<PointerRoutedEventArgs>? PointerPressed;
         public event UwpEventHandler<PointerRoutedEventArgs>? PointerEntered;
         public event UwpEventHandler<PointerRoutedEventArgs>? PointerMoved;
@@ -73,33 +81,48 @@ namespace Windows.UI.Xaml
             PointerDeviceType deviceType, bool handled = false, uint id = 1,
             Point position = default, ulong timestamp = 0, bool leftButton = true)
         {
-            return RaisePointer(PointerPressed, new(id, deviceType), position, timestamp, leftButton, handled);
+            var args = RaisePointer(PointerPressed, new(id, deviceType), position, timestamp, leftButton, handled);
+            _pointerHandlers.GetValueOrDefault(PointerPressedEvent)?.Invoke(this, args);
+            return args;
         }
 
         public void AddHandler(RoutedEvent routedEvent, PointerEventHandler handler, bool handledEventsToo)
         {
-            if (routedEvent != PointerMovedEvent || !handledEventsToo)
+            if (!handledEventsToo)
             {
                 throw new NotSupportedException();
             }
 
-            HandledPointerMoved += handler;
+            _pointerHandlers[routedEvent] = _pointerHandlers.GetValueOrDefault(routedEvent) + handler;
         }
 
         public void RemoveHandler(RoutedEvent routedEvent, PointerEventHandler handler)
         {
-            if (routedEvent != PointerMovedEvent)
+            _pointerHandlers[routedEvent] = _pointerHandlers.GetValueOrDefault(routedEvent) - handler;
+        }
+
+        public void AddHandler(RoutedEvent routedEvent, KeyEventHandler handler, bool handledEventsToo)
+        {
+            if (routedEvent != KeyDownEvent || !handledEventsToo)
             {
                 throw new NotSupportedException();
             }
 
-            HandledPointerMoved -= handler;
+            HandledKeyDown += handler;
+        }
+
+        public void RemoveHandler(RoutedEvent routedEvent, KeyEventHandler handler) => HandledKeyDown -= handler;
+
+        public void WheelPointer(Pointer pointer)
+        {
+            var args = RaisePointer(null, pointer, default, 0, handled: true);
+            _pointerHandlers.GetValueOrDefault(PointerWheelChangedEvent)?.Invoke(this, args);
         }
 
         public PointerRoutedEventArgs MovePointer(Pointer pointer, Point position, ulong timestamp, bool handled = false)
         {
             var args = RaisePointer(PointerMoved, pointer, position, timestamp, handled: handled);
-            HandledPointerMoved?.Invoke(this, args);
+            _pointerHandlers.GetValueOrDefault(PointerMovedEvent)?.Invoke(this, args);
             return args;
         }
 
@@ -107,8 +130,12 @@ namespace Windows.UI.Xaml
 
         public void EnterPointer(Pointer pointer, Point position) => RaisePointer(PointerEntered, pointer, position, 0);
 
-        public PointerRoutedEventArgs ReleasePointer(Pointer pointer, Point position = default, ulong timestamp = 0) =>
-            RaisePointer(PointerReleased, pointer, position, timestamp);
+        public PointerRoutedEventArgs ReleasePointer(Pointer pointer, Point position = default, ulong timestamp = 0)
+        {
+            var args = RaisePointer(PointerReleased, pointer, position, timestamp);
+            _pointerHandlers.GetValueOrDefault(PointerReleasedEvent)?.Invoke(this, args);
+            return args;
+        }
 
         public void CancelPointer(Pointer pointer) => RaisePointer(PointerCanceled, pointer, default, 0);
 
@@ -131,6 +158,7 @@ namespace Windows.UI.Xaml
             {
                 KeyDown?.Invoke(this, args);
             }
+            HandledKeyDown?.Invoke(this, args);
             return args;
         }
 

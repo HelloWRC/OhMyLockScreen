@@ -30,6 +30,7 @@
     <Compile Include="../../OhMyLockScreen.NativeHost/HttpSysQueueController.cs" Link="NativeHost/HttpSysQueueController.cs" />
     <Compile Include="../../OhMyLockScreen/MainPage.xaml.cs" Link="MainPage.xaml.cs" />
     <Compile Include="../../OhMyLockScreen/Views/ScenePreviewPage.xaml.cs" Link="Views/ScenePreviewPage.xaml.cs" />
+    <Compile Include="../../OhMyLockScreen/Views/SceneManagerPage.Oobe.cs" Link="Views/SceneManagerPage.Oobe.cs" />
     <Compile Include="../../OhMyLockScreen/SceneEditorPage.Tree.cs" Link="SceneEditorPage.Tree.cs" />
     <Compile Include="../../OhMyLockScreen/Helpers/DependenciesManifestLoader.cs" Link="Helpers/DependenciesManifestLoader.cs" />
     <Compile Include="../../OhMyLockScreen/Helpers/UI/DesktopBackdrop.cs" Link="Helpers/UI/DesktopBackdrop.cs" />

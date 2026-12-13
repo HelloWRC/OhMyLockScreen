@@ -28,6 +28,25 @@ for (var cycle = 0; cycle < 50; cycle++)
         Check(ReadSize(surface, heightKey) == 900,
             "VLC cannot read the updated render height.");
         Check(surface.Options.SequenceEqual(options), "Reading options or resizing replaced native resources.");
+        var presents = surface.SwapChain.LastPresentCount;
+        surface.FitFrame(800, 600);
+        using (var chain = surface.SwapChain.QueryInterface<SharpDX.DXGI.SwapChain2>())
+        {
+            var fit = chain.MatrixTransform;
+            Check(Math.Abs(fit.M11 - 600f / 1080) < 0.0001 && fit.M22 == fit.M11
+                && Math.Abs(fit.M31 + 400f / 3) < 0.001 && Math.Abs(fit.M32) < 0.001,
+                "Held frame did not center and fill using the actual 1920x1080 buffer.");
+            surface.FitFrame(3840, 1600);
+            fit = chain.MatrixTransform;
+            Check(fit.M11 == 2 && fit.M22 == 2 && fit.M31 == 0 && fit.M32 == -280,
+                "Held frame did not enlarge and center vertically.");
+            surface.FitFrame(960, 540);
+            fit = chain.MatrixTransform;
+            Check(fit.M11 == 0.5 && fit.M22 == 0.5 && fit.M31 == 0 && fit.M32 == 0,
+                "Held frame did not return to uncropped 16:9.");
+        }
+        Check(surface.SwapChain.LastPresentCount == presents + 3,
+            "Resizing updated the matrix without presenting the held frame.");
         surface.Trim();
     }
     finally

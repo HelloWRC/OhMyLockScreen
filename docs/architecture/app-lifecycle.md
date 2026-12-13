@@ -12,7 +12,10 @@
 
 ## 导航结构与设置页
 
-- 桌面启动进入场景管理器（`SceneManagerPage`），通过根 `Frame` 导航至场景编辑器、全屏预览页（`ScenePreviewPage`）、应用设置页与彩蛋页。
+- 桌面首次使用引导（`OobePage`）由 `Settings.IsOobeCompleted` 控制，旧配置缺少该字段时也会进入引导。重复激活保留当前步骤，退出后未完成的引导从欢迎页重来。通用设置中的「重新开始」会重置完成状态。锁屏视图始终独立进入 `MainPage`。
+- 完成或跳过引导后清空根 `Frame` 返回栈。选择开始编辑时新建场景并进入编辑器，空栈返回时保存并进入场景管理器。其余入口进入场景管理器（`SceneManagerPage`），按选择展开 Wallpaper Engine 导入抽屉或打开作品展示讨论区。以后桌面启动默认进入场景管理器。
+- 引导期间的 `.omls` 文件激活仍按窗口排队。引导结束后优先在场景管理器串行确认导入，队列处理完毕（含取消）后再执行本次引导选择的操作，返回缓存页面时不会重复执行。
+- 欢迎动画使用 CommunityToolkit UWP Lottie。重新从 Figma 导出时需为投影补齐取值为 0 的 `Shadow Only` 参数，否则解析器会拒绝整段动画。播放器不支持交集蒙版，屏幕渐变矩形需保留与蒙版一致的圆角。
 - 彩蛋入口仅在关于页版权行累计点击十次后静默触发，系统返回时回到关于页。
 - 应用设置页通过 `SettingsPageInfoAttribute` 与 `AddSettingsPage<T>` 注册，由 UWP `Frame` 实例化具有公开无参构造函数的 `SettingsPageBase` 子类。
 - 设置页通过 `SettingsPageBase.OpenDrawer` / `CloseDrawer` 使用 `OhMyLockScreen.Shared` 中的 `DrawerHost`，每个设置窗口拥有独立抽屉。

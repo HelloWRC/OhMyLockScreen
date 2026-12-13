@@ -106,6 +106,7 @@ if (args.Contains("--mcp-only"))
 
 if (args.Contains("--activation-only"))
 {
+    await InfrastructureTests.RunOobeAsync(RunAsync);
     await InfrastructureTests.RunActivationRoutingAsync(RunAsync);
     await InfrastructureTests.RunDesktopMicaBackdropAsync(RunAsync);
     await InfrastructureTests.RunFileActivationRoutingAsync(RunAsync);
@@ -272,6 +273,7 @@ if (args.Contains("--layout-only"))
     return;
 }
 
+await InfrastructureTests.RunOobeAsync(RunAsync);
 await InfrastructureTests.RunActivationRoutingAsync(RunAsync);
 await InfrastructureTests.RunDesktopMicaBackdropAsync(RunAsync);
 await InfrastructureTests.RunFileActivationRoutingAsync(RunAsync);

@@ -19,6 +19,9 @@ public partial class BackgroundSettings : ObservableObject
     [ObservableProperty]
     [property: SchemaAnnotation("仅 Mode=Video 时控制是否播放视频音频轨道。")]
     private bool _enableSound;
+    [ObservableProperty]
+    [property: SchemaAnnotation("仅 Mode=Video 时生效。视频只播放一遍，结束后保留末帧。")]
+    private bool _playOnce;
 
     private double _parallaxStrength = DefaultParallaxStrength;
 
@@ -36,7 +39,7 @@ public enum BackgroundMode
 {
     [SchemaAnnotation("无自定义背景；编辑器与预览显示当前系统锁屏壁纸作为参考。")]
     None,
-    [SchemaAnnotation("循环播放 BlobId 指定的本地视频作为动态背景。")]
+    [SchemaAnnotation("播放 BlobId 指定的本地视频作为动态背景，默认循环播放。")]
     Video,
     [SchemaAnnotation("使用 ImageBlobId 指定的图片，为空时自动读取当前系统锁屏壁纸。")]
     Image

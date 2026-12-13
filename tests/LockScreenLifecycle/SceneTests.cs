@@ -2115,8 +2115,9 @@ internal static class SceneTests
             Check(!reloaded.Layers[0].Children[0].Features.First(feature => feature.Id == "omls.features.layout.layout").IsEnabled,
                 "Persisted scene did not keep disabled IsEnabled state.");
         });
-        await runAsync("Manual launches open the editor; hosted launches and lock activations open the lock view", async () =>
+        await runAsync("Manual launches after OOBE open the manager; hosted launches and lock activations open the lock view", async () =>
         {
+            TestEnvironment.SeedCompletedOobe();
             var app = new App();
             var view = new InfrastructureTests.ViewContext();
             var window = view.Window;
@@ -2411,6 +2412,7 @@ internal static class SceneTests
             source.Author = "Tester";
             source.License = "MIT";
             source.PreviewImageBlobId = usedBlob;
+            source.Background.PlayOnce = true;
             fixture.Service.QueueSave(source);
             fixture.Service.FlushPending();
 
@@ -2434,6 +2436,10 @@ internal static class SceneTests
                     && names.Contains(unreferencedPath),
                     "Exported .omls archive dropped scene.json or blobs instead of exporting all blobs verbatim.");
                 var compressedBlob = zip.GetEntry(unreferencedPath)!;
+                using var reader = new StreamReader(zip.GetEntry("scene.json")!.Open());
+                var json = reader.ReadToEnd();
+                Check(!json.Contains("VideoIdlePauseMode") && !json.Contains("VideoIdleTimeoutMinutes"),
+                    "Global idle settings leaked into a scene package.");
                 Check(compressedBlob.CompressedLength < compressedBlob.Length,
                     "Export stored a compressible blob without reducing its size.");
                 Check(!names.Contains("scene.json.bak")
@@ -2452,6 +2458,7 @@ internal static class SceneTests
                 && imported.Description == source.Description
                 && imported.Author == source.Author
                 && imported.License == source.License
+                && imported.Background.PlayOnce
                 && imported.PreviewImageBlobId == usedBlob,
                 "Imported scene lost metadata or reused the source SceneId.");
 

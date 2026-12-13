@@ -19,6 +19,7 @@ internal sealed class VideoSwapChain : IDisposable
     private Device? _device;
     private DeviceContext? _context;
     private SwapChain1? _swapChain;
+    private bool _heldFrameCopied;
 
     internal SwapChain1 SwapChain => _swapChain ?? throw new ObjectDisposedException(nameof(VideoSwapChain));
 
@@ -87,6 +88,12 @@ internal sealed class VideoSwapChain : IDisposable
             chain.MatrixTransform = new RawMatrix3x2 { M11 = (float)(1 / scaleX), M22 = (float)(1 / scaleY) };
         }
 
+        SetRenderSize(width, height);
+    }
+
+    private void SetRenderSize(int width, int height)
+    {
+        _heldFrameCopied = false;
         var value = Marshal.AllocHGlobal(sizeof(int));
         try
         {
@@ -99,6 +106,43 @@ internal sealed class VideoSwapChain : IDisposable
         {
             Marshal.FreeHGlobal(value);
         }
+    }
+
+    internal void UpdateFullFrame(int width, int height, double panelWidth, double panelHeight)
+    {
+        SetRenderSize(width, height);
+        FitFrame(width, height, panelWidth, panelHeight);
+    }
+
+    internal void FitFrame(double panelWidth, double panelHeight)
+    {
+        // EndReached leaves the last presented buffer intact. VLC no longer services resize requests.
+        var buffer = SwapChain.Description1;
+        FitFrame(buffer.Width, buffer.Height, panelWidth, panelHeight);
+
+        // A new matrix becomes visible on Present. Mirror the last frame once so both flip buffers show it.
+        if (!_heldFrameCopied)
+        {
+            using var last = SwapChain.GetBackBuffer<Texture2D>(1);
+            using var next = SwapChain.GetBackBuffer<Texture2D>(0);
+            _context!.CopyResource(last, next);
+            _heldFrameCopied = true;
+        }
+
+        SwapChain.Present(0, PresentFlags.None);
+    }
+
+    private void FitFrame(int width, int height, double panelWidth, double panelHeight)
+    {
+        var scale = Math.Max(panelWidth / width, panelHeight / height);
+        using var chain = SwapChain.QueryInterface<SwapChain2>();
+        chain.MatrixTransform = new RawMatrix3x2
+        {
+            M11 = (float)scale,
+            M22 = (float)scale,
+            M31 = (float)((panelWidth - width * scale) / 2),
+            M32 = (float)((panelHeight - height * scale) / 2)
+        };
     }
 
     internal void Trim()

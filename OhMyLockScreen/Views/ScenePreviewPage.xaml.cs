@@ -28,6 +28,7 @@ public sealed partial class ScenePreviewPage : Page
         InitializeComponent();
         NavigationCacheMode = NavigationCacheMode.Disabled;
         RootScenePresenter.ParallaxInputSurface = this;
+        RootScenePresenter.VideoIdleTimeout = VideoIdlePolicy.Observe();
         RootScenePresenter.ShowSystemBackgroundPreview = true;
         _scenes = IAppHost.TryGetService<ISceneService>();
         _dismissal = new LockScreenDismissalController(
