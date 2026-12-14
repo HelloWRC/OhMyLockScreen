@@ -9,9 +9,21 @@ namespace OhMyLockScreen.Services.Scene;
 public sealed partial class SceneService : ISceneService, IDisposable
 {
     private const string SceneImportTemporaryPrefix = ".scene-import-";
+    private static readonly TimeSpan[] DefaultSnapshotRetryDelays =
+    [
+        TimeSpan.FromMilliseconds(20),
+        TimeSpan.FromMilliseconds(50),
+        TimeSpan.FromMilliseconds(100),
+        TimeSpan.FromMilliseconds(200),
+        TimeSpan.FromMilliseconds(400)
+    ];
     private readonly object _sync = new();
     private readonly SettingsService _settings;
     private readonly ILogger<SceneService> _logger;
+    private readonly Action<string, string> _replaceFile;
+    private readonly Action<string> _deleteTemporaryFile;
+    private readonly Action<TimeSpan> _retryDelay;
+    private readonly IReadOnlyList<TimeSpan> _retryDelays;
     private readonly Dictionary<Guid, SceneInfo> _scenes = [];
     private readonly Dictionary<Guid, byte[]> _pending = [];
     private readonly Dictionary<Guid, byte[]> _savedSnapshots = [];
@@ -23,11 +35,27 @@ public sealed partial class SceneService : ISceneService, IDisposable
     private bool _disposed;
     private bool _saveScheduled;
     public SceneService(SettingsService settings, ILogger<SceneService> logger, string dataPath)
+        : this(settings, logger, dataPath, replaceFile: null, deleteTemporaryFile: null, retryDelay: null, retryDelays: null)
+    {
+    }
+
+    internal SceneService(
+        SettingsService settings,
+        ILogger<SceneService> logger,
+        string dataPath,
+        Action<string, string>? replaceFile = null,
+        Action<string>? deleteTemporaryFile = null,
+        Action<TimeSpan>? retryDelay = null,
+        IReadOnlyList<TimeSpan>? retryDelays = null)
     {
         _settings = settings;
         _logger = logger;
         ScenesPath = Path.Combine(dataPath, "Scenes");
         _previewsPath = Path.Combine(dataPath, "ScenePreviews");
+        _replaceFile = replaceFile ?? ReplaceSnapshotFile;
+        _deleteTemporaryFile = deleteTemporaryFile ?? File.Delete;
+        _retryDelay = retryDelay ?? Thread.Sleep;
+        _retryDelays = retryDelays ?? DefaultSnapshotRetryDelays;
         _saveTimer = new Timer(_ => FlushPending(), null, Timeout.Infinite, Timeout.Infinite);
     }
 
@@ -333,21 +361,68 @@ public sealed partial class SceneService : ISceneService, IDisposable
         var temporaryPath = path + ".tmp";
         try
         {
-            using (var stream = new FileStream(temporaryPath, FileMode.Create, FileAccess.Write, FileShare.None))
-            {
-                stream.Write(snapshot);
-                stream.Flush(flushToDisk: true);
-            }
+            ExecuteWithTransientFileRetry(
+                () =>
+                {
+                    using var stream = new FileStream(temporaryPath, FileMode.Create, FileAccess.Write, FileShare.None);
+                    stream.Write(snapshot);
+                    stream.Flush(flushToDisk: true);
+                },
+                canRetry: () => !Directory.Exists(temporaryPath));
 
-            File.Move(temporaryPath, path, overwrite: true);
+            // Windows MoveFileEx can transiently fail with UnauthorizedAccessException or IOException
+            // while antivirus, search indexing, or another process briefly holds the target file.
+            ExecuteWithTransientFileRetry(
+                () => _replaceFile(temporaryPath, path),
+                canRetry: () => !Directory.Exists(path));
             _savedSnapshots[id] = snapshot;
         }
         finally
         {
-            if (File.Exists(temporaryPath))
+            TryDeleteTemporaryFile(temporaryPath);
+        }
+    }
+
+    private void ExecuteWithTransientFileRetry(Action action, Func<bool> canRetry)
+    {
+        for (var attempt = 0; ; attempt++)
+        {
+            try
             {
-                File.Delete(temporaryPath);
+                action();
+                return;
             }
+            catch (Exception exception) when (
+                attempt < _retryDelays.Count
+                && IsTransientFileLockException(exception)
+                && canRetry())
+            {
+                _retryDelay(_retryDelays[attempt]);
+            }
+        }
+    }
+
+    private static void ReplaceSnapshotFile(string sourcePath, string destinationPath) =>
+        File.Move(sourcePath, destinationPath, overwrite: true);
+
+    private static bool IsTransientFileLockException(Exception exception) =>
+        exception is UnauthorizedAccessException
+        || (exception is IOException and not FileNotFoundException and not DirectoryNotFoundException and not PathTooLongException);
+
+    private void TryDeleteTemporaryFile(string temporaryPath)
+    {
+        if (!File.Exists(temporaryPath))
+        {
+            return;
+        }
+
+        try
+        {
+            _deleteTemporaryFile(temporaryPath);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            _logger.LogWarning(exception, "清理临时场景快照文件失败：{Path}", temporaryPath);
         }
     }
 
