@@ -79,7 +79,7 @@ public sealed partial class DateComponent : DateComponentBase, ITextStyleTarget
     private void Refresh()
     {
         var now = _timeZoneResolver.GetNow(_timeProvider, Settings.UseCustomTimeZone, Settings.TimeZoneId);
-        var text = now.ToString("yyyy年M月d日 dddd", DateCulture);
+        DateComponentSettings.TryFormatDate(now, Settings.Format, DateCulture, out var text);
         if (DisplayText != text)
         {
             DisplayText = text;

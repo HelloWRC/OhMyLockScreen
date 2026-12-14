@@ -4,6 +4,47 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:local="using:OhMyLockScreen.Controls.Components">
     <StackPanel Style="{StaticResource EditorFormStyle}">
+        <Grid ColumnSpacing="4">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <TextBox
+                Header="日期格式"
+                PlaceholderText="yyyy年M月d日 dddd"
+                Text="{x:Bind Settings.Format, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+            <Button
+                Grid.Column="1"
+                VerticalAlignment="Bottom"
+                Style="{StaticResource EditorTransparentIconButtonStyle}"
+                AutomationProperties.Name="日期格式说明"
+                ToolTipService.ToolTip="日期格式说明">
+                <SymbolIcon Symbol="Help" />
+                <Button.Flyout>
+                    <Flyout>
+                        <StackPanel Spacing="8">
+                            <TextBlock Text="日期格式说明" Style="{ThemeResource BodyStrongTextBlockStyle}" />
+                            <TextBlock Text="yyyy / yy　四位 / 两位年份" />
+                            <TextBlock Text="MM / M　补零 / 不补零月份" />
+                            <TextBlock Text="dd / d　补零 / 不补零日期" />
+                            <TextBlock Text="dddd / ddd　完整 / 缩写星期" />
+                            <TextBlock Text="用单引号 '...' 或反斜杠 \ 可转义字面字符" />
+                            <TextBlock Text="示例　yyyy年M月d日 dddd" IsTextSelectionEnabled="True" />
+                        </StackPanel>
+                    </Flyout>
+                </Button.Flyout>
+            </Button>
+        </Grid>
+        <TextBlock
+            Text="格式字符串无效，当前显示默认格式。"
+            Style="{ThemeResource CaptionTextBlockStyle}"
+            Foreground="{ThemeResource SystemFillColorCriticalBrush}"
+            TextWrapping="Wrap"
+            Visibility="{x:Bind InvalidFormatVisibility(Settings.Format), Mode=OneWay}" />
+        <Rectangle
+            Height="1"
+            Margin="0,4"
+            Fill="{ThemeResource DividerStrokeColorDefaultBrush}" />
         <local:TimeZoneSettingsControl
             UseCustomTimeZone="{x:Bind Settings.UseCustomTimeZone, Mode=TwoWay}"
             TimeZoneId="{x:Bind Settings.TimeZoneId, Mode=TwoWay}" />

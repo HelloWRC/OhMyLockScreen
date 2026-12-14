@@ -1,3 +1,4 @@
+using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using OhMyLockScreen.Shared.Abstractions.Models.Scene;
 using OhMyLockScreen.Shared.Attributes.Schema;
@@ -8,10 +9,44 @@ namespace OhMyLockScreen.Models.Scene;
 [AutoJsonTypeName("omls.date")]
 public partial class DateComponentSettings : ObservableObject, IComponentSettings
 {
+    public const string DefaultFormat = "yyyy年M月d日 dddd";
+    private static readonly CultureInfo DefaultCulture = CultureInfo.GetCultureInfo("zh-CN");
+
+    [ObservableProperty]
+    [property: SchemaAnnotation("日期格式化字符串（遵循 .NET DateTimeOffset 标准或自定义格式），留空或无效时回退为默认格式 yyyy年M月d日 dddd。")]
+    private string _format = DefaultFormat;
     [ObservableProperty]
     [property: SchemaAnnotation("为 true 时按 TimeZoneId 指定的时区显示日期；为 false 时跟随系统时区。")]
     private bool _useCustomTimeZone;
     [ObservableProperty]
     [property: SchemaAnnotation("自定义时区标识符（支持 Windows 或 IANA 时区 ID），仅在 UseCustomTimeZone 为 true 时生效。")]
     private string _timeZoneId = "";
+
+    public static bool IsValidFormat(string? format, IFormatProvider? formatProvider = null) =>
+        TryFormatDate(DateTimeOffset.UnixEpoch, format, formatProvider ?? DefaultCulture, out _);
+
+    public static bool TryFormatDate(
+        DateTimeOffset value,
+        string? format,
+        IFormatProvider? formatProvider,
+        out string formatted)
+    {
+        var provider = formatProvider ?? DefaultCulture;
+        if (string.IsNullOrWhiteSpace(format))
+        {
+            formatted = value.ToString(DefaultFormat, provider);
+            return true;
+        }
+
+        try
+        {
+            formatted = value.ToString(format, provider);
+            return true;
+        }
+        catch (FormatException)
+        {
+            formatted = value.ToString(DefaultFormat, provider);
+            return false;
+        }
+    }
 }

@@ -616,6 +616,71 @@ internal static class ComponentTests
                 "Reloading date component did not refresh back to system local date.");
             component.Unload();
         });
+        run("Date custom format string updates display text and safely falls back when empty or invalid", () =>
+        {
+            var timeProvider = new ManualDateTimeProvider
+            {
+                UtcNow = new DateTimeOffset(2026, 10, 22, 15, 59, 59, TimeSpan.Zero)
+            };
+            var factory = CreateTimeHost(timeProvider).Services.GetRequiredService<IComponentsService>();
+            var settings = new DateComponentSettings();
+            Check(settings.Format == DateComponentSettings.DefaultFormat && DateComponentSettings.IsValidFormat(settings.Format),
+                "Date format should default to the standard Chinese date format.");
+
+            var legacySettings = JsonSerializer.Deserialize<DateComponentSettings>("{}")!;
+            Check(legacySettings.Format == DateComponentSettings.DefaultFormat,
+                "Legacy date settings without Format must fall back to the default format.");
+
+            var component = (DateComponent)factory.CreateComponent(new ComponentSettings
+            {
+                Id = DateComponent.Id,
+                Settings = settings
+            })!;
+            component.Load();
+            Check(component.DisplayText == "2026年10月22日 星期四",
+                "Date component did not render with the default format.");
+
+            settings.Format = "yyyy/MM/dd ddd";
+            Check(DateComponentSettings.IsValidFormat(settings.Format) && component.DisplayText == "2026/10/22 周四",
+                "Custom date format did not refresh the displayed text.");
+
+            settings.Format = "M月d日";
+            Check(component.DisplayText == "10月22日",
+                "Short custom date format did not update the displayed text.");
+
+            settings.Format = "D";
+            var expectedLongDate = timeProvider.GetLocalNow().ToString("D", System.Globalization.CultureInfo.GetCultureInfo("zh-CN"));
+            Check(DateComponentSettings.IsValidFormat(settings.Format) && component.DisplayText == expectedLongDate,
+                "Standard .NET date format specifier did not work.");
+
+            settings.UseCustomTimeZone = true;
+            settings.TimeZoneId = "Tokyo Standard Time";
+            settings.Format = "yyyy-MM-dd";
+            Check(component.DisplayText == "2026-10-23",
+                "Custom date format did not combine with custom time zone.");
+
+            settings.Format = "";
+            Check(DateComponentSettings.IsValidFormat(settings.Format) && component.DisplayText == "2026年10月23日 星期五",
+                "Empty date format should fall back to default format without being flagged invalid.");
+
+            settings.Format = "   ";
+            Check(DateComponentSettings.IsValidFormat(settings.Format) && component.DisplayText == "2026年10月23日 星期五",
+                "Whitespace date format should fall back to default format without being flagged invalid.");
+
+            settings.Format = "%";
+            Check(!DateComponentSettings.IsValidFormat(settings.Format) && component.DisplayText == "2026年10月23日 星期五",
+                "Invalid single-character date format should be flagged invalid and fall back to default format.");
+
+            settings.Format = "'unclosed";
+            Check(!DateComponentSettings.IsValidFormat(settings.Format) && component.DisplayText == "2026年10月23日 星期五",
+                "Unclosed literal in date format should be flagged invalid and fall back to default format.");
+
+            settings.Format = "yyyy.MM.dd";
+            Check(DateComponentSettings.IsValidFormat(settings.Format) && component.DisplayText == "2026.10.23",
+                "Recovering from an invalid date format did not update the displayed text.");
+
+            component.Unload();
+        });
         run("Shared settings update each presenter on its owning view and ignore detached queued changes", () =>
         {
             var host = CreateHost();

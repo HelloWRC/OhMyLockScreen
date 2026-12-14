@@ -807,6 +807,7 @@ internal static class SceneTests
             clock.UseCustomTimeZone = true;
             clock.TimeZoneId = "Tokyo Standard Time";
             var date = ((ContainerComponentSettings)scene.Layers[0].Children[0].Settings!).Children[1].GetSettings<DateComponentSettings>();
+            date.Format = "yyyy/MM/dd ddd";
             date.UseCustomTimeZone = true;
             date.TimeZoneId = "America/New_York";
             scene.Background.EnableSound = true;
@@ -820,6 +821,7 @@ internal static class SceneTests
             var restoredDateSettings = restoredDate.GetSettings<DateComponentSettings>();
             Check(restoredClock.ShowSeconds && restoredClock.UseCustomTimeZone && restoredClock.TimeZoneId == "Tokyo Standard Time" &&
                 loaded.Background.EnableSound && restoredDate.Id == DateComponent.Id &&
+                restoredDateSettings.Format == "yyyy/MM/dd ddd" &&
                 restoredDateSettings.UseCustomTimeZone && restoredDateSettings.TimeZoneId == "America/New_York",
                 "Nested component/background settings were lost.");
             Check(File.ReadAllText(Path.Combine(fixture.Service.GetSceneDirectory(scene.SceneId), "scene.json")).Contains('\n'), "Scene JSON is not formatted.");
