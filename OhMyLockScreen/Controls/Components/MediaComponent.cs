@@ -2,6 +2,7 @@ using OhMyLockScreen.Models.Scene;
 using OhMyLockScreen.Shared.Abstractions.Services.Media;
 using OhMyLockScreen.Shared.Attributes.Scene;
 using OhMyLockScreen.Shared.Controls.MediaControls;
+using OhMyLockScreen.Shared.Controls.UI;
 using OhMyLockScreen.Shared.Models.Media;
 using OhMyLockScreen.Shared.Abstractions.Models.Scene;
 using OhMyLockScreen.Shared.Models.FeatureHost;
@@ -90,7 +91,7 @@ public sealed class MediaComponent : MediaComponentBase<MediaComponentSettings>
             _root.Width = 48;
             _root.Height = 48;
             _root.HorizontalAlignment = HorizontalAlignment.Left;
-            _root.Children.Add(new FluentIcons.Uwp.FluentIcon
+            _root.Children.Add(new ViewFluentIcon
             {
                 Icon = FluentIcons.Common.Icon.MusicNote1,
                 FontSize = 16,
