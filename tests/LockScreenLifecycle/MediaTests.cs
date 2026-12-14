@@ -21,7 +21,10 @@ using OhMyLockScreen.Models.Scene;
 using OhMyLockScreen.Services.Media;
 using OhMyLockScreen.Shared;
 using OhMyLockScreen.Shared.Abstractions.Services.Media;
+using FluentIcons.Common;
 using OhMyLockScreen.Shared.Controls.Scene;
+using OhMyLockScreen.Shared.Controls.UI;
+using Windows.UI.Xaml.Media;
 using OhMyLockScreen.Shared.Helpers;
 using OhMyLockScreen.Shared.Helpers.Serialization;
 using OhMyLockScreen.Shared.Helpers.UI;
@@ -363,6 +366,60 @@ internal static class MediaTests
             Check(new MediaComponentSettings().HideWhenNoMedia && new MediaCoverComponentSettings().HideWhenNoMedia,
                 "New media settings did not default to hiding.");
             Check(!File.ReadAllText(path).Contains("IsEditing"), "Editing context leaked into settings.");
+        });
+
+        run("ViewFluentIcon creates independent per-instance FontFamily objects and lockscreen components avoid raw FluentIcon", () =>
+        {
+            var iconFontProperty = typeof(ViewFluentIcon).GetProperty("IconFont", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            var first = new ViewFluentIcon { Icon = Icon.MusicNote1, IconSize = IconSize.Resizable };
+            var second = new ViewFluentIcon { Icon = Icon.MusicNote1, IconSize = IconSize.Resizable };
+            var firstFont = (FontFamily)iconFontProperty.GetValue(first)!;
+            var secondFont = (FontFamily)iconFontProperty.GetValue(second)!;
+            Check(!ReferenceEquals(firstFont, secondFont), "ViewFluentIcon shared a FontFamily instance across icons.");
+            Check(firstFont.Source == "ms-appx:///FluentIcons.Uwp/Assets/FluentSystemIcons-Size20.otf#Fluent System Icons Size20",
+                $"Unexpected default ViewFluentIcon font: {firstFont.Source}");
+
+            first.IconVariant = IconVariant.Light;
+            var lightFont = (FontFamily)iconFontProperty.GetValue(first)!;
+            Check(!ReferenceEquals(firstFont, lightFont)
+                && lightFont.Source == "ms-appx:///FluentIcons.Uwp/Assets/FluentSystemIcons-Size32.otf#Fluent System Icons Size32",
+                $"Unexpected light ViewFluentIcon font: {lightFont.Source}");
+
+            first.IconSize = IconSize.Size24;
+            var sizedFont = (FontFamily)iconFontProperty.GetValue(first)!;
+            Check(sizedFont.Source == "ms-appx:///FluentIcons.Uwp/Assets/FluentSystemIcons-Size24.otf#Fluent System Icons Size24",
+                $"Unexpected sized ViewFluentIcon font: {sizedFont.Source}");
+
+            var repoRoot = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", ".."));
+            var mediaComponentSource = File.ReadAllText(Path.Combine(repoRoot, "OhMyLockScreen", "Controls", "Components", "MediaComponent.cs"));
+            Check(mediaComponentSource.Contains("new ViewFluentIcon", StringComparison.Ordinal)
+                && !mediaComponentSource.Contains("FluentIcons.Uwp.FluentIcon", StringComparison.Ordinal),
+                "MediaComponent must use ViewFluentIcon instead of raw FluentIcons.Uwp.FluentIcon.");
+
+            string[] lockscreenControlDirs =
+            [
+                Path.Combine(repoRoot, "OhMyLockScreen", "Controls", "Components"),
+                Path.Combine(repoRoot, "OhMyLockScreen.Shared", "Controls", "Media"),
+                Path.Combine(repoRoot, "OhMyLockScreen.Shared", "Controls", "Weather"),
+                Path.Combine(repoRoot, "OhMyLockScreen.Shared", "Controls", "Scene")
+            ];
+            foreach (var dir in lockscreenControlDirs)
+            {
+                foreach (var file in Directory.EnumerateFiles(dir, "*.*", SearchOption.AllDirectories))
+                {
+                    var name = Path.GetFileName(file);
+                    if (name.Contains("SettingsControl", StringComparison.Ordinal)
+                        || name.Contains("Drawer", StringComparison.Ordinal)
+                        || (!file.EndsWith(".cs", StringComparison.OrdinalIgnoreCase) && !file.EndsWith(".xaml", StringComparison.OrdinalIgnoreCase)))
+                    {
+                        continue;
+                    }
+
+                    var content = File.ReadAllText(file);
+                    Check(!content.Contains("FluentIcons.Uwp", StringComparison.Ordinal),
+                        $"Lockscreen control {Path.GetRelativePath(repoRoot, file)} must not reference FluentIcons.Uwp directly; use ViewFluentIcon.");
+                }
+            }
         });
     }
 
