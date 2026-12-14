@@ -92,6 +92,10 @@ public sealed partial class SceneEditorViewModel : ObservableObject, IDisposable
     private SceneSelectionGeometry _hoverGeometry;
     [ObservableProperty]
     private bool _showHover;
+    [ObservableProperty]
+    private bool _showAlignmentGuides;
+    public ObservableCollection<CanvasGuideLine> AlignmentGuideLines { get; } = [];
+    public ObservableCollection<CanvasGuideBadge> AlignmentGuideBadges { get; } = [];
     public ObservableCollection<SceneTreeItem> Roots { get; } = [];
     public ObservableCollection<InspectorSection> InspectorSections { get; } = [];
     public IReadOnlyList<ComponentRegisterInfo> Library => _components.Registered;
@@ -204,6 +208,52 @@ public sealed partial class SceneEditorViewModel : ObservableObject, IDisposable
             _graph ??= new ObservableSettingsGraph(scene, OnSceneChanged);
             SyncMetadataFromScene(scene);
             RefreshSaveStatus();
+        }
+    }
+
+    internal void SetAlignmentGuides(
+        IReadOnlyList<CanvasGuideLine> lines,
+        IReadOnlyList<CanvasGuideBadge> badges)
+    {
+        SyncCollection(AlignmentGuideLines, lines);
+        SyncCollection(AlignmentGuideBadges, badges);
+        ShowAlignmentGuides = lines.Count > 0 || badges.Count > 0;
+    }
+
+    internal void ClearAlignmentGuides()
+    {
+        if (AlignmentGuideLines.Count > 0)
+        {
+            AlignmentGuideLines.Clear();
+        }
+
+        if (AlignmentGuideBadges.Count > 0)
+        {
+            AlignmentGuideBadges.Clear();
+        }
+
+        ShowAlignmentGuides = false;
+    }
+
+    private static void SyncCollection<T>(ObservableCollection<T> target, IReadOnlyList<T> source)
+    {
+        var common = Math.Min(target.Count, source.Count);
+        for (var i = 0; i < common; i++)
+        {
+            if (!EqualityComparer<T>.Default.Equals(target[i], source[i]))
+            {
+                target[i] = source[i];
+            }
+        }
+
+        while (target.Count > source.Count)
+        {
+            target.RemoveAt(target.Count - 1);
+        }
+
+        for (var i = common; i < source.Count; i++)
+        {
+            target.Add(source[i]);
         }
     }
 
@@ -1264,6 +1314,21 @@ public readonly record struct SceneSelectionGeometry(
     public double RotationHandleCenterY => RotationHandle.Y;
     public double RotationHandleX => RotationHandle.X - HandleHalfSize;
     public double RotationHandleY => RotationHandle.Y - HandleHalfSize;
+}
+
+public sealed record CanvasGuideLine(
+    double X1,
+    double Y1,
+    double X2,
+    double Y2);
+
+public sealed record CanvasGuideBadge(
+    double BoxLeft,
+    double BoxTop,
+    string Label)
+{
+    public const double ContainerWidth = 80;
+    public const double ContainerHeight = 20;
 }
 
 public sealed class InspectorSection : ObservableObject, IDisposable

@@ -269,6 +269,7 @@ if (args.Contains("--feature-only"))
 if (args.Contains("--layout-only"))
 {
     LayoutTests.Run(Run);
+    AlignmentSnappingTests.Run(Run);
     Console.WriteLine($"All {passed} layout checks passed using temporary settings and simulated UWP panels.");
     return;
 }
@@ -310,6 +311,7 @@ StrokeFeatureTests.Run(Run);
 ShadowFeatureTests.Run(Run);
 OpacityFeatureTests.Run(Run);
 LayoutTests.Run(Run);
+AlignmentSnappingTests.Run(Run);
 EditorConverterTests.Run(Run);
 SceneTests.RunListMotion(Run);
 SceneTests.RunPreviewCardMotion(Run);

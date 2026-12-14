@@ -162,7 +162,11 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
     private bool _dragPresenterHitTestVisible;
     private LayoutKind _dragKind;
     private Rect _startBounds;
+    private Rect _dragVisualStartBounds;
     private Rect _layoutArea;
+    private BrushEditorMatrix _dragPanelToViewport = BrushEditorMatrix.Identity;
+    private IReadOnlyList<Rect> _dragSnapSiblings = [];
+    private bool _canSnapResize;
     private ResizeCorner _resizeCorner;
     private (Point TopLeft, Point TopRight, Point BottomRight, Point BottomLeft)? _lastSelectionQuad;
     private SceneTreeItem? _draggedTreeItem;
@@ -1869,7 +1873,12 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
         _layoutArea = GetLayoutArea(panel, target);
         // 在自动创建布局特性改变对齐或边距之前读取未变换布局边界。
         _startBounds = SceneLayoutEditing.GetLayoutBounds(target, panel, _layoutArea);
+        _dragVisualStartBounds = GetElementPanelBounds(target, panel, _layoutArea, _startBounds);
         _dragViewportToPanel = TryGetTransform(SceneViewport, panel);
+        _dragPanelToViewport = SceneTransformEditing.FromGeneralTransform(TryGetTransform(panel, SceneViewport));
+        _dragSnapSiblings = _dragKind is LayoutKind.Grid or LayoutKind.Canvas
+            ? CollectSnapSiblings(panel, target)
+            : [];
         _dragLayout = stackMove ? null : ViewModel.GetLayout(create: true);
         if (resizing)
         {
@@ -1877,10 +1886,13 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
             _resizeLinearInverse = transform != null && SceneTransformEditing.TryGetLinearInverse(transform, out var inverse)
                 ? inverse
                 : null;
+            _canSnapResize = _dragKind is LayoutKind.Grid or LayoutKind.Canvas
+                && IsAxisAlignedUnitScale(transform);
         }
         else
         {
             _resizeLinearInverse = null;
+            _canSnapResize = false;
         }
 
         _dragStart = args.GetCurrentPoint(SceneViewport).Position;
@@ -2019,19 +2031,24 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
                 }
                 break;
             case CanvasDragMode.Move:
+                var moveShift = IsShiftPressed(args);
+                var rawMovePoint = point;
                 point = ConstrainMove(args, point);
                 _dragChanged |= point.X != _dragStart.X || point.Y != _dragStart.Y;
                 if (_dragKind is LayoutKind.StackPanel or LayoutKind.WrapPanel)
                 {
+                    ViewModel.ClearAlignmentGuides();
                     ReorderStack(point);
                 }
                 else
                 {
-                    ApplyDragLayout(point, resizing: false);
+                    var snapX = !moveShift || Math.Abs(rawMovePoint.X - _dragStart.X) >= Math.Abs(rawMovePoint.Y - _dragStart.Y);
+                    var snapY = !moveShift || Math.Abs(rawMovePoint.X - _dragStart.X) < Math.Abs(rawMovePoint.Y - _dragStart.Y);
+                    ApplyDragLayout(point, resizing: false, bypassSnap: IsControlPressed(args), snapX, snapY);
                 }
                 break;
             case CanvasDragMode.Resize:
-                ApplyDragLayout(point, resizing: true);
+                ApplyDragLayout(point, resizing: true, bypassSnap: IsControlPressed(args), snapX: _canSnapResize, snapY: _canSnapResize);
                 break;
         }
 
@@ -2039,7 +2056,7 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
         args.Handled = true;
     }
 
-    private void ApplyDragLayout(Point point, bool resizing)
+    private void ApplyDragLayout(Point point, bool resizing, bool bypassSnap, bool snapX, bool snapY)
     {
         if (_dragLayout == null)
         {
@@ -2062,20 +2079,20 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
         {
             if (_resizeCorner is ResizeCorner.TopLeft or ResizeCorner.BottomLeft)
             {
-                left = Math.Min(right - 8, left + deltaX);
+                left = Math.Min(right - SceneAlignmentSnapping.MinResizeSize, left + deltaX);
             }
             else
             {
-                right = Math.Max(left + 8, right + deltaX);
+                right = Math.Max(left + SceneAlignmentSnapping.MinResizeSize, right + deltaX);
             }
 
             if (_resizeCorner is ResizeCorner.TopLeft or ResizeCorner.TopRight)
             {
-                top = Math.Min(bottom - 8, top + deltaY);
+                top = Math.Min(bottom - SceneAlignmentSnapping.MinResizeSize, top + deltaY);
             }
             else
             {
-                bottom = Math.Max(top + 8, bottom + deltaY);
+                bottom = Math.Max(top + SceneAlignmentSnapping.MinResizeSize, bottom + deltaY);
             }
         }
         else
@@ -2088,10 +2105,65 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
 
         if (_dragKind is LayoutKind.StackPanel or LayoutKind.WrapPanel)
         {
+            ViewModel.ClearAlignmentGuides();
             SceneLayoutEditing.ResizeInStack(_dragLayout, right - left, bottom - top);
         }
         else
         {
+            if (!bypassSnap && (snapX || snapY))
+            {
+                var (thresholdX, thresholdY) = SceneAlignmentSnapping.ComputePanelThresholds(_dragPanelToViewport);
+                if (!resizing)
+                {
+                    var candidateVisual = new Rect(
+                        _dragVisualStartBounds.X + deltaX,
+                        _dragVisualStartBounds.Y + deltaY,
+                        _dragVisualStartBounds.Width,
+                        _dragVisualStartBounds.Height);
+                    var snap = SceneAlignmentSnapping.SnapMove(
+                        candidateVisual,
+                        _layoutArea,
+                        _dragSnapSiblings,
+                        thresholdX,
+                        thresholdY,
+                        snapX,
+                        snapY);
+                    var snapOffsetX = snap.SnappedBounds.X - candidateVisual.X;
+                    var snapOffsetY = snap.SnappedBounds.Y - candidateVisual.Y;
+                    left += snapOffsetX;
+                    right += snapOffsetX;
+                    top += snapOffsetY;
+                    bottom += snapOffsetY;
+                    UpdateAlignmentGuides(snap);
+                }
+                else
+                {
+                    var visualOffsetX = _dragVisualStartBounds.X - (_layoutArea.X + _startBounds.X);
+                    var visualOffsetY = _dragVisualStartBounds.Y - (_layoutArea.Y + _startBounds.Y);
+                    var candidatePanel = new Rect(
+                        _layoutArea.X + left + visualOffsetX,
+                        _layoutArea.Y + top + visualOffsetY,
+                        right - left,
+                        bottom - top);
+                    var snap = SceneAlignmentSnapping.SnapResize(
+                        candidatePanel,
+                        _layoutArea,
+                        _dragSnapSiblings,
+                        _resizeCorner,
+                        thresholdX,
+                        thresholdY);
+                    left = snap.SnappedBounds.Left - _layoutArea.X - visualOffsetX;
+                    top = snap.SnappedBounds.Top - _layoutArea.Y - visualOffsetY;
+                    right = snap.SnappedBounds.Right - _layoutArea.X - visualOffsetX;
+                    bottom = snap.SnappedBounds.Bottom - _layoutArea.Y - visualOffsetY;
+                    UpdateAlignmentGuides(snap);
+                }
+            }
+            else
+            {
+                ViewModel.ClearAlignmentGuides();
+            }
+
             SceneLayoutEditing.ApplyBounds(
                 _dragLayout,
                 left,
@@ -2104,6 +2176,96 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
                 _dragKind == LayoutKind.Canvas,
                 _dragLayout.IsAutoAlignment);
         }
+    }
+
+    private void UpdateAlignmentGuides(in SceneAlignmentSnapping.SnapResult snap)
+    {
+        var (lines, badges) = SceneAlignmentSnapping.BuildOverlayData(snap, _dragPanelToViewport);
+        ViewModel.SetAlignmentGuides(lines, badges);
+    }
+
+    private IReadOnlyList<Rect> CollectSnapSiblings(Panel panel, ComponentPresenter excluded)
+    {
+        List<Rect> siblings = [];
+        foreach (var child in panel.Children.OfType<ComponentPresenter>())
+        {
+            if (ReferenceEquals(child, excluded)
+                || child.Visibility != Visibility.Visible
+                || child.ActualWidth <= 0
+                || child.ActualHeight <= 0)
+            {
+                continue;
+            }
+
+            if (child.Settings is { } settings && ViewModel.FindItem(settings) is { IsEffectivelyHidden: true })
+            {
+                continue;
+            }
+
+            if (TryGetTransform(child, panel) is not { } transform)
+            {
+                continue;
+            }
+
+            try
+            {
+                var bounds = transform.TransformBounds(new Rect(0, 0, child.ActualWidth, child.ActualHeight));
+                if (double.IsFinite(bounds.X) && double.IsFinite(bounds.Y)
+                    && double.IsFinite(bounds.Width) && double.IsFinite(bounds.Height)
+                    && bounds.Width > 0 && bounds.Height > 0)
+                {
+                    siblings.Add(bounds);
+                }
+            }
+            catch
+            {
+            }
+        }
+
+        return siblings;
+    }
+
+    private static Rect GetElementPanelBounds(
+        FrameworkElement element,
+        Panel panel,
+        Rect fallbackArea,
+        Rect fallbackLocalBounds)
+    {
+        if (element.ActualWidth > 0 && element.ActualHeight > 0 && TryGetTransform(element, panel) is { } transform)
+        {
+            try
+            {
+                var bounds = transform.TransformBounds(new Rect(0, 0, element.ActualWidth, element.ActualHeight));
+                if (double.IsFinite(bounds.X) && double.IsFinite(bounds.Y)
+                    && double.IsFinite(bounds.Width) && double.IsFinite(bounds.Height))
+                {
+                    return bounds;
+                }
+            }
+            catch
+            {
+            }
+        }
+
+        return new Rect(
+            fallbackArea.X + fallbackLocalBounds.X,
+            fallbackArea.Y + fallbackLocalBounds.Y,
+            fallbackLocalBounds.Width,
+            fallbackLocalBounds.Height);
+    }
+
+    private static bool IsAxisAlignedUnitScale(TransformFeatureSettings? transform)
+    {
+        if (transform == null)
+        {
+            return true;
+        }
+
+        var linear = SceneTransformEditing.BuildLinear(transform);
+        return Math.Abs(linear.M12) < 1e-4
+            && Math.Abs(linear.M21) < 1e-4
+            && Math.Abs(Math.Abs(linear.M11) - 1) < 1e-4
+            && Math.Abs(Math.Abs(linear.M22) - 1) < 1e-4;
     }
 
     private void UpdateHover(PointerRoutedEventArgs args)
@@ -2579,7 +2741,11 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
         _resizeLinearInverse = null;
         _dragPanel = null;
         _dragViewportToPanel = null;
+        _dragPanelToViewport = BrushEditorMatrix.Identity;
+        _dragSnapSiblings = [];
+        _canSnapResize = false;
         _dragChanged = false;
+        ViewModel.ClearAlignmentGuides();
         if (_dragPresenter != null)
         {
             _dragPresenter.IsHitTestVisible = _dragPresenterHitTestVisible;

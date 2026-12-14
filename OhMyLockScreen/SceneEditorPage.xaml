@@ -494,6 +494,70 @@
                         StrokeThickness="2"
                         Visibility="{x:Bind ViewModel.ShowTransformHandles, Mode=OneWay, Converter={StaticResource BooleanVisibilityConverter}}" />
                 </Canvas>
+                <Grid
+                    x:Name="AlignmentGuideOverlay"
+                    IsHitTestVisible="False"
+                    Visibility="{x:Bind ViewModel.ShowAlignmentGuides, Mode=OneWay, Converter={StaticResource BooleanVisibilityConverter}}">
+                    <ItemsControl
+                        ItemsSource="{x:Bind ViewModel.AlignmentGuideLines, Mode=OneWay}"
+                        IsHitTestVisible="False">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <Canvas />
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="vm:CanvasGuideLine">
+                                <Line
+                                    X1="{x:Bind X1}"
+                                    Y1="{x:Bind Y1}"
+                                    X2="{x:Bind X2}"
+                                    Y2="{x:Bind Y2}"
+                                    Stroke="{StaticResource EditorAlignmentGuideBrush}"
+                                    StrokeThickness="1"
+                                    IsHitTestVisible="False" />
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <ItemsControl
+                        ItemsSource="{x:Bind ViewModel.AlignmentGuideBadges, Mode=OneWay}"
+                        IsHitTestVisible="False">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <Canvas />
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="vm:CanvasGuideBadge">
+                                <Grid
+                                    Width="80"
+                                    Height="20"
+                                    IsHitTestVisible="False">
+                                    <Grid.RenderTransform>
+                                        <TranslateTransform
+                                            X="{x:Bind BoxLeft}"
+                                            Y="{x:Bind BoxTop}" />
+                                    </Grid.RenderTransform>
+                                    <Border
+                                        HorizontalAlignment="Center"
+                                        VerticalAlignment="Center"
+                                        Padding="4,1"
+                                        CornerRadius="3"
+                                        Background="{StaticResource EditorAlignmentGuideBrush}"
+                                        IsHitTestVisible="False">
+                                        <TextBlock
+                                            Text="{x:Bind Label}"
+                                            FontSize="10"
+                                            FontWeight="SemiBold"
+                                            Foreground="{StaticResource EditorAlignmentGuideBadgeForegroundBrush}"
+                                            LineHeight="12"
+                                            IsHitTestVisible="False" />
+                                    </Border>
+                                </Grid>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </Grid>
                 <!-- 编辑态由透明层接管输入，避免组件内容参与命中测试。 -->
                 <Border
                     x:Name="EditorInteractionLayer"

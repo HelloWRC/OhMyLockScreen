@@ -12,6 +12,12 @@
         x:Key="InverseBooleanConverter" />
     <local:BooleanVisibilityConverter
         x:Key="BooleanVisibilityConverter" />
+    <SolidColorBrush
+        x:Key="EditorAlignmentGuideBrush"
+        Color="#F24822" />
+    <SolidColorBrush
+        x:Key="EditorAlignmentGuideBadgeForegroundBrush"
+        Color="#FFFFFF" />
     <Style
         x:Key="EditorFormStyle"
         TargetType="StackPanel">
