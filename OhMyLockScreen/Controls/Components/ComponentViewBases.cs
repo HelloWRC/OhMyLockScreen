@@ -11,9 +11,11 @@ public abstract class TextComponentBase : ComponentBase<TextComponentSettings>;
 public abstract class ClockComponentBase : ComponentBase<ClockComponentSettings>;
 public abstract class DateComponentBase : ComponentBase<DateComponentSettings>;
 public abstract class ContainerComponentBase : ComponentBase<ContainerComponentSettings>;
+public abstract class ViewboxComponentBase : ComponentBase<ViewboxComponentSettings>;
 public abstract class TextSettingsControlBase : ControlWithSettingsBase<TextComponentSettings>;
 public abstract class ClockSettingsControlBase : ControlWithSettingsBase<ClockComponentSettings>;
 public abstract class ContainerSettingsControlBase : ControlWithSettingsBase<ContainerComponentSettings>;
+public abstract class ViewboxSettingsControlBase : ControlWithSettingsBase<ViewboxComponentSettings>;
 
 public abstract class CountdownComponentBase : ComponentBase<CountdownComponentSettings>
 {

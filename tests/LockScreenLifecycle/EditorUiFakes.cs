@@ -45,6 +45,7 @@ namespace OhMyLockScreen.Controls.Components
     public sealed class ClockSettingsControl : ClockSettingsControlBase;
     public sealed class CountdownSettingsControl : CountdownSettingsControlBase;
     public sealed class ContainerSettingsControl : ContainerSettingsControlBase;
+    public sealed class ViewboxSettingsControl : ViewboxSettingsControlBase;
     internal sealed class TestCompiledBindings(Action update)
     {
         internal void Update() => update();
@@ -135,6 +136,33 @@ namespace OhMyLockScreen.Controls.Components
             Bindings = new TestCompiledBindings(() =>
             {
                 layout.Settings = Settings;
+                layout.ItemsSource = Settings.Children;
+            });
+        }
+    }
+
+    public sealed partial class ViewboxComponent
+    {
+        private new TestCompiledBindings Bindings { get; set; } = null!;
+
+        private void InitializeComponent()
+        {
+            var layout = new OhMyLockScreen.Shared.Controls.Scene.LayoutControl();
+            var viewbox = new Windows.UI.Xaml.Controls.Viewbox { Child = layout };
+            var root = new Windows.UI.Xaml.Controls.Grid();
+            root.Children.Add(viewbox);
+            Content = root;
+            Bindings = new TestCompiledBindings(() =>
+            {
+                viewbox.HorizontalAlignment = Settings.EffectiveHorizontalAlignment;
+                viewbox.VerticalAlignment = Settings.EffectiveVerticalAlignment;
+                viewbox.Stretch = Settings.Stretch;
+                viewbox.StretchDirection = Settings.StretchDirection;
+                layout.Width = Settings.EffectiveBaseWidth;
+                layout.Height = Settings.EffectiveBaseHeight;
+                layout.BlobUriConverter = BlobUriConverter;
+                layout.IsEditing = IsEditing;
+                layout.Settings = GridLayoutSettings;
                 layout.ItemsSource = Settings.Children;
             });
         }

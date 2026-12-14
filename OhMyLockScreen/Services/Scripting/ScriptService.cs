@@ -496,6 +496,7 @@ internal sealed class ScriptService : IScriptService, IDisposable
             typeof(AcrylicBackgroundSource),
             typeof(CompositionColorSpace),
             typeof(Windows.UI.Xaml.Media.Stretch),
+            typeof(StretchDirection),
             typeof(AlignmentX),
             typeof(AlignmentY),
             typeof(Point),

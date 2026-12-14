@@ -1206,6 +1206,8 @@ namespace Windows.UI.Xaml.Controls
         {
             get; set;
         }
+        public Windows.UI.Xaml.Media.Stretch Stretch { get; set; } = Windows.UI.Xaml.Media.Stretch.Uniform;
+        public StretchDirection StretchDirection { get; set; } = StretchDirection.Both;
     }
 
     public sealed partial class TextBlock : FrameworkElement

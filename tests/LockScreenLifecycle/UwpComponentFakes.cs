@@ -533,6 +533,13 @@ namespace Windows.UI.Xaml.Controls
         Uniform,
         UniformToFill
     }
+
+    public enum StretchDirection
+    {
+        UpOnly,
+        DownOnly,
+        Both
+    }
 }
 
 namespace Windows.UI.Xaml.Documents

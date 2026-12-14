@@ -154,6 +154,7 @@ public sealed partial class App
         services.AddComponent<AudioSpectrumComponent, AudioSpectrumSettingsControl>();
         services.AddComponent<WebView2Component, WebView2SettingsControl>();
         services.AddComponent<ContainerComponent, ContainerSettingsControl>();
+        services.AddComponent<ViewboxComponent, ViewboxSettingsControl>();
         services.AddComponent<MediaComponent, MediaSettingsControl>();
         services.AddComponent<MediaTextComponent, MediaTextSettingsControl>();
         services.AddComponent<MediaControllerComponent, MediaControllerSettingsControl>();

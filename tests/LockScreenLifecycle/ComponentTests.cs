@@ -588,6 +588,110 @@ internal static class ComponentTests
             var info = resolver.GetTypeInfo(typeof(IComponentSettings), new JsonSerializerOptions())!;
             Check(info.PolymorphismOptions!.DerivedTypes.All(type => !type.DerivedType.IsAbstract && !type.DerivedType.ContainsGenericParameters), "Discovery registered non-concrete settings.");
         });
+        run("Viewbox container validates defaults, base size resolution, hierarchy, persistence, and rendering bindings", () =>
+        {
+            var services = new ServiceCollection();
+            services.AddLogging();
+            services.AddSingleton<IComponentsService, ComponentsService>();
+            services.AddComponent<ViewboxComponent, ViewboxSettingsControl>();
+            services.AddComponent<TextComponent>();
+            using var provider = services.BuildServiceProvider();
+            var registry = provider.GetRequiredService<ComponentRegistryService>();
+            var factory = provider.GetRequiredService<IComponentsService>();
+            var info = registry.Find(ViewboxComponent.Id)!;
+            Check(info.IsComponentContainer && info.ClientSettingsType == typeof(ViewboxComponentSettings) && info.SettingsType == typeof(ViewboxSettingsControl),
+                "Viewbox component was not registered as a container with its settings control.");
+
+            var model = info.CreateSettings();
+            var settings = model.GetSettings<ViewboxComponentSettings>();
+            Check(settings.BaseWidth == ViewboxComponentSettings.DefaultBaseWidth
+                && settings.BaseHeight == ViewboxComponentSettings.DefaultBaseHeight
+                && !settings.IsAutoBaseWidth
+                && !settings.IsAutoBaseHeight
+                && settings.Stretch == Windows.UI.Xaml.Media.Stretch.Uniform
+                && settings.StretchDirection == StretchDirection.Both
+                && settings.AlignmentX == Windows.UI.Xaml.Media.AlignmentX.Center
+                && settings.AlignmentY == Windows.UI.Xaml.Media.AlignmentY.Center
+                && settings.EffectiveHorizontalAlignment == HorizontalAlignment.Center
+                && settings.EffectiveVerticalAlignment == VerticalAlignment.Center
+                && settings.EffectiveBaseWidth == ViewboxComponentSettings.DefaultBaseWidth
+                && settings.EffectiveBaseHeight == ViewboxComponentSettings.DefaultBaseHeight,
+                "Viewbox default settings were unexpected.");
+
+            var changed = new List<string>();
+            settings.PropertyChanged += (_, args) => changed.Add(args.PropertyName ?? string.Empty);
+            settings.IsAutoBaseWidth = true;
+            settings.BaseHeight = -10;
+            settings.AlignmentX = Windows.UI.Xaml.Media.AlignmentX.Left;
+            settings.AlignmentY = Windows.UI.Xaml.Media.AlignmentY.Bottom;
+            Check(double.IsNaN(settings.EffectiveBaseWidth) && double.IsNaN(settings.EffectiveBaseHeight)
+                && settings.EffectiveHorizontalAlignment == HorizontalAlignment.Left
+                && settings.EffectiveVerticalAlignment == VerticalAlignment.Bottom
+                && changed.Contains(nameof(ViewboxComponentSettings.EffectiveBaseWidth))
+                && changed.Contains(nameof(ViewboxComponentSettings.EffectiveBaseHeight))
+                && changed.Contains(nameof(ViewboxComponentSettings.EffectiveHorizontalAlignment))
+                && changed.Contains(nameof(ViewboxComponentSettings.EffectiveVerticalAlignment)),
+                "Viewbox effective dimensions or alignment did not update as expected.");
+
+            settings.IsAutoBaseWidth = false;
+            settings.BaseWidth = 640;
+            settings.BaseHeight = 360;
+            settings.Stretch = Windows.UI.Xaml.Media.Stretch.UniformToFill;
+            settings.StretchDirection = StretchDirection.DownOnly;
+            settings.AlignmentX = Windows.UI.Xaml.Media.AlignmentX.Right;
+            settings.AlignmentY = Windows.UI.Xaml.Media.AlignmentY.Top;
+
+            var child = registry.Find(TextComponent.Id)!.CreateSettings();
+            child.GetSettings<TextComponentSettings>().Text = "scaled";
+            Check(SceneHierarchyEditing.CanAccept(model, child) && ReferenceEquals(SceneHierarchyEditing.GetChildren(model), settings.Children),
+                "Viewbox container did not integrate with scene hierarchy editing.");
+            settings.Children.Add(child);
+
+            var component = (ViewboxComponent)factory.CreateComponent(model)!;
+            var root = (Grid)component.Content!;
+            var viewbox = (Viewbox)root.Children.Single();
+            var layout = (LayoutControl)viewbox.Child!;
+            Check(viewbox.Stretch == Windows.UI.Xaml.Media.Stretch.UniformToFill
+                && viewbox.StretchDirection == StretchDirection.DownOnly
+                && viewbox.HorizontalAlignment == HorizontalAlignment.Right
+                && viewbox.VerticalAlignment == VerticalAlignment.Top
+                && layout.Width == 640
+                && layout.Height == 360
+                && layout.Settings?.Kind == LayoutKind.Grid
+                && ReferenceEquals(layout.ItemsSource, settings.Children),
+                "Viewbox component did not bind stretch parameters, alignment, base size, and fixed grid layout.");
+
+            AutoJsonPolymorphicRegistrationHelper.DiscoverAndRegisterForAssembly(typeof(ViewboxComponentSettings).Assembly);
+            var scene = new SceneSettings { Layers = [new LayerSettings { Children = [model] }] };
+            var path = Path.Combine(ApplicationData.Current.LocalFolder.Path, "viewbox-scene.json");
+            ConfigureFileHelper.SaveConfig(path, scene);
+            var restored = ConfigureFileHelper.LoadConfigUnWrapped<SceneSettings>(path);
+            var restoredModel = restored.Layers.Single().Children.Single();
+            var restoredSettings = restoredModel.GetSettings<ViewboxComponentSettings>();
+            var json = File.ReadAllText(path);
+            Check(!json.Contains(nameof(ViewboxComponentSettings.EffectiveBaseWidth))
+                && !json.Contains(nameof(ViewboxComponentSettings.EffectiveBaseHeight))
+                && !json.Contains(nameof(ViewboxComponentSettings.EffectiveHorizontalAlignment))
+                && !json.Contains(nameof(ViewboxComponentSettings.EffectiveVerticalAlignment))
+                && restoredModel.Id == ViewboxComponent.Id
+                && restoredSettings.BaseWidth == 640
+                && restoredSettings.BaseHeight == 360
+                && !restoredSettings.IsAutoBaseWidth
+                && !restoredSettings.IsAutoBaseHeight
+                && restoredSettings.Stretch == Windows.UI.Xaml.Media.Stretch.UniformToFill
+                && restoredSettings.StretchDirection == StretchDirection.DownOnly
+                && restoredSettings.AlignmentX == Windows.UI.Xaml.Media.AlignmentX.Right
+                && restoredSettings.AlignmentY == Windows.UI.Xaml.Media.AlignmentY.Top
+                && restoredSettings.Children.Single().GetSettings<TextComponentSettings>().Text == "scaled",
+                "Viewbox settings and children did not round trip through serialization.");
+
+            var copy = ConfigureFileHelper.CopyObject(restored);
+            var copiedModel = copy.Layers.Single().Children.Single();
+            var copiedSettings = copiedModel.GetSettings<ViewboxComponentSettings>();
+            Check(!ReferenceEquals(copiedSettings, restoredSettings)
+                && copiedSettings.Children.Single().GetSettings<TextComponentSettings>().Text == "scaled",
+                "Copying a scene containing a Viewbox container shared settings or lost children.");
+        });
     }
 
     private static IHost CreateHost()
