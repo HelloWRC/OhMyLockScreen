@@ -130,7 +130,10 @@ public sealed class SceneListMotionController(ItemsRepeater repeater)
         // 先解除 Offset 隐式动画并停止旧过渡，防止首次布局或复用元素从 (0, 0) / 旧槽位飞入。
         visual.ImplicitAnimations = null;
         visual.StopAnimation(OffsetPropertyName);
-        visual.StopAnimation(TranslationPropertyName);
+        if (HasTranslationProperty(visual))
+        {
+            visual.StopAnimation(TranslationPropertyName);
+        }
         visual.StopAnimation(OpacityPropertyName);
         _armedCards.Remove(element);
         _activeEntranceTokens.Remove(element);
@@ -345,15 +348,18 @@ public sealed class SceneListMotionController(ItemsRepeater repeater)
         var visual = ElementCompositionPreview.GetElementVisual(element);
         visual.ImplicitAnimations = null;
         visual.StopAnimation(OffsetPropertyName);
-        visual.StopAnimation(TranslationPropertyName);
         visual.StopAnimation(OpacityPropertyName);
         visual.Opacity = 1f;
 
-        if (visual.Properties.TryGetVector3(TranslationPropertyName, out _) == CompositionGetValueStatus.Succeeded)
+        if (HasTranslationProperty(visual))
         {
+            visual.StopAnimation(TranslationPropertyName);
             visual.Properties.InsertVector3(TranslationPropertyName, Vector3.Zero);
         }
     }
+
+    private static bool HasTranslationProperty(Visual visual) =>
+        visual.Properties.TryGetVector3(TranslationPropertyName, out _) == CompositionGetValueStatus.Succeeded;
 
     private void EnsureCompositionResources(Compositor compositor)
     {
