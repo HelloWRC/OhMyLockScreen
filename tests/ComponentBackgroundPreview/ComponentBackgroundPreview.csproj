@@ -60,6 +60,10 @@
     <Compile Include="../../OhMyLockScreen/Services/Scene/ComponentsService.cs" Link="Services/ComponentsService.cs" />
     <Compile Include="../../OhMyLockScreen/Models/Scene/*.cs" Link="Models/Scene/%(Filename)%(Extension)" />
     <Compile Include="../../OhMyLockScreen/Controls/Components/*Component.xaml.cs" Link="Controls/Components/%(Filename)%(Extension)" />
+    <Compile Include="../../OhMyLockScreen/Controls/Components/CountdownSettingsControl.xaml.cs" Link="Controls/Components/CountdownSettingsControl.xaml.cs" />
+    <Page Include="../../OhMyLockScreen/Controls/Components/CountdownSettingsControl.xaml" Link="Controls/Components/CountdownSettingsControl.xaml" />
+    <Compile Include="../../OhMyLockScreen/Controls/Components/CountdownTextStyleSettingsControl.xaml.cs" Link="Controls/Components/CountdownTextStyleSettingsControl.xaml.cs" />
+    <Page Include="../../OhMyLockScreen/Controls/Components/CountdownTextStyleSettingsControl.xaml" Link="Controls/Components/CountdownTextStyleSettingsControl.xaml" />
     <Compile Include="../../OhMyLockScreen/Controls/Components/ComponentViewBases.cs" Link="Controls/Components/ComponentViewBases.cs" />
     <Compile Include="../../OhMyLockScreen/Controls/Components/TextDefaultFeaturesProviders.cs" Link="Controls/Components/TextDefaultFeaturesProviders.cs" />
     <Compile Include="../../OhMyLockScreen/Controls/Components/Media*.cs" Link="Controls/Components/%(Filename)%(Extension)" />

@@ -66,6 +66,12 @@ public sealed partial class App : Application
 
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
+        if (args.Arguments == "countdown")
+        {
+            LaunchCountdownPreview();
+            return;
+        }
+
         if (args.Arguments == "ruleset")
         {
             LaunchRulesetPreview();

@@ -148,6 +148,7 @@ public sealed partial class App
         services.AddComponent<TextComponent, TextSettingsControl>();
         services.AddComponent<ClockComponent, ClockSettingsControl>();
         services.AddComponent<DateComponent>();
+        services.AddComponent<CountdownComponent, CountdownSettingsControl>();
         services.AddComponent<WeatherComponent, WeatherComponentSettingsControl>();
         services.AddComponent<SystemStatusComponent, SystemStatusSettingsControl>();
         services.AddComponent<AudioSpectrumComponent, AudioSpectrumSettingsControl>();

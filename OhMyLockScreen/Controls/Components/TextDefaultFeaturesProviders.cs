@@ -28,6 +28,11 @@ public sealed class DateDefaultFeaturesProvider : IComponentDefaultFeaturesProvi
     public IEnumerable<FeatureInfo> CreateDefaultFeatures() => [TextDefaults.Size(24)];
 }
 
+public sealed class CountdownDefaultFeaturesProvider : IComponentDefaultFeaturesProvider
+{
+    public IEnumerable<FeatureInfo> CreateDefaultFeatures() => new[] { TextDefaults.Size(16) };
+}
+
 internal static class TextDefaults
 {
     internal static FeatureInfo Size(double size) => new()

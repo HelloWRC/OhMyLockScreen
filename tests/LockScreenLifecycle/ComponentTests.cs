@@ -33,6 +33,7 @@ internal static class ComponentTests
     internal static void Run(Action<string, Action> run)
     {
         ComponentDefaultFeaturesTests.Run(run);
+        CountdownTests.Run(run);
         run("WebView2 settings round-trip and passive content disables the whole presenter", () =>
         {
             var services = new ServiceCollection();

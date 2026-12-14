@@ -3,6 +3,7 @@ using OhMyLockScreen.Shared.Abstractions.Controls;
 using OhMyLockScreen.Shared.Abstractions.Controls.Scene;
 using OhMyLockScreen.Shared.Controls.Scene;
 using Windows.UI.Xaml;
+using Windows.UI.Xaml.Media;
 
 namespace OhMyLockScreen.Controls.Components;
 // UWP XAML roots require concrete, non-generic type names.
@@ -13,6 +14,34 @@ public abstract class ContainerComponentBase : ComponentBase<ContainerComponentS
 public abstract class TextSettingsControlBase : ControlWithSettingsBase<TextComponentSettings>;
 public abstract class ClockSettingsControlBase : ControlWithSettingsBase<ClockComponentSettings>;
 public abstract class ContainerSettingsControlBase : ControlWithSettingsBase<ContainerComponentSettings>;
+
+public abstract class CountdownComponentBase : ComponentBase<CountdownComponentSettings>
+{
+    public static readonly DependencyProperty ThemeAccentProperty = DependencyProperty.Register(
+        nameof(ThemeAccent), typeof(Brush), typeof(CountdownComponentBase),
+        new PropertyMetadata(null, (sender, _) => ((CountdownComponentBase)sender).OnThemeAccentChanged()));
+
+    protected abstract void OnThemeAccentChanged();
+
+    public Brush? ThemeAccent
+    {
+        get => (Brush?)GetValue(ThemeAccentProperty);
+        set => SetValue(ThemeAccentProperty, value);
+    }
+}
+
+public abstract class CountdownSettingsControlBase : ControlWithSettingsBase<CountdownComponentSettings>, ISceneBlobContextTarget
+{
+    public SceneBlobUriConverter? BlobUriConverter
+    {
+        get;
+        set
+        {
+            field = value;
+            OnPropertyChanged(nameof(BlobUriConverter));
+        }
+    }
+}
 
 public abstract class WebView2SettingsControlBase : ControlWithSettingsBase<WebView2ComponentSettings>, ISceneBlobContextTarget
 {

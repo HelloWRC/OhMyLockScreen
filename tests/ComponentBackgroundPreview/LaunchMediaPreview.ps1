@@ -1,5 +1,5 @@
 param(
-    [ValidateSet('media', 'system-status', 'spectrum', 'scene-blobs', 'auto-preview', 'webview2', 'webview2-missing-runtime', 'acrylic-foreground', 'ruleset', 'clock-flash', 'shadow', 'opacity', 'stroke', 'scene-list-motion', 'scene-preview-card', 'parallax', 'static-background', 'theme', 'theme-light-cold-start')]
+    [ValidateSet('media', 'system-status', 'spectrum', 'scene-blobs', 'auto-preview', 'webview2', 'webview2-missing-runtime', 'acrylic-foreground', 'ruleset', 'clock-flash', 'countdown', 'shadow', 'opacity', 'stroke', 'scene-list-motion', 'scene-preview-card', 'parallax', 'static-background', 'theme', 'theme-light-cold-start')]
     [string]$Scenario = 'media'
 )
 

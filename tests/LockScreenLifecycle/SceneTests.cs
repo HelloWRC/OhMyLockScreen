@@ -2399,6 +2399,35 @@ internal static class SceneTests
                 "Reloading lost scene metadata.");
         });
 
+        await runAsync("Countdown image accents resolve in independently copied and imported scenes", async () =>
+        {
+            using var fixture = new Fixture();
+            var source = fixture.Service.Create("倒计时");
+            using var image = new MemoryStream("countdown-image"u8.ToArray());
+            var blob = await fixture.Blobs.ImportAsync(source.SceneId, image);
+            var brush = new ImageBrush();
+            SceneImageBrush.SetBlobId(brush, blob);
+            source.Layers[0].Children.Add(new ComponentSettings
+            {
+                Id = CountdownComponent.Id,
+                Settings = new CountdownComponentSettings { AccentBrush = brush, EmphasizeEventName = true }
+            });
+            fixture.Service.QueueSave(source);
+            fixture.Service.FlushPending();
+            using var package = new MemoryStream();
+            await fixture.Service.ExportAsync(source.SceneId, package);
+            package.Position = 0;
+            var imported = await fixture.Service.ImportAsync(package);
+            foreach (var copy in new[] { imported, fixture.Service.Duplicate(source.SceneId) })
+            {
+                var settings = copy.Layers[0].Children.Last().GetSettings<CountdownComponentSettings>();
+                Check(settings.EmphasizeEventName && settings.AccentBrush is ImageBrush accent
+                    && SceneImageBrush.GetBlobId(accent) == blob
+                    && File.Exists(fixture.Blobs.GetBlobFilePath(copy.SceneId, blob)),
+                    "The countdown lost its image or scene-local blob after copy/import.");
+            }
+        });
+
         await runAsync(".omls export packs all blobs verbatim and import validates integrity into a new scene", async () =>
         {
             using var fixture = new Fixture();

@@ -1,0 +1,137 @@
+<local:CountdownComponentBase
+    x:Class="OhMyLockScreen.Controls.Components.CountdownComponent"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="using:OhMyLockScreen.Controls.Components"
+    xmlns:muxc="using:Microsoft.UI.Xaml.Controls"
+    ThemeAccent="{ThemeResource AccentFillColorDefaultBrush}"
+    Loaded="OnLoaded"
+    Unloaded="OnUnloaded">
+    <Grid SizeChanged="OnContentSizeChanged">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="Auto" />
+            <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
+        <!-- 承接文本特性绑定，避免连接词启用自定义样式时覆盖供各部分继承的上级属性。 -->
+        <TextBlock x:Name="InheritedText" Visibility="Collapsed" />
+
+        <!-- Canvas 只预留宽度，避免进度环反向撑高自动尺寸的组件。 -->
+        <Canvas
+            Width="{x:Bind RingSize, Mode=OneWay}"
+            Margin="0,0,8,0"
+            Visibility="{x:Bind RingVisibility(Settings.ProgressMode), Mode=OneWay}">
+            <Viewbox
+                x:Name="Ring"
+                Width="{x:Bind RingSize, Mode=OneWay}"
+                Height="{x:Bind RingSize, Mode=OneWay}"
+                Stretch="Uniform">
+                <Grid Width="100" Height="100">
+                    <muxc:ProgressRing
+                        Width="100"
+                        Height="100"
+                        IsActive="True"
+                        IsIndeterminate="False"
+                        Value="{x:Bind Progress, Mode=OneWay}"
+                        Visibility="{x:Bind NativeRingVisibility(ResolvedAccent, Settings.EmphasizeProgress), Mode=OneWay}"
+                        Foreground="{x:Bind ProgressBrush(ThemeAccent, ResolvedAccent, Settings.EmphasizeProgress), Mode=OneWay}" />
+                    <!-- WinUI 的动画进度环只能为动画图层着纯色。 -->
+                    <Grid Visibility="{x:Bind CustomRingVisibility(ResolvedAccent, Settings.EmphasizeProgress), Mode=OneWay}">
+                        <Ellipse Stroke="{ThemeResource ProgressRingBackgroundThemeBrush}" StrokeThickness="8" />
+                        <Ellipse
+                            Visibility="{x:Bind IsFull(Progress), Mode=OneWay}"
+                            Stroke="{x:Bind ResolvedAccent, Mode=OneWay}"
+                            StrokeThickness="8" />
+                        <Path
+                            Visibility="{x:Bind ShowArc(Progress), Mode=OneWay}"
+                            Stroke="{x:Bind ResolvedAccent, Mode=OneWay}"
+                            StrokeThickness="8"
+                            StrokeStartLineCap="Round"
+                            StrokeEndLineCap="Round">
+                            <Path.Data>
+                                <PathGeometry>
+                                    <PathFigure StartPoint="50,4" IsClosed="False">
+                                        <ArcSegment
+                                            Size="46,46"
+                                            Point="{x:Bind ArcEnd(Progress), Mode=OneWay}"
+                                            IsLargeArc="{x:Bind IsLargeArc(Progress), Mode=OneWay}"
+                                            SweepDirection="Clockwise" />
+                                    </PathFigure>
+                                </PathGeometry>
+                            </Path.Data>
+                        </Path>
+                    </Grid>
+                </Grid>
+            </Viewbox>
+        </Canvas>
+
+        <Grid Grid.Column="1" VerticalAlignment="Center">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+            <StackPanel
+                x:Name="TextParts"
+                VerticalAlignment="Center"
+                Orientation="{x:Bind Direction(Settings.Multiline), Mode=OneWay}"
+                Spacing="{x:Bind TextSpacing(Settings.Multiline, Settings.ProgressMode), Mode=OneWay}">
+                <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                    <TextBlock
+                        x:Name="Prefix"
+                        Text="距离"
+                        VerticalAlignment="Center"
+                        Visibility="{x:Bind ConnectorVisibility(Settings.Compact), Mode=OneWay}"
+                        LineHeight="{x:Bind PartLineHeight(Settings.CustomizeConnectorsText, InheritedText.LineHeight), Mode=OneWay}"
+                        LineStackingStrategy="{x:Bind PartLineStrategy(Settings.CustomizeConnectorsText, InheritedText.LineStackingStrategy), Mode=OneWay}"
+                        TextAlignment="{x:Bind PartAlignment(Settings.CustomizeConnectorsText, InheritedText.TextAlignment), Mode=OneWay}"
+                        TextDecorations="{x:Bind PartDecorations(Settings.CustomizeConnectorsText, InheritedText.TextDecorations), Mode=OneWay}" />
+                    <TextBlock
+                        x:Name="EventText"
+                        Text="{x:Bind Settings.EventName, Mode=OneWay}"
+                        VerticalAlignment="Center"
+                        LineHeight="{x:Bind PartLineHeight(Settings.CustomizeEventNameText, InheritedText.LineHeight), Mode=OneWay}"
+                        LineStackingStrategy="{x:Bind PartLineStrategy(Settings.CustomizeEventNameText, InheritedText.LineStackingStrategy), Mode=OneWay}"
+                        TextAlignment="{x:Bind PartAlignment(Settings.CustomizeEventNameText, InheritedText.TextAlignment), Mode=OneWay}"
+                        TextDecorations="{x:Bind PartDecorations(Settings.CustomizeEventNameText, InheritedText.TextDecorations), Mode=OneWay}" />
+                    <TextBlock
+                        x:Name="ConnectorText"
+                        Text="{x:Bind Settings.Connector, Mode=OneWay}"
+                        VerticalAlignment="Center"
+                        Visibility="{x:Bind Prefix.Visibility, Mode=OneWay}"
+                        LineHeight="{x:Bind PartLineHeight(Settings.CustomizeConnectorsText, InheritedText.LineHeight), Mode=OneWay}"
+                        LineStackingStrategy="{x:Bind PartLineStrategy(Settings.CustomizeConnectorsText, InheritedText.LineStackingStrategy), Mode=OneWay}"
+                        TextAlignment="{x:Bind PartAlignment(Settings.CustomizeConnectorsText, InheritedText.TextAlignment), Mode=OneWay}"
+                        TextDecorations="{x:Bind PartDecorations(Settings.CustomizeConnectorsText, InheritedText.TextDecorations), Mode=OneWay}" />
+                </StackPanel>
+                <TextBlock
+                    x:Name="ValueText"
+                    Text="{x:Bind DisplayText, Mode=OneWay}"
+                    VerticalAlignment="Center"
+                    LineHeight="{x:Bind PartLineHeight(Settings.CustomizeCountdownText, InheritedText.LineHeight), Mode=OneWay}"
+                    LineStackingStrategy="{x:Bind PartLineStrategy(Settings.CustomizeCountdownText, InheritedText.LineStackingStrategy), Mode=OneWay}"
+                    TextAlignment="{x:Bind PartAlignment(Settings.CustomizeCountdownText, InheritedText.TextAlignment), Mode=OneWay}"
+                    TextDecorations="{x:Bind PartDecorations(Settings.CustomizeCountdownText, InheritedText.TextDecorations), Mode=OneWay}" />
+            </StackPanel>
+            <Grid
+                Grid.Row="{x:Bind BarRow(Settings.Multiline), Mode=OneWay}"
+                Grid.Column="{x:Bind BarColumn(Settings.Multiline), Mode=OneWay}"
+                Grid.ColumnSpan="{x:Bind BarColumnSpan(Settings.Multiline), Mode=OneWay}"
+                Margin="{x:Bind BarMargin(Settings.Multiline), Mode=OneWay}"
+                Height="{x:Bind BarHeight(Settings.Multiline), Mode=OneWay}"
+                Visibility="{x:Bind BarVisibility(Settings.ProgressMode), Mode=OneWay}">
+                <!-- 单行按内容测量时预留设计稿宽度，进度条本身始终铺满实际分配的网格。 -->
+                <Border Width="220" Height="0" Visibility="{x:Bind SingleLineVisibility(Settings.Multiline), Mode=OneWay}" />
+                <muxc:ProgressBar
+                    x:Name="Bar"
+                    MinWidth="0"
+                    HorizontalAlignment="Stretch"
+                    VerticalAlignment="Stretch"
+                    Foreground="{x:Bind ProgressBrush(ThemeAccent, ResolvedAccent, Settings.EmphasizeProgress), Mode=OneWay}"
+                    Value="{x:Bind Progress, Mode=OneWay}" />
+            </Grid>
+        </Grid>
+    </Grid>
+</local:CountdownComponentBase>

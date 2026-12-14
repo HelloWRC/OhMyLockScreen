@@ -3,6 +3,7 @@ namespace Windows.UI.Text
 {
     public static class FontWeights
     {
+        public static FontWeight Normal => new() { Weight = 400 };
         public static FontWeight Bold => new() { Weight = 700 };
     }
 }
@@ -42,6 +43,7 @@ namespace OhMyLockScreen.Controls.Components
 {
     public sealed class TextSettingsControl : TextSettingsControlBase;
     public sealed class ClockSettingsControl : ClockSettingsControlBase;
+    public sealed class CountdownSettingsControl : CountdownSettingsControlBase;
     public sealed class ContainerSettingsControl : ContainerSettingsControlBase;
     internal sealed class TestCompiledBindings(Action update)
     {
@@ -62,6 +64,23 @@ namespace OhMyLockScreen.Controls.Components
             {
                 text.SetBinding(Windows.UI.Xaml.Controls.TextBlock.TextProperty, new Windows.UI.Xaml.Data.Binding { Source = Settings, Path = new Windows.UI.Xaml.PropertyPath(nameof(Settings.Text)), Mode = Windows.UI.Xaml.Data.BindingMode.OneWay });
             });
+        }
+    }
+
+    public sealed partial class CountdownComponent
+    {
+        private Windows.UI.Xaml.Controls.TextBlock InheritedText { get; } = new();
+        internal Windows.UI.Xaml.Controls.TextBlock Prefix { get; } = new();
+        internal Windows.UI.Xaml.Controls.TextBlock EventText { get; } = new();
+        internal Windows.UI.Xaml.Controls.TextBlock ValueText { get; } = new();
+        internal Windows.UI.Xaml.Controls.TextBlock ConnectorText { get; } = new();
+        private new TestCompiledBindings Bindings { get; } = new(() => { });
+
+        private void InitializeComponent()
+        {
+            Content = Prefix;
+            Loaded += OnLoaded;
+            Unloaded += OnUnloaded;
         }
     }
 

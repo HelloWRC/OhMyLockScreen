@@ -1,0 +1,88 @@
+<UserControl
+    x:Class="OhMyLockScreen.Controls.Components.CountdownTextStyleSettingsControl"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:icons="using:FluentIcons.Uwp"
+    xmlns:muxc="using:Microsoft.UI.Xaml.Controls">
+    <Grid ColumnSpacing="4">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="Auto" />
+            <ColumnDefinition Width="*" />
+            <ColumnDefinition Width="Auto" />
+        </Grid.ColumnDefinitions>
+
+        <VisualStateManager.VisualStateGroups>
+            <VisualStateGroup>
+                <VisualState x:Name="CustomizingDisabled">
+                    <VisualState.StateTriggers>
+                        <StateTrigger IsActive="{x:Bind IsNotCustomizing(IsCustomizing), Mode=OneWay}" />
+                    </VisualState.StateTriggers>
+                    <VisualState.Setters>
+                        <Setter Target="FontSizeIcon.Foreground" Value="{ThemeResource TextFillColorDisabledBrush}" />
+                    </VisualState.Setters>
+                </VisualState>
+            </VisualStateGroup>
+        </VisualStateManager.VisualStateGroups>
+
+        <CheckBox
+            x:Name="CustomizeCheckBox"
+            MinWidth="0"
+            MinHeight="0"
+            Height="32"
+            Padding="0"
+            VerticalAlignment="Bottom"
+            IsChecked="{x:Bind ToNullable(IsCustomizing), Mode=TwoWay, BindBack=SetIsCustomizing}"
+            ToolTipService.ToolTip="自定义文本样式"
+            AutomationProperties.Name="{x:Bind CustomizeAutomationName(Label), Mode=OneWay}" />
+
+        <StackPanel Grid.Column="1" Spacing="1">
+            <TextBlock Text="{x:Bind Label, Mode=OneWay}" />
+            <Grid ColumnSpacing="6">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <icons:FluentIcon
+                    x:Name="FontSizeIcon"
+                    Icon="TextFontSize"
+                    FontSize="20"
+                    VerticalAlignment="Center"
+                    Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
+                <muxc:NumberBox
+                    x:Name="FontSizeBox"
+                    Grid.Column="1"
+                    Style="{StaticResource EditorNumberStyle}"
+                    Minimum="1"
+                    Maximum="512"
+                    IsEnabled="{x:Bind IsCustomizing, Mode=OneWay}"
+                    ToolTipService.ToolTip="字号"
+                    AutomationProperties.Name="{x:Bind FontSizeAutomationName(Label), Mode=OneWay}"
+                    Value="{x:Bind FontSizeValue, Mode=TwoWay, Converter={StaticResource FiniteNumberConverter}}" />
+            </Grid>
+        </StackPanel>
+
+        <StackPanel
+            Grid.Column="2"
+            Orientation="Horizontal"
+            Spacing="2"
+            VerticalAlignment="Bottom">
+            <ToggleButton
+                x:Name="BoldButton"
+                Style="{StaticResource EditorTransparentIconToggleButtonStyle}"
+                IsEnabled="{x:Bind IsCustomizing, Mode=OneWay}"
+                IsChecked="{x:Bind ToNullable(IsBold), Mode=TwoWay, BindBack=SetIsBold}"
+                ToolTipService.ToolTip="加粗"
+                AutomationProperties.Name="{x:Bind BoldAutomationName(Label), Mode=OneWay}">
+                <icons:FluentIcon Icon="TextBold" FontSize="16" />
+            </ToggleButton>
+            <ToggleButton
+                x:Name="EmphasizeButton"
+                Style="{StaticResource EditorTransparentIconToggleButtonStyle}"
+                IsChecked="{x:Bind ToNullable(IsEmphasized), Mode=TwoWay, BindBack=SetIsEmphasized}"
+                ToolTipService.ToolTip="使用强调色"
+                AutomationProperties.Name="{x:Bind EmphasizeAutomationName(Label), Mode=OneWay}">
+                <icons:FluentIcon Icon="ColorFill" FontSize="16" />
+            </ToggleButton>
+        </StackPanel>
+    </Grid>
+</UserControl>
