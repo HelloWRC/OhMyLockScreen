@@ -1,11 +1,13 @@
+using System.ComponentModel;
 using System.Globalization;
+using OhMyLockScreen.Models.Scene;
 using OhMyLockScreen.Shared.Attributes.Scene;
 using OhMyLockScreen.Shared.Abstractions.Controls;
 using Windows.UI.Xaml;
 
 namespace OhMyLockScreen.Controls.Components;
 
-[ComponentInfo(Id, "日期", FluentIcons.Common.Icon.Calendar, "显示本地日期。")]
+[ComponentInfo(Id, "日期", FluentIcons.Common.Icon.Calendar, "显示当前日期。")]
 [ComponentDefaultFeatures(typeof(DateDefaultFeaturesProvider))]
 public sealed partial class DateComponent : DateComponentBase, ITextStyleTarget
 {
@@ -17,6 +19,9 @@ public sealed partial class DateComponent : DateComponentBase, ITextStyleTarget
     {
         Interval = TimeSpan.FromMinutes(1)
     };
+    private readonly DisplayTimeZoneResolver _timeZoneResolver = new();
+    private DateComponentSettings? _observed;
+    private bool _loaded;
 
     public string DisplayText { get; private set; } = "";
 
@@ -27,10 +32,17 @@ public sealed partial class DateComponent : DateComponentBase, ITextStyleTarget
         _timer.Tick += OnTick;
     }
 
-    protected override void OnSettingsChanged() => Bindings.Update();
+    protected override void OnSettingsChanged()
+    {
+        Bindings.Update();
+        ObserveSettings();
+        Refresh();
+    }
 
     private void OnLoaded(object sender, RoutedEventArgs args)
     {
+        _loaded = true;
+        ObserveSettings();
         Refresh();
         _timer.Start();
     }
@@ -42,14 +54,32 @@ public sealed partial class DateComponent : DateComponentBase, ITextStyleTarget
             return;
         }
 
+        _loaded = false;
         _timer.Stop();
+        ObserveSettings();
     }
 
+    private void ObserveSettings()
+    {
+        if (_observed != null)
+        {
+            _observed.PropertyChanged -= OnPropertyChanged;
+        }
+
+        _observed = _loaded ? Settings : null;
+        if (_observed != null)
+        {
+            _observed.PropertyChanged += OnPropertyChanged;
+        }
+    }
+
+    private void OnPropertyChanged(object? sender, PropertyChangedEventArgs args) => Refresh();
     private void OnTick(object? sender, object args) => Refresh();
 
     private void Refresh()
     {
-        var text = _timeProvider.GetLocalNow().ToString("yyyy年M月d日 dddd", DateCulture);
+        var now = _timeZoneResolver.GetNow(_timeProvider, Settings.UseCustomTimeZone, Settings.TimeZoneId);
+        var text = now.ToString("yyyy年M月d日 dddd", DateCulture);
         if (DisplayText != text)
         {
             DisplayText = text;

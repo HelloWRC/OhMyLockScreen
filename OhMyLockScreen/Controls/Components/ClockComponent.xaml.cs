@@ -7,7 +7,7 @@ using Windows.UI.Xaml;
 
 namespace OhMyLockScreen.Controls.Components;
 
-[ComponentInfo(Id, "时钟", FluentIcons.Common.Icon.Clock, "显示本地时间。")]
+[ComponentInfo(Id, "时钟", FluentIcons.Common.Icon.Clock, "显示当前时间。")]
 [ComponentDefaultFeatures(typeof(ClockDefaultFeaturesProvider))]
 public sealed partial class ClockComponent : ClockComponentBase, ITextStyleTarget
 {
@@ -21,6 +21,7 @@ public sealed partial class ClockComponent : ClockComponentBase, ITextStyleTarge
     };
     private ClockComponentSettings? _observed;
     private bool _loaded;
+    private readonly DisplayTimeZoneResolver _timeZoneResolver = new();
     public string HoursText { get; private set; } = "";
     public string MinutesText { get; private set; } = "";
     public string SecondsText { get; private set; } = "";
@@ -81,7 +82,7 @@ public sealed partial class ClockComponent : ClockComponentBase, ITextStyleTarge
 
     private void Refresh()
     {
-        var now = _timeProvider.GetLocalNow();
+        var now = _timeZoneResolver.GetNow(_timeProvider, Settings.UseCustomTimeZone, Settings.TimeZoneId);
         var showSeconds = Settings.ShowSeconds;
         var hours = Settings.ShowHours ? now.ToString("HH", TimeCulture) : "";
         var minutes = Settings.ShowMinutes ? now.ToString("mm", TimeCulture) : "";

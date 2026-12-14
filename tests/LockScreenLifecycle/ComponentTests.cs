@@ -494,6 +494,60 @@ internal static class ComponentTests
                 "Reloading the clock did not refresh its time or duplicated its timer.");
             component.Unload();
         });
+        run("Clock custom time zone defaults to off and switches between system and selected time zones", () =>
+        {
+            var timeProvider = new ManualDateTimeProvider
+            {
+                UtcNow = new DateTimeOffset(2026, 10, 22, 15, 59, 59, TimeSpan.Zero)
+            };
+            var factory = CreateTimeHost(timeProvider).Services.GetRequiredService<IComponentsService>();
+            var settings = new ClockComponentSettings();
+            Check(!settings.UseCustomTimeZone && settings.TimeZoneId == "",
+                "Clock custom time zone should be disabled with an empty TimeZoneId by default.");
+
+            var component = (ClockComponent)factory.CreateComponent(new ComponentSettings
+            {
+                Id = ClockComponent.Id,
+                Settings = settings
+            })!;
+            component.Load();
+            Check(component.DisplayText == "23:59",
+                "Clock did not follow system local time zone when custom time zone is disabled.");
+
+            settings.TimeZoneId = "Tokyo Standard Time";
+            Check(component.DisplayText == "23:59",
+                "Changing TimeZoneId while UseCustomTimeZone is false should not override system time.");
+
+            settings.UseCustomTimeZone = true;
+            Check(component.DisplayText == "00:59",
+                "Enabling custom time zone did not display Tokyo time (UTC+9).");
+
+            settings.TimeZoneId = "UTC";
+            Check(component.DisplayText == "15:59",
+                "Switching custom time zone to UTC did not update the displayed time.");
+
+            settings.TimeZoneId = "America/New_York";
+            Check(component.DisplayText == "11:59",
+                "Switching custom time zone to an IANA time zone (America/New_York, EDT UTC-4) did not update the displayed time.");
+
+            settings.TimeZoneId = "Invalid/NonExistent_Zone";
+            Check(component.DisplayText == "23:59",
+                "Invalid time zone ID should safely fall back to system local time.");
+
+            settings.TimeZoneId = "";
+            Check(component.DisplayText == "23:59",
+                "Empty time zone ID should safely fall back to system local time.");
+
+            settings.TimeZoneId = "Tokyo Standard Time";
+            Check(component.DisplayText == "00:59",
+                "Restoring a valid custom time zone ID did not update the displayed time.");
+
+            settings.UseCustomTimeZone = false;
+            Check(component.DisplayText == "23:59",
+                "Disabling custom time zone did not return to system local time.");
+
+            component.Unload();
+        });
         run("Date example displays and refreshes the local date independently of the clock", () =>
         {
             var timeProvider = new ManualDateTimeProvider();
@@ -510,6 +564,57 @@ internal static class ComponentTests
             Check(component.DisplayText == "2026年10月24日 星期六", "Date component did not refresh after midnight.");
             component.Unload();
             Check(!timer.IsEnabled, "Unloaded date component kept its timer running.");
+        });
+        run("Date custom time zone defaults to off and switches dates across time zone boundaries", () =>
+        {
+            var timeProvider = new ManualDateTimeProvider
+            {
+                UtcNow = new DateTimeOffset(2026, 10, 22, 15, 59, 59, TimeSpan.Zero)
+            };
+            var factory = CreateTimeHost(timeProvider).Services.GetRequiredService<IComponentsService>();
+            var settings = new DateComponentSettings();
+            Check(!settings.UseCustomTimeZone && settings.TimeZoneId == "",
+                "Date custom time zone should be disabled with an empty TimeZoneId by default.");
+
+            var component = (DateComponent)factory.CreateComponent(new ComponentSettings
+            {
+                Id = DateComponent.Id,
+                Settings = settings
+            })!;
+            component.Load();
+            Check(component.DisplayText == "2026年10月22日 星期四",
+                "Date did not follow system local time zone when custom time zone is disabled.");
+
+            settings.TimeZoneId = "Tokyo Standard Time";
+            Check(component.DisplayText == "2026年10月22日 星期四",
+                "Changing TimeZoneId while UseCustomTimeZone is false should not override system date.");
+
+            settings.UseCustomTimeZone = true;
+            Check(component.DisplayText == "2026年10月23日 星期五",
+                "Enabling custom time zone did not display Tokyo date (UTC+9, next day).");
+
+            timeProvider.UtcNow = new DateTimeOffset(2026, 10, 23, 2, 30, 0, TimeSpan.Zero);
+            settings.TimeZoneId = "America/New_York";
+            Check(component.DisplayText == "2026年10月22日 星期四",
+                "Switching custom time zone to America/New_York (EDT UTC-4) did not display previous day.");
+
+            settings.TimeZoneId = "Invalid/NonExistent_Zone";
+            Check(component.DisplayText == "2026年10月23日 星期五",
+                "Invalid time zone ID should safely fall back to system local date.");
+
+            settings.TimeZoneId = "America/New_York";
+            Check(component.DisplayText == "2026年10月22日 星期四",
+                "Restoring valid custom time zone did not refresh date.");
+
+            component.Unload();
+            settings.UseCustomTimeZone = false;
+            Check(component.DisplayText == "2026年10月22日 星期四",
+                "Unloaded date component still observed settings changes.");
+
+            component.Load();
+            Check(component.DisplayText == "2026年10月23日 星期五",
+                "Reloading date component did not refresh back to system local date.");
+            component.Unload();
         });
         run("Shared settings update each presenter on its owning view and ignore detached queued changes", () =>
         {

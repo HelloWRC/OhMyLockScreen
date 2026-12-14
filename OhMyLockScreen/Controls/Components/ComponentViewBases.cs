@@ -14,6 +14,7 @@ public abstract class ContainerComponentBase : ComponentBase<ContainerComponentS
 public abstract class ViewboxComponentBase : ComponentBase<ViewboxComponentSettings>;
 public abstract class TextSettingsControlBase : ControlWithSettingsBase<TextComponentSettings>;
 public abstract class ClockSettingsControlBase : ControlWithSettingsBase<ClockComponentSettings>;
+public abstract class DateSettingsControlBase : ControlWithSettingsBase<DateComponentSettings>;
 public abstract class ContainerSettingsControlBase : ControlWithSettingsBase<ContainerComponentSettings>;
 public abstract class ViewboxSettingsControlBase : ControlWithSettingsBase<ViewboxComponentSettings>;
 

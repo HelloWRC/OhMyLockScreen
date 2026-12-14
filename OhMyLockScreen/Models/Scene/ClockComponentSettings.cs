@@ -21,6 +21,12 @@ public partial class ClockComponentSettings : ObservableObject, IComponentSettin
     [ObservableProperty]
     [property: SchemaAnnotation("为 true 时时钟冒号分隔符按秒交替闪烁。")]
     private bool _flashSeparator;
+    [ObservableProperty]
+    [property: SchemaAnnotation("为 true 时按 TimeZoneId 指定的时区显示时间；为 false 时跟随系统时区。")]
+    private bool _useCustomTimeZone;
+    [ObservableProperty]
+    [property: SchemaAnnotation("自定义时区标识符（支持 Windows 或 IANA 时区 ID），仅在 UseCustomTimeZone 为 true 时生效。")]
+    private string _timeZoneId = "";
 
     [JsonIgnore]
     public bool ShowMinuteSeparator => ShowHours && ShowMinutes;

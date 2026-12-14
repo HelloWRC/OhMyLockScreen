@@ -574,7 +574,7 @@ internal static class McpSceneToolsTests
                 // Compiled components
                 services.AddComponent<TextComponent, TextSettingsControl>();
                 services.AddComponent<ClockComponent, ClockSettingsControl>();
-                services.AddComponent<DateComponent>();
+                services.AddComponent<DateComponent, DateSettingsControl>();
                 services.AddComponent<ContainerComponent, ContainerSettingsControl>();
                 services.AddComponent<SystemStatusComponent>();
 

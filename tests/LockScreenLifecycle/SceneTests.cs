@@ -804,6 +804,11 @@ internal static class SceneTests
             layout.Width = 250;
             var clock = ((ContainerComponentSettings)scene.Layers[0].Children[0].Settings!).Children[0].GetSettings<ClockComponentSettings>();
             clock.ShowSeconds = true;
+            clock.UseCustomTimeZone = true;
+            clock.TimeZoneId = "Tokyo Standard Time";
+            var date = ((ContainerComponentSettings)scene.Layers[0].Children[0].Settings!).Children[1].GetSettings<DateComponentSettings>();
+            date.UseCustomTimeZone = true;
+            date.TimeZoneId = "America/New_York";
             scene.Background.EnableSound = true;
             fixture.Service.QueueSave(scene);
             fixture.Service.FlushPending();
@@ -812,7 +817,11 @@ internal static class SceneTests
             Check(restoredLayout.Margin == layout.Margin && restoredLayout.Width == 250 && !restoredLayout.IsAutoWidth, "Layout changed after reload.");
             var restoredClock = ((ContainerComponentSettings)loaded.Layers[0].Children[0].Settings!).Children[0].GetSettings<ClockComponentSettings>();
             var restoredDate = ((ContainerComponentSettings)loaded.Layers[0].Children[0].Settings!).Children[1];
-            Check(restoredClock.ShowSeconds && loaded.Background.EnableSound && restoredDate.Id == DateComponent.Id && restoredDate.Settings is DateComponentSettings, "Nested component/background settings were lost.");
+            var restoredDateSettings = restoredDate.GetSettings<DateComponentSettings>();
+            Check(restoredClock.ShowSeconds && restoredClock.UseCustomTimeZone && restoredClock.TimeZoneId == "Tokyo Standard Time" &&
+                loaded.Background.EnableSound && restoredDate.Id == DateComponent.Id &&
+                restoredDateSettings.UseCustomTimeZone && restoredDateSettings.TimeZoneId == "America/New_York",
+                "Nested component/background settings were lost.");
             Check(File.ReadAllText(Path.Combine(fixture.Service.GetSceneDirectory(scene.SceneId), "scene.json")).Contains('\n'), "Scene JSON is not formatted.");
         });
         run("Background feature brush replacements and null automatically persist through the editor", () =>

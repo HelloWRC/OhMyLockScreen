@@ -43,6 +43,7 @@ namespace OhMyLockScreen.Controls.Components
 {
     public sealed class TextSettingsControl : TextSettingsControlBase;
     public sealed class ClockSettingsControl : ClockSettingsControlBase;
+    public sealed class DateSettingsControl : DateSettingsControlBase;
     public sealed class CountdownSettingsControl : CountdownSettingsControlBase;
     public sealed class ContainerSettingsControl : ContainerSettingsControlBase;
     public sealed class ViewboxSettingsControl : ViewboxSettingsControlBase;
