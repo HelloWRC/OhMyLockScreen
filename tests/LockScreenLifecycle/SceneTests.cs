@@ -1870,6 +1870,143 @@ internal static class SceneTests
                 fixture.Service.GetSaveError(scene.SceneId) == null,
                 "Pending edits did not recover or retained an obsolete error.");
         });
+        run("Scene snapshot replacement retries transient UnauthorizedAccessException and IOException before succeeding", () =>
+        {
+            AutoJsonPolymorphicRegistrationHelper.DiscoverAndRegisterForAssembly(typeof(SceneSettings).Assembly);
+            var root = ApplicationData.Current.LocalFolder.Path;
+            using var settings = new SettingsService(NullLogger<SettingsService>.Instance, Path.Combine(root, "Settings.json"));
+            settings.LoadSettingsAsync().GetAwaiter().GetResult();
+
+            var replaceAttempts = 0;
+            var failRemaining = 0;
+            List<TimeSpan> recordedDelays = [];
+            TimeSpan[] retryDelays = [TimeSpan.FromMilliseconds(10), TimeSpan.FromMilliseconds(25), TimeSpan.FromMilliseconds(50)];
+            using var service = new SceneService(
+                settings,
+                NullLogger<SceneService>.Instance,
+                root,
+                replaceFile: (source, destination) =>
+                {
+                    if (failRemaining > 0)
+                    {
+                        replaceAttempts++;
+                        failRemaining--;
+                        throw failRemaining == 0
+                            ? new IOException("Transient sharing violation.")
+                            : new UnauthorizedAccessException("Transient access denied.");
+                    }
+
+                    replaceAttempts++;
+                    File.Move(source, destination, overwrite: true);
+                },
+                retryDelay: recordedDelays.Add,
+                retryDelays: retryDelays);
+            service.Initialize();
+
+            var scene = service.Load(service.ActiveSceneId);
+            replaceAttempts = 0;
+            recordedDelays.Clear();
+            failRemaining = 3;
+
+            var savedCount = 0;
+            var failedCount = 0;
+            service.SceneSaved += (_, _) => savedCount++;
+            service.SaveFailed += (_, _) => failedCount++;
+
+            scene.Name = "重试后保存成功的场景";
+            service.QueueSave(scene);
+            service.FlushPending();
+
+            var scenePath = Path.Combine(service.GetSceneDirectory(scene.SceneId), "scene.json");
+            Check(replaceAttempts == 4
+                && recordedDelays.SequenceEqual(retryDelays)
+                && savedCount == 1
+                && failedCount == 0
+                && !service.HasPendingChanges(scene.SceneId)
+                && service.GetSaveError(scene.SceneId) == null
+                && !File.Exists(scenePath + ".tmp")
+                && ConfigureFileHelper.LoadConfigUnWrapped<SceneSettings>(scenePath).Name == "重试后保存成功的场景",
+                "Transient file-lock retries did not succeed cleanly or left unexpected pending/temp state.");
+        });
+        run("Persistent snapshot replacement failure preserves pending edits, keeps original error when temp cleanup throws, and recovers on later flush", () =>
+        {
+            AutoJsonPolymorphicRegistrationHelper.DiscoverAndRegisterForAssembly(typeof(SceneSettings).Assembly);
+            var root = ApplicationData.Current.LocalFolder.Path;
+            using var settings = new SettingsService(NullLogger<SettingsService>.Instance, Path.Combine(root, "Settings.json"));
+            settings.LoadSettingsAsync().GetAwaiter().GetResult();
+
+            var shouldFailReplace = false;
+            var replaceAttempts = 0;
+            var deleteAttempts = 0;
+            List<TimeSpan> recordedDelays = [];
+            TimeSpan[] retryDelays = [TimeSpan.FromMilliseconds(15), TimeSpan.FromMilliseconds(30)];
+            var originalError = new UnauthorizedAccessException("Persistent access denied on target scene.json.");
+
+            using var service = new SceneService(
+                settings,
+                NullLogger<SceneService>.Instance,
+                root,
+                replaceFile: (source, destination) =>
+                {
+                    replaceAttempts++;
+                    if (shouldFailReplace)
+                    {
+                        throw originalError;
+                    }
+
+                    File.Move(source, destination, overwrite: true);
+                },
+                deleteTemporaryFile: _ =>
+                {
+                    deleteAttempts++;
+                    throw new IOException("Temporary file cleanup also failed.");
+                },
+                retryDelay: recordedDelays.Add,
+                retryDelays: retryDelays);
+            service.Initialize();
+
+            var scene = service.Load(service.ActiveSceneId);
+            replaceAttempts = 0;
+            deleteAttempts = 0;
+            recordedDelays.Clear();
+            shouldFailReplace = true;
+
+            Exception? reportedError = null;
+            var savedCount = 0;
+            var failedCount = 0;
+            service.SceneSaved += (_, _) => savedCount++;
+            service.SaveFailed += (_, args) =>
+            {
+                failedCount++;
+                reportedError = args.Error;
+            };
+
+            scene.Name = "持续占用后恢复的场景";
+            service.QueueSave(scene);
+            service.FlushPending();
+
+            Check(replaceAttempts == 3
+                && recordedDelays.SequenceEqual(retryDelays)
+                && deleteAttempts == 1
+                && savedCount == 0
+                && failedCount == 1
+                && ReferenceEquals(reportedError, originalError)
+                && ReferenceEquals(service.GetSaveError(scene.SceneId), originalError)
+                && service.HasPendingChanges(scene.SceneId)
+                && service.Load(scene.SceneId).Name == "持续占用后恢复的场景",
+                "Persistent replacement failure did not preserve pending edits or allowed temp cleanup failure to mask the original error.");
+
+            shouldFailReplace = false;
+            service.FlushPending();
+
+            var scenePath = Path.Combine(service.GetSceneDirectory(scene.SceneId), "scene.json");
+            Check(savedCount == 1
+                && failedCount == 1
+                && !service.HasPendingChanges(scene.SceneId)
+                && service.GetSaveError(scene.SceneId) == null
+                && ConfigureFileHelper.LoadConfigUnWrapped<SceneSettings>(scenePath).Name == "持续占用后恢复的场景",
+                "Scene service did not recover pending edits on subsequent flush after lock cleared.");
+        });
         run("Reopening a scene retains its pending and failed save status until a successful flush", () =>
         {
             using var fixture = new Fixture();
