@@ -5,8 +5,10 @@ using Microsoft.Graphics.Canvas.Effects;
 using Microsoft.Graphics.Canvas.Svg;
 using Microsoft.Graphics.Canvas.UI.Xaml;
 using Microsoft.Extensions.Logging;
+using OhMyLockScreen.Shared.Helpers.UI;
 using OhMyLockScreen.Shared.Models.Media;
 using Windows.Foundation;
+using Windows.Graphics.Display;
 using Windows.Storage.Streams;
 using Windows.Storage;
 using Windows.UI;
@@ -30,12 +32,14 @@ public sealed class CoverImageControl : MediaPartControl
 
     private CanvasControl? _canvas;
     private CanvasDevice? _device;
+    private DisplayInformation? _displayInformation;
     private CanvasBitmap? _bitmap;
     private CanvasRenderTarget? _edgeMask;
     private CanvasRenderTarget? _sideMask;
     private ReadOnlyMemory<byte> _requestedCover;
     private bool _requestedPlaceholder;
     private bool _hasRequest;
+    private double _appliedMaxDip = double.NaN;
     private int _version;
     private int _resourceVersion;
 
@@ -53,8 +57,92 @@ public sealed class CoverImageControl : MediaPartControl
 
     public CoverImageControl()
     {
-        Loaded += (_, _) => CreateCanvas();
-        Unloaded += (_, _) => ReleaseCanvas();
+        Loaded += OnLoaded;
+        Unloaded += OnUnloaded;
+    }
+
+    private void OnLoaded(object sender, RoutedEventArgs e)
+    {
+        AttachDisplayInformation();
+        CreateCanvas();
+    }
+
+    private void OnUnloaded(object sender, RoutedEventArgs e)
+    {
+        if (IsLoaded)
+        {
+            return;
+        }
+
+        DetachDisplayInformation();
+        ReleaseCanvas();
+    }
+
+    private void AttachDisplayInformation()
+    {
+        if (_displayInformation != null)
+        {
+            return;
+        }
+
+        try
+        {
+            _displayInformation = DisplayInformation.GetForCurrentView();
+            _displayInformation.DpiChanged += OnDpiChanged;
+        }
+        catch
+        {
+            _displayInformation = null;
+        }
+    }
+
+    private void DetachDisplayInformation()
+    {
+        var display = _displayInformation;
+        _displayInformation = null;
+        if (display != null)
+        {
+            display.DpiChanged -= OnDpiChanged;
+        }
+    }
+
+    private void OnDpiChanged(DisplayInformation sender, object args)
+    {
+        UpdateCanvasBounds(invalidateMeasure: true);
+        _canvas?.Invalidate();
+    }
+
+    private double GetEffectiveDpi()
+    {
+        var canvasDpi = _canvas?.Dpi ?? 0f;
+        var displayDpi = _displayInformation?.LogicalDpi ?? 0f;
+        var dpi = Math.Max(
+            float.IsFinite(canvasDpi) && canvasDpi > 0 ? canvasDpi : 0f,
+            float.IsFinite(displayDpi) && displayDpi > 0 ? displayDpi : 0f);
+        return dpi > 0 ? dpi : CoverImageCanvasLayout.StandardDpi;
+    }
+
+    private int GetMaxBitmapSizeInPixels() =>
+        _device?.MaximumBitmapSizeInPixels ?? CoverImageCanvasLayout.DefaultMaxBitmapSizeInPixels;
+
+    private void UpdateCanvasBounds(bool invalidateMeasure)
+    {
+        if (_canvas == null)
+        {
+            return;
+        }
+
+        var maxDip = CoverImageCanvasLayout.ComputeMaxDipDimension(GetEffectiveDpi(), GetMaxBitmapSizeInPixels());
+        _canvas.MaxWidth = maxDip;
+        _canvas.MaxHeight = maxDip;
+        if (!double.Equals(_appliedMaxDip, maxDip))
+        {
+            _appliedMaxDip = maxDip;
+            if (invalidateMeasure)
+            {
+                InvalidateMeasure();
+            }
+        }
     }
 
     private void CreateCanvas()
@@ -67,12 +155,14 @@ public sealed class CoverImageControl : MediaPartControl
         _canvas = new CanvasControl();
         _canvas.CreateResources += OnCreateResources;
         _canvas.Draw += OnDraw;
+        UpdateCanvasBounds(invalidateMeasure: false);
         Content = _canvas;
     }
 
     private void OnCreateResources(CanvasControl sender, Microsoft.Graphics.Canvas.UI.CanvasCreateResourcesEventArgs args)
     {
         _device = sender.Device;
+        UpdateCanvasBounds(invalidateMeasure: true);
         ++_version;
         _bitmap?.Dispose();
         _bitmap = null;
@@ -143,27 +233,28 @@ public sealed class CoverImageControl : MediaPartControl
 
     protected override Size MeasureOverride(Size availableSize)
     {
-        // Preserve Image-like intrinsic measurement for an unstyled independent cover.
-        // Fixed layouts still control both dimensions and crop the image to those bounds.
-        var width = availableSize.Width;
-        var height = availableSize.Height;
-        if (double.IsInfinity(width) && double.IsInfinity(height))
-        {
-            width = State.CoverWidth;
-            height = State.CoverHeight;
-        }
-        else if (double.IsInfinity(height))
-        {
-            height = State.CoverWidth > 0 ? width * State.CoverHeight / State.CoverWidth : 0;
-        }
-        else if (double.IsInfinity(width))
-        {
-            width = State.CoverHeight > 0 ? height * State.CoverWidth / State.CoverHeight : 0;
-        }
-
-        var size = new Size(width, height);
+        // Preserve Image-like intrinsic measurement for an unstyled independent cover,
+        // while clamping to the Win2D CanvasControl maximum bitmap bounds.
+        UpdateCanvasBounds(invalidateMeasure: false);
+        var size = CoverImageCanvasLayout.MeasureDesiredSize(
+            availableSize,
+            State.CoverWidth,
+            State.CoverHeight,
+            GetEffectiveDpi(),
+            GetMaxBitmapSizeInPixels());
         base.MeasureOverride(size);
         return size;
+    }
+
+    protected override Size ArrangeOverride(Size finalSize)
+    {
+        UpdateCanvasBounds(invalidateMeasure: false);
+        var clampedSize = CoverImageCanvasLayout.ClampCanvasSize(
+            finalSize,
+            GetEffectiveDpi(),
+            GetMaxBitmapSizeInPixels());
+        base.ArrangeOverride(clampedSize);
+        return finalSize;
     }
 
     private async Task LoadCoverAsync()
@@ -353,6 +444,7 @@ public sealed class CoverImageControl : MediaPartControl
     {
         // CanvasControl owns the device; only release our reference to it.
         _device = null;
+        _appliedMaxDip = double.NaN;
         ++_version;
         ++_resourceVersion;
         _hasRequest = false;

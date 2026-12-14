@@ -24,10 +24,12 @@ using OhMyLockScreen.Shared.Abstractions.Services.Media;
 using OhMyLockScreen.Shared.Controls.Scene;
 using OhMyLockScreen.Shared.Helpers;
 using OhMyLockScreen.Shared.Helpers.Serialization;
+using OhMyLockScreen.Shared.Helpers.UI;
 using OhMyLockScreen.Shared.Models.Media;
 using OhMyLockScreen.Shared.Models.Ruleset;
 using OhMyLockScreen.Shared.Models.Scene;
 using OhMyLockScreen.Shared.Services;
+using Windows.Foundation;
 using Windows.Storage;
 using Windows.UI.Xaml;
 
@@ -62,6 +64,75 @@ internal static class MediaTests
                 "The extracted color was darkened or dominated by transparent pixels.");
             Check(MediaThemeColor.Extract([10, 20, 30, 0]) == 0xFF606060, "Transparent covers had no safe fallback.");
             Check(MediaThemeColor.Extract([]) == 0xFF606060, "Empty covers had no safe fallback.");
+        });
+
+        run("CoverImageCanvasLayout clamps oversized dimensions, accounts for DPI and device max bitmap size, and sanitizes edge cases", () =>
+        {
+            // Normal sizes stay unchanged.
+            var normal = CoverImageCanvasLayout.ClampCanvasSize(new Size(511, 200), 96, 16384);
+            Check(normal.Width == 511 && normal.Height == 200, "Normal cover dimensions were altered.");
+
+            // Production crash repro (OMLS-T): 198 x 99998 on a 16384px max bitmap device.
+            var tall = CoverImageCanvasLayout.ClampCanvasSize(new Size(198, 99998), 96, 16384);
+            Check(tall.Width == 198 && tall.Height == 16383 && Math.Ceiling(tall.Height * 96.0 / 96.0) <= 16384,
+                $"Oversized height was not clamped safely: {tall}.");
+
+            var wide = CoverImageCanvasLayout.ClampCanvasSize(new Size(99998, 198), 96, 16384);
+            Check(wide.Width == 16383 && wide.Height == 198 && Math.Ceiling(wide.Width * 96.0 / 96.0) <= 16384,
+                $"Oversized width was not clamped safely: {wide}.");
+
+            // High DPI scales down the maximum DIP size so physical pixels never exceed device limits.
+            foreach (var dpi in new[] { 96.0, 120.0, 144.0, 168.0, 192.0, 240.0, 288.0 })
+            {
+                foreach (var maxPixels in new[] { 2048, 4096, 8192, 16384 })
+                {
+                    var clamped = CoverImageCanvasLayout.ClampCanvasSize(new Size(99998, 99998), dpi, maxPixels);
+                    var pixelWidth = Math.Ceiling(clamped.Width * dpi / 96.0);
+                    var pixelHeight = Math.Ceiling(clamped.Height * dpi / 96.0);
+                    Check(clamped.Width > 0 && clamped.Height > 0 && pixelWidth <= maxPixels && pixelHeight <= maxPixels,
+                        $"DPI {dpi} / maxPixels {maxPixels} exceeded pixel limit: {clamped} -> {pixelWidth}x{pixelHeight}.");
+                }
+            }
+
+            // Uninitialized device (maxPixels <= 0) falls back to conservative default limit.
+            var beforeDevice = CoverImageCanvasLayout.ClampCanvasSize(new Size(10000, 10000), 192, 0);
+            Check(Math.Ceiling(beforeDevice.Width * 192.0 / 96.0) <= CoverImageCanvasLayout.DefaultMaxBitmapSizeInPixels
+                && Math.Ceiling(beforeDevice.Height * 192.0 / 96.0) <= CoverImageCanvasLayout.DefaultMaxBitmapSizeInPixels,
+                $"Uninitialized device fallback exceeded default pixel cap: {beforeDevice}.");
+
+            // Zero, negative, NaN, and Infinity inputs never produce invalid or unbounded sizes.
+            var zeros = CoverImageCanvasLayout.ClampCanvasSize(new Size(0, -42), 96, 16384);
+            Check(zeros.Width == 0 && zeros.Height == 0, $"Zero/negative sizes were not sanitized: {zeros}.");
+
+            var nanAndNegInf = CoverImageCanvasLayout.ClampCanvasSize(double.NaN, double.NegativeInfinity, 96, 16384);
+            Check(nanAndNegInf.Width == 0 && nanAndNegInf.Height == 0, $"NaN/-Infinity were not sanitized: {nanAndNegInf}.");
+
+            var posInf = CoverImageCanvasLayout.ClampCanvasSize(double.PositiveInfinity, double.PositiveInfinity, 144, 16384);
+            Check(double.IsFinite(posInf.Width) && double.IsFinite(posInf.Height)
+                && Math.Ceiling(posInf.Width * 144.0 / 96.0) <= 16384
+                && Math.Ceiling(posInf.Height * 144.0 / 96.0) <= 16384,
+                $"+Infinity was not clamped safely: {posInf}.");
+
+            // Invalid DPI falls back to 96 DPI instead of producing NaN or Infinity.
+            foreach (var badDpi in new[] { 0.0, -96.0, double.NaN, double.PositiveInfinity, double.NegativeInfinity })
+            {
+                var safe = CoverImageCanvasLayout.ClampCanvasSize(new Size(198, 99998), badDpi, 16384);
+                Check(safe.Width == 198 && safe.Height == 16383, $"Invalid DPI {badDpi} produced unexpected size: {safe}.");
+            }
+
+            // MeasureDesiredSize preserves intrinsic aspect ratio for normal covers and clamps extreme ratios.
+            var intrinsic = CoverImageCanvasLayout.MeasureDesiredSize(
+                new Size(100, double.PositiveInfinity), coverWidth: 500, coverHeight: 250, dpi: 96, maxBitmapSizeInPixels: 16384);
+            Check(intrinsic.Width == 100 && intrinsic.Height == 50, $"Intrinsic aspect ratio measurement broke: {intrinsic}.");
+
+            var bothUnbounded = CoverImageCanvasLayout.MeasureDesiredSize(
+                new Size(double.PositiveInfinity, double.PositiveInfinity), coverWidth: 300, coverHeight: 300, dpi: 96, maxBitmapSizeInPixels: 16384);
+            Check(bothUnbounded.Width == 300 && bothUnbounded.Height == 300, $"Unbounded cover size broke: {bothUnbounded}.");
+
+            var extremeRatio = CoverImageCanvasLayout.MeasureDesiredSize(
+                new Size(1000, double.PositiveInfinity), coverWidth: 1, coverHeight: 500, dpi: 192, maxBitmapSizeInPixels: 16384);
+            Check(extremeRatio.Width == 1000 && Math.Ceiling(extremeRatio.Height * 192.0 / 96.0) <= 16384,
+                $"Extreme aspect ratio measurement was not clamped: {extremeRatio}.");
         });
 
         run("Presenter mirrors only the current component and restores visibility on editing and unload", () =>
