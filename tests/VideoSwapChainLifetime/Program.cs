@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.WindowsRuntime;
 using OhMyLockScreen.VideoSurface;
+using SharpDX;
 using SharpDX.Direct3D11;
 using Windows.UI.Xaml.Media;
 
@@ -35,6 +36,10 @@ static void CheckClock()
     clock.ReleaseVoice("A", first);
     Check(clock.AcquireVoice("A", second), "Voice transfer failed.");
     Check(VideoRenderer.Size(3840, 2160, 2) == (4096, 2304), "DPI clamp lost aspect.");
+    Check(VideoSurface.IsDeviceLost(new SharpDXException(new Result(unchecked((int)0x887A0005)))), "DEVICE_REMOVED not classified.");
+    Check(VideoSurface.IsDeviceLost(new SharpDXException(new Result(unchecked((int)0x887A0007)))), "DEVICE_RESET not classified.");
+    Check(!VideoSurface.IsDeviceLost(new SharpDXException(Result.InvalidArg)), "Non-device-lost HRESULT misclassified.");
+    Check(!VideoSurface.IsDeviceLost(new NotSupportedException()), "NotSupportedException misclassified.");
 }
 
 static void CheckQueue(string path)
@@ -218,7 +223,70 @@ static void CheckVideo(string path, bool software)
         expected = count;
         decoder.Seek(0);
     }
+    if (Path.GetFileName(path) == "vp9-hw.webm")
+    {
+        Check(hardware, "Expected VP9+Alpha hardware decode for vp9-hw.webm.");
+    }
     Console.WriteLine($"PASS {Path.GetFileName(path)} frames={expected} hardware={hardware}");
+}
+
+static void CheckHardwareVp9Alpha(string path)
+{
+    using var renderer = new VideoRenderer(false);
+    renderer.Resize(96, 64, 1);
+    var pointer = renderer.DecoderDevice;
+    Check(pointer != 0, "Expected D3D11 hardware device.");
+    using (var decoder = new MediaDecoder(path, pointer))
+    using (var converter = new PixelConverter())
+    {
+        Check(decoder.Read(default), "Failed to read vp9-hw.webm.");
+        using var frame = new VideoFrame(decoder, 0);
+        frame.PrepareForUpload(converter);
+        Check(frame.Hardware && frame.HardwareAlpha,
+            $"Expected both color and alpha on D3D11VA (color={frame.Hardware}, alpha={frame.HardwareAlpha}).");
+        renderer.Draw(frame, Stretch.Fill);
+        CheckPixels(renderer, transparent: true);
+        using var bitmap = frame.Capture();
+        Check(bitmap.PixelWidth == 256 && bitmap.PixelHeight == 130, $"Unexpected capture size {bitmap.PixelWidth}x{bitmap.PixelHeight}.");
+        var buffer = new Windows.Storage.Streams.Buffer(256 * 130 * 4);
+        bitmap.CopyToBuffer(buffer);
+        var pixels = buffer.ToArray();
+        int row = 65 * 256 * 4;
+        Check(pixels[row + 40 * 4 + 3] == 0 && pixels[row + 40 * 4 + 2] == 0 &&
+            pixels[row + 128 * 4 + 3] is >= 124 and <= 132 && pixels[row + 128 * 4 + 2] is >= 118 and <= 132 &&
+            pixels[row + 210 * 4 + 3] >= 253, "Incorrect hardware VP9+Alpha capture pixels.");
+    }
+    Console.WriteLine("PASS hardware VP9+Alpha render and capture");
+}
+
+static void CheckSoftwareFallbackMultithreaded(string path)
+{
+    using var renderer = new VideoRenderer(false);
+    using var decoder = new MediaDecoder(path, renderer.DecoderDevice);
+    Check(decoder.Read(default), $"Failed to decode fallback fixture {path}.");
+    using var frame = new VideoFrame(decoder, 0);
+    int expectedThreads = Math.Clamp(Environment.ProcessorCount / 2, 1, 6);
+    Check(!frame.Hardware && !decoder.IsHardwareActive && decoder.ThreadCount == expectedThreads,
+        $"Expected multithreaded software fallback (hw={frame.Hardware}, active={decoder.IsHardwareActive}, threads={decoder.ThreadCount}/{expectedThreads}).");
+    Console.WriteLine($"PASS multithreaded software fallback: {Path.GetFileName(path)} threads={decoder.ThreadCount}");
+}
+
+static void CheckFrameQueueMissingFileError(string missingPath)
+{
+    using var renderer = new VideoRenderer(false);
+    using var queue = new FrameQueue(missingPath, renderer.DecoderDevice, 0);
+    Check(queue.Completion.Wait(5000), "Missing-file queue did not complete.");
+    bool threwExpected = false;
+    try
+    {
+        queue.Take(0, null, out _);
+    }
+    catch (InvalidDataException error) when (error.InnerException is FileNotFoundException)
+    {
+        threwExpected = true;
+    }
+    Check(threwExpected, "FrameQueue did not surface FileNotFoundException cleanly.");
+    Console.WriteLine("PASS FrameQueue non-hardware error propagation");
 }
 
 static void Profile(string path)
@@ -231,6 +299,8 @@ static void Profile(string path)
     var prepare = new Stopwatch();
     var draw = new Stopwatch();
     int frames = 0;
+    bool hardware = false;
+    bool hardwareAlpha = false;
     while (true)
     {
         decode.Start();
@@ -243,6 +313,8 @@ static void Profile(string path)
 
         prepare.Start();
         using var frame = new VideoFrame(decoder, 0);
+        hardware |= frame.Hardware;
+        hardwareAlpha |= frame.HardwareAlpha;
         frame.PrepareForUpload(converter);
         prepare.Stop();
         draw.Start();
@@ -250,7 +322,7 @@ static void Profile(string path)
         draw.Stop();
         frames++;
     }
-    Console.WriteLine($"{frames} frames, duration {TimeSpan.FromTicks(decoder.End)}. Average ms/frame: " +
+    Console.WriteLine($"{frames} frames, duration {TimeSpan.FromTicks(decoder.End)}, hardware={hardware}, hardwareAlpha={hardwareAlpha}. Average ms/frame: " +
         $"decode={decode.Elapsed.TotalMilliseconds / frames:F2} prepare={prepare.Elapsed.TotalMilliseconds / frames:F2} " +
         $"draw={draw.Elapsed.TotalMilliseconds / frames:F2}");
 }
@@ -271,6 +343,10 @@ if (!File.Exists(Path.Combine(folder, "short.mp4")))
 CheckConsecutivePresents(Path.Combine(folder, "short.mp4"), transparent: false, software: false);
 CheckConsecutivePresents(Path.Combine(folder, "short.mp4"), transparent: false, software: true);
 CheckConsecutivePresents(Path.Combine(folder, "vp9.webm"), transparent: true, software: true);
+CheckConsecutivePresents(Path.Combine(folder, "vp9-hw.webm"), transparent: true, software: false);
+CheckHardwareVp9Alpha(Path.Combine(folder, "vp9-hw.webm"));
+CheckSoftwareFallbackMultithreaded(Path.Combine(folder, "vp9.webm"));
+CheckFrameQueueMissingFileError(Path.Combine(folder, "missing-video.webm"));
 CheckQueue(Path.Combine(folder, "short.mp4"));
 CheckDecodeCatchUp(Path.Combine(folder, "fullhd.mp4"));
 using (var vfr = new FrameQueue(Path.Combine(folder, "vfr.mp4"), 0, 4500000))
@@ -302,7 +378,8 @@ for (int index = 0; index < 50; index++)
         Marshal.AddRef(pointer);
     }
 
-    var queue = new FrameQueue(Path.Combine(folder, "short.mp4"), pointer, 0);
+    var sample = index % 2 == 0 ? Path.Combine(folder, "short.mp4") : Path.Combine(folder, "vp9-hw.webm");
+    var queue = new FrameQueue(sample, pointer, 0);
     Check(SpinWait.SpinUntil(() => queue.Count > 0, 5000), "Decoder failed to initialize.");
     using (var frame = queue.Take(0, null, out _))
     {

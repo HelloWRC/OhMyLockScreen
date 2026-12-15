@@ -13,6 +13,7 @@ internal sealed unsafe class VideoFrame : IDisposable
     internal AVFrame* Pixels => _pixels;
     internal AVFrame* Alpha => _alpha;
     internal bool Hardware => _pixels->format == (int)AV_PIX_FMT_D3D11;
+    internal bool HardwareAlpha => _alpha != null && _alpha->format == (int)AV_PIX_FMT_D3D11;
     internal long Time { get; }
     internal long CycleStart { get; }
     internal int Rotation { get; }
@@ -124,7 +125,9 @@ internal sealed unsafe class VideoFrame : IDisposable
     internal SoftwareBitmap Capture()
     {
         var source = _pixels;
+        var alphaSource = _alpha;
         AVFrame* transfer = null;
+        AVFrame* alphaTransfer = null;
         AVFrame* bgra = null;
         try
         {
@@ -140,11 +143,24 @@ internal sealed unsafe class VideoFrame : IDisposable
                 NativeMedia.Check(av_frame_copy_props(transfer, source));
                 source = transfer;
             }
+            if (HardwareAlpha)
+            {
+                alphaTransfer = av_frame_alloc();
+                if (alphaTransfer == null)
+                {
+                    throw new OutOfMemoryException();
+                }
+
+                NativeMedia.Check(av_hwframe_transfer_data(alphaTransfer, alphaSource, 0));
+                NativeMedia.Check(av_frame_copy_props(alphaTransfer, alphaSource));
+                alphaSource = alphaTransfer;
+            }
             int width = Math.Clamp(checked((int)Math.Round(source->width * Aspect)), 1, 16384);
             int height = source->height;
             using var converter = new PixelConverter();
             bgra = converter.Convert(source, width);
             bool premultiplied = NativeMedia.AlphaMode(source) == AVAlphaMode.AVALPHA_MODE_PREMULTIPLIED;
+            bool alpha16 = alphaSource != null && (AVPixelFormat)alphaSource->format == AV_PIX_FMT_P010LE;
             int outputWidth = Rotation % 2 == 0 ? width : height;
             int outputHeight = Rotation % 2 == 0 ? height : width;
             byte[] bytes = GC.AllocateUninitializedArray<byte>(checked(width * height * 4));
@@ -164,9 +180,14 @@ internal sealed unsafe class VideoFrame : IDisposable
                         };
                         byte* pixel = destination + index * 4;
                         *(uint*)pixel = *(uint*)(row + x * 4);
-                        if (_alpha != null)
+                        if (alphaSource != null)
                         {
-                            pixel[3] = _alpha->data[0][y * _alpha->linesize[0] + x * _alpha->width / width];
+                            int ax = x * alphaSource->width / width;
+                            int ay = y * alphaSource->height / height;
+                            byte* alphaRow = alphaSource->data[0] + ay * alphaSource->linesize[0];
+                            pixel[3] = alpha16
+                                ? (byte)((*(ushort*)(alphaRow + ax * 2) * 255 + 32736) / 65472)
+                                : alphaRow[ax];
                         }
 
                         if (pixel[3] < 255 && !premultiplied)
@@ -185,6 +206,7 @@ internal sealed unsafe class VideoFrame : IDisposable
         finally
         {
             av_frame_free(&transfer);
+            av_frame_free(&alphaTransfer);
             av_frame_free(&bgra);
         }
     }

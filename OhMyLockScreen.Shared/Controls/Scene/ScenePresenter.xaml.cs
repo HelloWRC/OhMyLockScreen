@@ -2,6 +2,7 @@ using System;
 using System.Diagnostics;
 using System.Threading.Tasks;
 using OhMyLockScreen.Shared.Abstractions.Controls;
+using OhMyLockScreen.Shared.Abstractions.Controls.Scene;
 using OhMyLockScreen.Shared.Abstractions.Services.Scene;
 using OhMyLockScreen.Shared.Controls.UI;
 using OhMyLockScreen.Shared.FeatureHost;
@@ -15,7 +16,7 @@ using Windows.UI.Xaml.Media.Animation;
 
 namespace OhMyLockScreen.Shared.Controls.Scene;
 
-public sealed partial class ScenePresenter : UserControl, ISceneBlobContext, IDecoratorHost
+public sealed partial class ScenePresenter : UserControl, ISceneBlobContext, IDecoratorHost, ISceneVideoHost
 {
     public DecoratorChain Decorators { get; } = new();
     public static readonly DependencyProperty BlobUriConverterProperty = DependencyProperty.Register(

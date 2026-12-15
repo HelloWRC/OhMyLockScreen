@@ -25,6 +25,8 @@ public sealed partial class VideoSurface : UserControl
     private bool _muted = true;
     private bool _looping = true;
     private bool _software;
+    private int _hardwareRecoveryAttempts;
+    private int _softwareRecoveryAttempts;
     private bool _startOnReady;
     private bool _opened;
     private bool _listening;
@@ -96,6 +98,39 @@ public sealed partial class VideoSurface : UserControl
                 Reposition();
             }
         }
+    }
+
+    public void UsePrivateClock()
+    {
+        if (_clock == _privateClock)
+        {
+            return;
+        }
+
+        var position = _queue != null ? Position : TimeSpan.Zero;
+        StopAudio();
+        _clock.Changed -= _clockChanged;
+        _privateClock.Pause();
+        _privateClock.Seek(position);
+        _clock = _privateClock;
+        _clock.Changed += _clockChanged;
+        _startOnReady = false;
+        if (_queue != null)
+        {
+            _seek?.TrySetCanceled();
+            Reposition();
+        }
+    }
+
+    public void Resync()
+    {
+        if (_queue == null || State == VideoPlaybackState.Failed)
+        {
+            return;
+        }
+
+        _seek?.TrySetCanceled();
+        Reposition();
     }
 
     public bool IsLooping
@@ -250,6 +285,9 @@ public sealed partial class VideoSurface : UserControl
         }
 
         _loaded = false;
+        _software = false;
+        _hardwareRecoveryAttempts = 0;
+        _softwareRecoveryAttempts = 0;
         if (_privateClock.IsPlaying)
         {
             _startOnReady = true;
@@ -446,6 +484,8 @@ public sealed partial class VideoSurface : UserControl
                 _current = next;
                 _cycle = next.CycleStart;
                 _presented++;
+                _hardwareRecoveryAttempts = 0;
+                _softwareRecoveryAttempts = 0;
                 if (_startOnReady)
                 {
                     _startOnReady = false;
@@ -477,13 +517,37 @@ public sealed partial class VideoSurface : UserControl
         }
     }
 
+    internal static bool IsDeviceLost(Exception error) =>
+        error is SharpDXException dx && dx.ResultCode.Code is
+            unchecked((int)0x887A0005) or // DXGI_ERROR_DEVICE_REMOVED
+            unchecked((int)0x887A0006) or // DXGI_ERROR_DEVICE_HUNG
+            unchecked((int)0x887A0007) or // DXGI_ERROR_DEVICE_RESET
+            unchecked((int)0x887A0020) or // DXGI_ERROR_DRIVER_INTERNAL_ERROR
+            unchecked((int)0x887A0028);   // DXGI_ERROR_SESSION_DISCONNECTED
+
     private void Recover(Exception error)
     {
-        bool retry = !_software && (error is SharpDXException or NotSupportedException);
+        bool deviceLost = IsDeviceLost(error);
+        bool retryHardware = !_software && deviceLost && _hardwareRecoveryAttempts == 0;
+        bool retrySameSoftware = _software && deviceLost && _softwareRecoveryAttempts == 0;
+        bool retrySoftware = !_software && !retryHardware && (error is SharpDXException or NotSupportedException);
         Release();
-        if (retry)
+        if (retryHardware)
+        {
+            _hardwareRecoveryAttempts++;
+            Open();
+            return;
+        }
+        if (retrySameSoftware)
+        {
+            _softwareRecoveryAttempts++;
+            Open();
+            return;
+        }
+        if (retrySoftware)
         {
             _software = true;
+            _softwareRecoveryAttempts = 0;
             Open();
             return;
         }
@@ -551,6 +615,8 @@ public sealed partial class VideoSurface : UserControl
         _presented = 0;
         _startOnReady = false;
         _software = false;
+        _hardwareRecoveryAttempts = 0;
+        _softwareRecoveryAttempts = 0;
         _privateClock.Pause();
         _privateClock.Seek(TimeSpan.Zero);
         State = VideoPlaybackState.Closed;

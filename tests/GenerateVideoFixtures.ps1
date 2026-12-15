@@ -8,6 +8,8 @@ function New-VideoFixture([string]$Name, [string]$Source, [string[]]$Options) {
 }
 New-VideoFixture 'vp8.webm' $alpha @('-c:v','libvpx','-auto-alt-ref','0','-pix_fmt','yuva420p')
 New-VideoFixture 'vp9.webm' $alpha @('-c:v','libvpx-vp9','-lossless','1','-pix_fmt','yuva420p')
+$alphaHw = 'color=red:s=256x130:r=30:d=0.5,format=rgba,geq=r=255:g=0:b=0:a=if(lt(X\,85)\,0\,if(lt(X\,170)\,128\,255))'
+New-VideoFixture 'vp9-hw.webm' $alphaHw @('-c:v','libvpx-vp9','-b:v','1M','-pix_fmt','yuva420p')
 New-VideoFixture 'prores.mov' $alpha @('-c:v','prores_ks','-profile:v','4444','-pix_fmt','yuva444p10le')
 New-VideoFixture 'prores12.mov' $alpha @('-c:v','prores_ks','-profile:v','4444xq','-pix_fmt','yuva444p12le')
 New-VideoFixture 'qtrle.mov' $alpha @('-c:v','qtrle','-pix_fmt','argb')

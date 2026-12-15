@@ -148,11 +148,19 @@ internal sealed class VideoRenderer : IDisposable
         });
         if (format is Format.NV12 or Format.P010)
         {
-            _views[1]?.Dispose();
-            _textures[1]?.Dispose();
-            _textures[1] = null;
-            _views[0] = Plane(texture, format == Format.NV12 ? Format.R8_UNorm : Format.R16_UNorm);
-            _views[1] = Plane(texture, format == Format.NV12 ? Format.R8G8_UNorm : Format.R16G16_UNorm);
+            var luma = format == Format.NV12 ? Format.R8_UNorm : Format.R16_UNorm;
+            if (slot == 0)
+            {
+                _views[1]?.Dispose();
+                _textures[1]?.Dispose();
+                _textures[1] = null;
+                _views[0] = Plane(texture, luma);
+                _views[1] = Plane(texture, format == Format.NV12 ? Format.R8G8_UNorm : Format.R16G16_UNorm);
+            }
+            else
+            {
+                _views[slot] = Plane(texture, luma);
+            }
         }
         else
         {
@@ -182,6 +190,7 @@ internal sealed class VideoRenderer : IDisposable
         int height = source->height;
         int planes;
         float u = 1, v = 1;
+        float maskU = 1, maskV = 1;
         float alphaScale = 0;
         Vector4 range = default;
         if (frame.Hardware)
@@ -245,8 +254,28 @@ internal sealed class VideoRenderer : IDisposable
         }
         if (frame.Alpha != null)
         {
-            Upload(3, frame.Alpha, 0, width, height, Format.R8_UNorm);
-            alphaScale = 1;
+            if (frame.HardwareAlpha)
+            {
+                var pointer = (nint)frame.Alpha->data[0];
+                Marshal.AddRef(pointer);
+                using var decoded = new Texture2D(pointer);
+                var desc = decoded.Description;
+                if (desc.Format is not (Format.NV12 or Format.P010))
+                {
+                    throw new NotSupportedException($"不支持的硬解透明纹理 {desc.Format}");
+                }
+
+                var texture = Texture(3, desc.Width, desc.Height, desc.Format);
+                _context.CopySubresourceRegion(decoded, (int)(nint)frame.Alpha->data[1], null, texture, 0);
+                maskU = (float)width / desc.Width;
+                maskV = (float)height / desc.Height;
+                alphaScale = desc.Format == Format.P010 ? 65535f / (1023 << 6) : 1f;
+            }
+            else
+            {
+                Upload(3, frame.Alpha, 0, width, height, Format.R8_UNorm);
+                alphaScale = 1;
+            }
         }
 
         var output = Chain.Description1;
@@ -272,10 +301,10 @@ internal sealed class VideoRenderer : IDisposable
             Range = range,
             Coefficients = source->colorspace switch
             {
-                AVColorSpace.AVCOL_SPC_BT2020_NCL => new Vector4(.2627f, .0593f, 0, 0),
-                AVColorSpace.AVCOL_SPC_BT709 => new Vector4(.2126f, .0722f, 0, 0),
-                AVColorSpace.AVCOL_SPC_UNSPECIFIED when height >= 720 => new Vector4(.2126f, .0722f, 0, 0),
-                _ => new Vector4(.299f, .114f, 0, 0)
+                AVColorSpace.AVCOL_SPC_BT2020_NCL => new Vector4(.2627f, .0593f, maskU, maskV),
+                AVColorSpace.AVCOL_SPC_BT709 => new Vector4(.2126f, .0722f, maskU, maskV),
+                AVColorSpace.AVCOL_SPC_UNSPECIFIED when height >= 720 => new Vector4(.2126f, .0722f, maskU, maskV),
+                _ => new Vector4(.299f, .114f, maskU, maskV)
             }
         };
         _context.UpdateSubresource(ref parameters, _constants);

@@ -41,6 +41,12 @@
 - 沿用 ClassIsland 的共享 `IWeatherService`、五分钟 `DispatcherTimer`、`Settings.LastWeatherInfo` 与按 ID 选择的图标模板注册表（注册表仅存资源键）。
 - 锁屏视图仅使用已保存的位置；Windows 定位权限只在桌面前台请求。
 
+### 视频组件
+
+- 复用 `OhMyLockScreen.VideoSurface.VideoSurface` 播放场景 SHA-256 Blob 视频资产，支持缩放模式（`Stretch`）、声音开关、仅播放一次与可选「与背景同步时钟」。
+- 开启「与背景同步时钟」且所属 `ScenePresenter`（`ISceneVideoHost`）当前存在活跃视频背景时，组件挂载至背景的 `VideoPlaybackClock`，播放进度与播放/暂停状态（含挂起、空闲边界停播与恢复重播）完全跟随背景，且组件侧不主动调用共享时钟的 `Play()`/`Pause()`/`Seek()`；当背景切至非视频或无有效背景视频时自动回退为独立时钟播放，背景恢复视频后再重新同步。
+- 独立时钟模式遵循 `ScenePresenter` 空闲暂停与输入唤醒、应用挂起/恢复及窗口可见性/退场静音；离屏截图模式（`SkipVideoPlayback == true`）不启动实时解码，通过 `IComponentLoadState` 与 `VideoFrameExtractor` 提取首帧静态图供 `RenderTargetBitmap` 捕获。
+
 ### 音频频谱组件
 
 - 通过共享 `IAudioSpectrumService` 按租约连接 `NativeHost`，规避锁屏 UWP 宿主下 loopback 音频静音的平台限制。

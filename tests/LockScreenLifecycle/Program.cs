@@ -181,7 +181,8 @@ if (args.Contains("--dismissal-only"))
 if (args.Contains("--video-only"))
 {
     VideoBackgroundTests.Run(Run);
-    Console.WriteLine($"All {passed} video background checks passed using simulated VideoSurface and UWP views.");
+    VideoComponentTests.Run(Run);
+    Console.WriteLine($"All {passed} video checks passed using simulated VideoSurface and UWP views.");
     return;
 }
 
@@ -327,6 +328,7 @@ await DismissalTests.RunAsync(Run, RunAsync);
 WebView2SecurityTests.Run(Run);
 await WebView2LocalPackageTests.RunAsync(Run, RunAsync);
 VideoBackgroundTests.Run(Run);
+VideoComponentTests.Run(Run);
 BackgroundParallaxTests.Run(Run);
 LayerParallaxTests.Run(Run);
 await SystemBackgroundTests.RunAsync(Run, RunAsync);

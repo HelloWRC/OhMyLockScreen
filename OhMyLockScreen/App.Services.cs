@@ -152,6 +152,7 @@ public sealed partial class App
         services.AddComponent<WeatherComponent, WeatherComponentSettingsControl>();
         services.AddComponent<SystemStatusComponent, SystemStatusSettingsControl>();
         services.AddComponent<AudioSpectrumComponent, AudioSpectrumSettingsControl>();
+        services.AddComponent<VideoComponent, VideoSettingsControl>();
         services.AddComponent<WebView2Component, WebView2SettingsControl>();
         services.AddComponent<ContainerComponent, ContainerSettingsControl>();
         services.AddComponent<ViewboxComponent, ViewboxSettingsControl>();

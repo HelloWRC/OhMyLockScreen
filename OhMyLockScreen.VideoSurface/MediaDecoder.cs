@@ -1,10 +1,14 @@
 using System.Buffers.Binary;
 using System.Runtime.InteropServices;
 using FFmpeg.AutoGen.Abstractions;
+using SharpDX;
 using static FFmpeg.AutoGen.Abstractions.ffmpeg;
 using static FFmpeg.AutoGen.Abstractions.AVPixelFormat;
 
 namespace OhMyLockScreen.VideoSurface;
+
+internal sealed class HardwareDecodeUnavailableException(string message, Exception? inner = null)
+    : Exception(message, inner);
 
 internal sealed unsafe class MediaDecoder : IDisposable
 {
@@ -16,7 +20,11 @@ internal sealed unsafe class MediaDecoder : IDisposable
     private AVPacket* _alphaPacket;
     private AVFrame* _frame;
     private AVFrame* _mask;
+    private int* _hardwareFallback;
+    private nint _activeDevice;
     private bool _draining;
+    private bool _hasDecodedFrame;
+    private long _lastSeek;
     private long _nextTime;
     private readonly long _interval;
 
@@ -28,6 +36,8 @@ internal sealed unsafe class MediaDecoder : IDisposable
     internal AVFrame* Mask => _mask;
     internal long Timestamp { get; private set; }
     internal long End => _nextTime;
+    internal int ThreadCount => _codec != null ? _codec->thread_count : 0;
+    internal bool IsHardwareActive => _activeDevice != 0;
 
     internal MediaDecoder(string path, nint device = 0, bool audio = false)
     {
@@ -53,27 +63,59 @@ internal sealed unsafe class MediaDecoder : IDisposable
 
             _frame = av_frame_alloc();
             _packet = av_packet_alloc();
+            _hardwareFallback = (int*)NativeMemory.AllocZeroed(sizeof(int));
             if (_frame == null || _packet == null)
             {
                 throw new OutOfMemoryException();
             }
 
-            if (parameters->codec_id is AVCodecID.AV_CODEC_ID_VP8 or AVCodecID.AV_CODEC_ID_VP9)
+            bool withAlpha = false;
+            if (!audio && parameters->codec_id is AVCodecID.AV_CODEC_ID_VP8 or AVCodecID.AV_CODEC_ID_VP9)
             {
                 var alpha = av_dict_get(stream->metadata, "alpha_mode", null, 0);
-                if (alpha != null && *alpha->value == '1')
-                {
-                    OpenAlpha();
-                }
+                withAlpha = alpha != null && *alpha->value == '1';
             }
 
-            _codec = OpenCodec(_alpha == null ? device : 0);
+            OpenDecoders(audio ? 0 : device, withAlpha);
         }
         catch
         {
             Dispose();
             throw;
         }
+    }
+
+    private void OpenDecoders(nint device, bool withAlpha)
+    {
+        var decoder = avcodec_find_decoder(_input.Stream->codecpar->codec_id);
+        if (device != 0 && decoder != null && SupportsHardware(decoder))
+        {
+            try
+            {
+                _activeDevice = device;
+                Volatile.Write(ref *_hardwareFallback, 0);
+                if (withAlpha)
+                {
+                    OpenAlpha(device);
+                }
+
+                _codec = OpenCodec(device);
+                return;
+            }
+            catch (HardwareDecodeUnavailableException)
+            {
+                FreeCodecs();
+            }
+        }
+
+        _activeDevice = 0;
+        Volatile.Write(ref *_hardwareFallback, 0);
+        if (withAlpha)
+        {
+            OpenAlpha(0);
+        }
+
+        _codec = OpenCodec(0);
     }
 
     private AVCodecContext* OpenCodec(nint device)
@@ -91,6 +133,7 @@ internal sealed unsafe class MediaDecoder : IDisposable
             throw new OutOfMemoryException();
         }
 
+        bool hardwareConfigured = false;
         try
         {
             NativeMedia.Check(avcodec_parameters_to_context(context, parameters));
@@ -101,14 +144,16 @@ internal sealed unsafe class MediaDecoder : IDisposable
                 var reference = av_hwdevice_ctx_alloc(AVHWDeviceType.AV_HWDEVICE_TYPE_D3D11VA);
                 if (reference == null)
                 {
-                    throw new NotSupportedException("D3D11VA 不可用。");
+                    throw new HardwareDecodeUnavailableException("D3D11VA 不可用。");
                 }
 
                 context->hw_device_ctx = reference;
                 var hardware = (AVD3D11VADeviceContext*)((AVHWDeviceContext*)reference->data)->hwctx;
                 Marshal.AddRef(device);
                 hardware->device = (ID3D11Device*)device;
+                hardwareConfigured = true;
                 NativeMedia.Check(av_hwdevice_ctx_init(reference));
+                context->opaque = _hardwareFallback;
                 context->get_format = ChooseHardwareFormat;
                 context->thread_count = 1;
                 context->extra_hw_frames = 6;
@@ -116,10 +161,32 @@ internal sealed unsafe class MediaDecoder : IDisposable
             NativeMedia.Check(avcodec_open2(context, decoder, null));
             return context;
         }
-        catch
+        catch (Exception error)
         {
             avcodec_free_context(&context);
+            if (hardwareConfigured && error is not HardwareDecodeUnavailableException and not OutOfMemoryException)
+            {
+                ThrowIfDeviceRemoved(device);
+                throw new HardwareDecodeUnavailableException("D3D11VA 解码器初始化失败。", error);
+            }
+
             throw;
+        }
+    }
+
+    private static void ThrowIfDeviceRemoved(nint device)
+    {
+        if (device == 0)
+        {
+            return;
+        }
+
+        Marshal.AddRef(device);
+        using var d3d = new SharpDX.Direct3D11.Device(device);
+        var reason = d3d.DeviceRemovedReason;
+        if (reason.Failure)
+        {
+            throw new SharpDXException(reason);
         }
     }
 
@@ -150,14 +217,26 @@ internal sealed unsafe class MediaDecoder : IDisposable
             }
         }
 
-        return avcodec_default_get_format(context, formats);
+        // 不在 thread_count=1 的硬解上下文里静默软解，交由上层重建为多线程软解。
+        if (context->opaque != null)
+        {
+            Volatile.Write(ref *(int*)context->opaque, 1);
+        }
+
+        return AV_PIX_FMT_NONE;
     }
 
-    private void OpenAlpha()
+    private void OpenAlpha(nint device)
     {
-        _alpha = OpenCodec(0);
-        _alphaPacket = av_packet_alloc();
-        _mask = av_frame_alloc();
+        _alpha = OpenCodec(device);
+        if (_alphaPacket == null)
+        {
+            _alphaPacket = av_packet_alloc();
+        }
+        if (_mask == null)
+        {
+            _mask = av_frame_alloc();
+        }
         if (_alphaPacket == null || _mask == null)
         {
             throw new OutOfMemoryException();
@@ -180,12 +259,7 @@ internal sealed unsafe class MediaDecoder : IDisposable
         }
         if (_alpha == null)
         {
-            if (_codec->hw_device_ctx != null)
-            {
-                throw new NotSupportedException("未标记的 WebM 透明通道需要软件解码。");
-            }
-
-            OpenAlpha();
+            OpenAlpha(_activeDevice);
         }
         av_packet_unref(_alphaPacket);
         NativeMedia.Check(av_new_packet(_alphaPacket, checked((int)size - 8)));
@@ -194,10 +268,61 @@ internal sealed unsafe class MediaDecoder : IDisposable
         _alphaPacket->dts = _packet->dts;
         _alphaPacket->duration = _packet->duration;
         _alphaPacket->flags = _packet->flags;
-        NativeMedia.Check(avcodec_send_packet(_alpha, _alphaPacket));
+        CheckDecode(avcodec_send_packet(_alpha, _alphaPacket));
+    }
+
+    private void CheckDecode(int result)
+    {
+        if (result >= 0)
+        {
+            if (_activeDevice != 0 && Volatile.Read(ref *_hardwareFallback) != 0)
+            {
+                throw new HardwareDecodeUnavailableException("当前视频流不支持 D3D11VA 硬解。");
+            }
+
+            return;
+        }
+
+        ThrowIfDeviceRemoved(_activeDevice);
+        if (_activeDevice != 0 && (Volatile.Read(ref *_hardwareFallback) != 0 || !_hasDecodedFrame))
+        {
+            throw new HardwareDecodeUnavailableException("当前视频流不支持 D3D11VA 硬解。");
+        }
+
+        NativeMedia.Check(result);
+    }
+
+    private void FallbackToSoftware()
+    {
+        bool hadAlpha = _alpha != null;
+        FreeCodecs();
+        _activeDevice = 0;
+        Volatile.Write(ref *_hardwareFallback, 0);
+        if (hadAlpha)
+        {
+            OpenAlpha(0);
+        }
+
+        _codec = OpenCodec(0);
+        Seek(_lastSeek);
     }
 
     internal bool Read(CancellationToken token)
+    {
+        while (true)
+        {
+            try
+            {
+                return ReadCore(token);
+            }
+            catch (HardwareDecodeUnavailableException) when (_activeDevice != 0 && !_hasDecodedFrame)
+            {
+                FallbackToSoftware();
+            }
+        }
+    }
+
+    private bool ReadCore(CancellationToken token)
     {
         while (true)
         {
@@ -210,8 +335,12 @@ internal sealed unsafe class MediaDecoder : IDisposable
 
             if (result != AVERROR(EAGAIN))
             {
-                NativeMedia.Check(result);
+                CheckDecode(result);
                 break;
+            }
+            if (_activeDevice != 0 && Volatile.Read(ref *_hardwareFallback) != 0)
+            {
+                throw new HardwareDecodeUnavailableException("当前视频流不支持 D3D11VA 硬解。");
             }
             if (_draining)
             {
@@ -225,29 +354,30 @@ internal sealed unsafe class MediaDecoder : IDisposable
                     SendAlpha();
                 }
 
-                NativeMedia.Check(avcodec_send_packet(_codec, _packet));
+                CheckDecode(avcodec_send_packet(_codec, _packet));
             }
             else
             {
                 _draining = true;
-                NativeMedia.Check(avcodec_send_packet(_codec, null));
+                CheckDecode(avcodec_send_packet(_codec, null));
                 if (_alpha != null)
                 {
-                    NativeMedia.Check(avcodec_send_packet(_alpha, null));
+                    CheckDecode(avcodec_send_packet(_alpha, null));
                 }
             }
         }
 
         if (_alpha != null)
         {
-            NativeMedia.Check(avcodec_receive_frame(_alpha, _mask));
+            CheckDecode(avcodec_receive_frame(_alpha, _mask));
+            bool validFormat = _mask->format is (int)AV_PIX_FMT_D3D11 or (int)AV_PIX_FMT_YUV420P;
             if (_mask->width != _frame->width || _mask->height != _frame->height ||
-                _mask->best_effort_timestamp != _frame->best_effort_timestamp ||
-                _mask->format != (int)AV_PIX_FMT_YUV420P)
+                _mask->best_effort_timestamp != _frame->best_effort_timestamp || !validFormat)
             {
                 throw new InvalidDataException("WebM 透明通道与颜色帧不匹配。");
             }
         }
+        _hasDecodedFrame = true;
         var timestamp = _frame->best_effort_timestamp;
         Timestamp = timestamp == AV_NOPTS_VALUE ? _nextTime : _input.ToTicks(timestamp - _input.Start);
         var duration = NativeMedia.Duration(_frame);
@@ -257,6 +387,7 @@ internal sealed unsafe class MediaDecoder : IDisposable
 
     internal void Seek(long position)
     {
+        _lastSeek = position;
         _input.Seek(position);
         avcodec_flush_buffers(_codec);
         if (_alpha != null)
@@ -266,6 +397,15 @@ internal sealed unsafe class MediaDecoder : IDisposable
 
         _draining = false;
         _nextTime = position;
+    }
+
+    private void FreeCodecs()
+    {
+        fixed (AVCodecContext** codec = &_codec, alpha = &_alpha)
+        {
+            avcodec_free_context(codec);
+            avcodec_free_context(alpha);
+        }
     }
 
     public void Dispose()
@@ -280,10 +420,11 @@ internal sealed unsafe class MediaDecoder : IDisposable
             av_frame_free(frame);
             av_frame_free(mask);
         }
-        fixed (AVCodecContext** codec = &_codec, alpha = &_alpha)
+        FreeCodecs();
+        if (_hardwareFallback != null)
         {
-            avcodec_free_context(codec);
-            avcodec_free_context(alpha);
+            NativeMemory.Free(_hardwareFallback);
+            _hardwareFallback = null;
         }
         _input.Dispose();
     }

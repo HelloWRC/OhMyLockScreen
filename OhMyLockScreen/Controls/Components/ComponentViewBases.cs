@@ -12,6 +12,7 @@ public abstract class ClockComponentBase : ComponentBase<ClockComponentSettings>
 public abstract class DateComponentBase : ComponentBase<DateComponentSettings>;
 public abstract class ContainerComponentBase : ComponentBase<ContainerComponentSettings>;
 public abstract class ViewboxComponentBase : ComponentBase<ViewboxComponentSettings>;
+public abstract class VideoComponentBase : ComponentBase<VideoComponentSettings>;
 public abstract class TextSettingsControlBase : ControlWithSettingsBase<TextComponentSettings>;
 public abstract class ClockSettingsControlBase : ControlWithSettingsBase<ClockComponentSettings>;
 public abstract class DateSettingsControlBase : ControlWithSettingsBase<DateComponentSettings>;
@@ -61,6 +62,30 @@ public abstract class WebView2SettingsControlBase : ControlWithSettingsBase<WebV
     private static void OnBlobUriConverterPropertyChanged(DependencyObject sender, DependencyPropertyChangedEventArgs args)
     {
         var control = (WebView2SettingsControlBase)sender;
+        control.OnPropertyChanged(nameof(BlobUriConverter));
+        control.OnBlobUriConverterChanged();
+    }
+
+    protected virtual void OnBlobUriConverterChanged()
+    {
+    }
+}
+
+public abstract class VideoSettingsControlBase : ControlWithSettingsBase<VideoComponentSettings>, ISceneBlobContextTarget
+{
+    public static readonly DependencyProperty BlobUriConverterProperty = DependencyProperty.Register(
+        nameof(BlobUriConverter), typeof(SceneBlobUriConverter), typeof(VideoSettingsControlBase),
+        new PropertyMetadata(null, OnBlobUriConverterPropertyChanged));
+
+    public SceneBlobUriConverter? BlobUriConverter
+    {
+        get => (SceneBlobUriConverter?)GetValue(BlobUriConverterProperty);
+        set => SetValue(BlobUriConverterProperty, value);
+    }
+
+    private static void OnBlobUriConverterPropertyChanged(DependencyObject sender, DependencyPropertyChangedEventArgs args)
+    {
+        var control = (VideoSettingsControlBase)sender;
         control.OnPropertyChanged(nameof(BlobUriConverter));
         control.OnBlobUriConverterChanged();
     }

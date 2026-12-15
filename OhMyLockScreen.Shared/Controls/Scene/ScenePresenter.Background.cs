@@ -11,7 +11,13 @@ namespace OhMyLockScreen.Shared.Controls.Scene;
 
 public sealed partial class ScenePresenter
 {
-    internal bool SkipVideoPlayback { get; set; }
+    public bool SkipVideoPlayback { get; internal set; }
+
+    public VideoPlaybackClock BackgroundVideoClock => BackgroundVideo.Clock;
+
+    public bool IsBackgroundVideoActive => _backgroundPath != null;
+
+    public event EventHandler? BackgroundVideoStateChanged;
 
     private SceneSettings? _subscribedScene;
     private BackgroundSettings? _subscribedBackground;
@@ -58,6 +64,7 @@ public sealed partial class ScenePresenter
         UpdateBackgroundSubscriptions();
         DetachSystemBackground();
         ReleaseBackground();
+        StopVideoIdleMonitoring();
         _backgroundSuspended = false;
     }
 
@@ -253,6 +260,7 @@ public sealed partial class ScenePresenter
         {
             BackgroundVideo.Play();
         }
+        BackgroundVideoStateChanged?.Invoke(this, EventArgs.Empty);
     }
 
     private void OnBackgroundFailed(object? sender, Exception error) =>
@@ -444,13 +452,18 @@ public sealed partial class ScenePresenter
 
     private void ReleaseBackground()
     {
-        StopVideoIdleMonitoring();
+        var wasActive = _backgroundPath != null;
         _backgroundPath = null;
         _backgroundUri = null;
         _resumeBackground = false;
         _backgroundEnded = false;
+        UpdateVideoIdleMonitoring();
         BackgroundVideo.Close();
         ClearWallpaperImage();
         BackgroundLayer.Visibility = Visibility.Collapsed;
+        if (wasActive)
+        {
+            BackgroundVideoStateChanged?.Invoke(this, EventArgs.Empty);
+        }
     }
 }

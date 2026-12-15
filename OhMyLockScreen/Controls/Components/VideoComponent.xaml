@@ -1,0 +1,44 @@
+<local:VideoComponentBase
+    x:Class="OhMyLockScreen.Controls.Components.VideoComponent"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="using:OhMyLockScreen.Controls.Components"
+    xmlns:ui="using:OhMyLockScreen.Shared.Controls.UI"
+    xmlns:video="using:OhMyLockScreen.VideoSurface"
+    HorizontalContentAlignment="Stretch"
+    VerticalContentAlignment="Stretch">
+    <Grid IsHitTestVisible="False">
+        <video:VideoSurface
+            x:Name="Player"
+            Visibility="Collapsed" />
+        <Image
+            x:Name="StaticFrameImage"
+            Visibility="Collapsed" />
+        <Border
+            x:Name="PlaceholderBorder"
+            Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+            BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}"
+            BorderThickness="1"
+            CornerRadius="8"
+            Padding="16"
+            Visibility="Collapsed">
+            <StackPanel
+                HorizontalAlignment="Center"
+                VerticalAlignment="Center"
+                Spacing="8">
+                <ui:ViewFluentIcon
+                    Icon="Video"
+                    FontSize="28"
+                    HorizontalAlignment="Center"
+                    Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                <TextBlock
+                    x:Name="PlaceholderText"
+                    Text="未选择视频"
+                    HorizontalAlignment="Center"
+                    TextAlignment="Center"
+                    TextWrapping="Wrap"
+                    Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+            </StackPanel>
+        </Border>
+    </Grid>
+</local:VideoComponentBase>

@@ -1,4 +1,6 @@
+using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
+using SharpDX;
 
 namespace OhMyLockScreen.VideoSurface;
 
@@ -56,7 +58,7 @@ internal sealed class FrameQueue : IDisposable
             {
                 Decode(device);
             }
-            catch (Exception) when (device != 0 && !_stop.IsCancellationRequested)
+            catch (HardwareDecodeUnavailableException) when (device != 0 && !_stop.IsCancellationRequested)
             {
                 lock (_frames)
                 {
@@ -257,6 +259,11 @@ internal sealed class FrameQueue : IDisposable
         {
             if (_error != null)
             {
+                if (_error is SharpDXException or NotSupportedException)
+                {
+                    ExceptionDispatchInfo.Capture(_error).Throw();
+                }
+
                 throw new InvalidDataException("视频解码失败。", _error);
             }
 

@@ -12,13 +12,38 @@ public sealed partial class ScenePresenter
     private TimeSpan? _videoIdleTimeout;
     private long _lastVideoActivity;
 
+    private EventHandler? _videoIdleChanged;
+
+    public event EventHandler? VideoIdleChanged
+    {
+        add
+        {
+            _videoIdleChanged += value;
+            if (IsActive)
+            {
+                UpdateVideoIdleMonitoring();
+            }
+        }
+        remove
+        {
+            _videoIdleChanged -= value;
+            if (IsActive)
+            {
+                UpdateVideoIdleMonitoring();
+            }
+        }
+    }
+
     private bool PlayVideoOnce => Scene?.Background.PlayOnce == true;
-    private bool IsVideoIdle => _videoIdleTimeout is { } timeout
+    public bool IsVideoIdle => _videoIdleTimeout is { } timeout
         && _parallaxClock.GetElapsedTime(_lastVideoActivity) >= timeout;
+
+    private bool NeedsVideoIdleMonitoring =>
+        (_backgroundPath != null && !PlayVideoOnce) || _videoIdleChanged != null;
 
     private void UpdateVideoIdleMonitoring()
     {
-        if (VideoIdleTimeout == null || IsEditing || IsDismissing || PlayVideoOnce)
+        if (VideoIdleTimeout == null || IsEditing || IsDismissing || !NeedsVideoIdleMonitoring)
         {
             StopVideoIdleMonitoring();
             return;
@@ -38,24 +63,31 @@ public sealed partial class ScenePresenter
         _videoInput.AddHandler(PointerWheelChangedEvent, pointer, true);
         _videoInput.AddHandler(KeyDownEvent, new KeyEventHandler(OnVideoKeyActivity), true);
 
-        var path = _backgroundPath;
+        var input = _videoInput;
         _videoIdleSubscription = VideoIdleTimeout.Subscribe(timeout => DispatchBackground(() =>
         {
-            if (ReferenceEquals(path, _backgroundPath) && _videoInput != null)
+            if (ReferenceEquals(input, _videoInput))
             {
                 _videoIdleTimeout = timeout;
                 TryRestartEndedVideo();
+                _videoIdleChanged?.Invoke(this, EventArgs.Empty);
             }
         }));
     }
 
     private void StopVideoIdleMonitoring()
     {
+        var hadSubscription = _videoIdleSubscription != null || _videoIdleTimeout != null;
         _videoIdleSubscription?.Dispose();
         _videoIdleSubscription = null;
         _videoIdleTimeout = null;
         if (_videoInput == null)
         {
+            if (hadSubscription)
+            {
+                _videoIdleChanged?.Invoke(this, EventArgs.Empty);
+            }
+
             return;
         }
 
@@ -66,6 +98,10 @@ public sealed partial class ScenePresenter
         _videoInput.RemoveHandler(PointerWheelChangedEvent, pointer);
         _videoInput.RemoveHandler(KeyDownEvent, new KeyEventHandler(OnVideoKeyActivity));
         _videoInput = null;
+        if (hadSubscription)
+        {
+            _videoIdleChanged?.Invoke(this, EventArgs.Empty);
+        }
     }
 
     private void OnVideoPointerActivity(object sender, PointerRoutedEventArgs args) => RecordVideoActivity();
@@ -79,5 +115,7 @@ public sealed partial class ScenePresenter
         {
             TryRestartEndedVideo();
         }
+
+        _videoIdleChanged?.Invoke(this, EventArgs.Empty);
     }
 }

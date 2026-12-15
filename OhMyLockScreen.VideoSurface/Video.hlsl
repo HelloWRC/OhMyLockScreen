@@ -6,10 +6,10 @@ SamplerState linearClamp : register(s0);
 
 cbuffer Parameters : register(b0)
 {
-    float4 viewport; // crop, texture extent
+    float4 viewport; // crop, color texture extent
     float4 format;   // plane count, rotation, alpha scale (0 = none), premultiplied
     float4 range;    // Y offset, Y scale, UV offset, UV scale
-    float4 coefficients;   // Kr, Kb
+    float4 coefficients;   // Kr, Kb, mask texture extent
 };
 
 struct VertexOutput
@@ -37,15 +37,15 @@ float4 Pixel(VertexOutput input) : SV_TARGET
         uv = 1 - uv;
     else if (format.y == 3)
         uv = float2(1 - uv.y, uv.x);
-    uv *= viewport.zw;
+    float2 colorUv = uv * viewport.zw;
 
-    float4 color = primary.Sample(linearClamp, uv);
+    float4 color = primary.Sample(linearClamp, colorUv);
     if (format.x > 1)
     {
         float y = (color.r - range.x) * range.y;
-        float2 cbcr = chroma.Sample(linearClamp, uv).rg;
+        float2 cbcr = chroma.Sample(linearClamp, colorUv).rg;
         if (format.x == 3)
-            cbcr.y = vPlane.Sample(linearClamp, uv).r;
+            cbcr.y = vPlane.Sample(linearClamp, colorUv).r;
         cbcr = (cbcr - range.z) * range.w;
         float r = y + 2 * (1 - coefficients.x) * cbcr.y;
         float b = y + 2 * (1 - coefficients.y) * cbcr.x;
@@ -53,7 +53,7 @@ float4 Pixel(VertexOutput input) : SV_TARGET
         color = float4(saturate(float3(r, g, b)), 1);
     }
     if (format.z != 0)
-        color.a = saturate(mask.Sample(linearClamp, uv).r * format.z);
+        color.a = saturate(mask.Sample(linearClamp, uv * coefficients.zw).r * format.z);
     if (format.w == 0)
         color.rgb *= color.a;
     return color;
