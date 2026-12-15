@@ -1,1 +1,1028 @@
-{"Background":{"Mode":0,"EnableSound":false},"Features":[],"Layers":[{"Name":"DimLayer","Features":[{"Id":"omls.features.appearance.background","Settings":{"$type":"OhMyLockScreen.Models.Features.Appearance.BackgroundFeatureSettings;assembly=OhMyLockScreen","Background":{"$type":"radialGradient","Opacity":1,"Transform":null,"RelativeTransform":null,"Center":{"X":0.5,"Y":0.5},"GradientOrigin":{"X":0.5,"Y":0.5},"RadiusX":0.5,"RadiusY":0.5,"MappingMode":"RelativeToBoundingBox","SpreadMethod":"Pad","InterpolationSpace":"Auto","FallbackColor":"#00FFFFFF","GradientStops":[{"Color":"#20000000","Offset":0},{"Color":"#40000000","Offset":1}]}}}],"Children":[],"Kind":3,"Spacing":8,"Rows":[],"Columns":[],"Orientation":0},{"Name":"Content","Features":[{"Id":"omls.features.appearance.foreground","Settings":{"$type":"OhMyLockScreen.Models.Features.Appearance.ForegroundFeatureSettings;assembly=OhMyLockScreen","Foreground":{"$type":"acrylic","Opacity":1,"Transform":null,"RelativeTransform":null,"BackgroundSource":"Backdrop","TintColor":"#FFFFFFFF","TintOpacity":0.8,"TintLuminosityOpacity":null,"FallbackColor":"#FFFFFFFF","AlwaysUseFallback":false,"TintTransitionDuration":"00:00:00.5000000"}}}],"Children":[{"Name":"","Id":"omls.components.media","Features":[{"Id":"omls.features.layout.layout","Settings":{"$type":"OhMyLockScreen.Models.Features.Layout.LayoutFeatureSettings;assembly=OhMyLockScreen","Width":512,"Height":87,"IsAutoWidth":false,"IsAutoHeight":true,"IsAutoAlignment":true,"Margin":{"Left":64,"Top":64,"Right":0,"Bottom":0}}},{"Id":"omls.features.appearance.background","Settings":{"$type":"OhMyLockScreen.Models.Features.Appearance.BackgroundFeatureSettings;assembly=OhMyLockScreen","Background":{"$type":"acrylic","Opacity":1,"Transform":null,"RelativeTransform":null,"BackgroundSource":"Backdrop","TintColor":"#FF000000","TintOpacity":0.25,"TintLuminosityOpacity":null,"FallbackColor":"#FFFFFFFF","AlwaysUseFallback":false,"TintTransitionDuration":"00:00:00.5000000"}}},{"Id":"omls.features.appearance.border","Settings":{"$type":"OhMyLockScreen.Models.Features.Appearance.BorderFeatureSettings;assembly=OhMyLockScreen","BorderBrush":{"$type":"solid","Opacity":0.10000000149011612,"Transform":{"M11":1,"M12":0,"M21":0,"M22":1,"OffsetX":0,"OffsetY":0},"RelativeTransform":{"M11":1,"M12":0,"M21":0,"M22":1,"OffsetX":0,"OffsetY":0},"Color":"#FFFFFFFF"},"BorderThickness":{"Left":1,"Top":1,"Right":1,"Bottom":1},"CornerRadius":{"TopLeft":0,"TopRight":0,"BottomRight":0,"BottomLeft":0},"Padding":{"Left":0,"Top":0,"Right":0,"Bottom":0}}},{"Id":"omls.features.appearance.foreground","Settings":{"$type":"OhMyLockScreen.Models.Features.Appearance.ForegroundFeatureSettings;assembly=OhMyLockScreen","Foreground":{"$type":"solid","Opacity":1,"Transform":{"M11":1,"M12":0,"M21":0,"M22":1,"OffsetX":0,"OffsetY":0},"RelativeTransform":{"M11":1,"M12":0,"M21":0,"M22":1,"OffsetX":0,"OffsetY":0},"Color":"#FFFFFFFF"}}}],"Settings":{"$type":"omls.media","Variant":2,"HideWhenNoMedia":true}},{"Name":"","Id":"omls.components.audioSpectrum","Features":[{"Id":"omls.features.layout.layout","Settings":{"$type":"OhMyLockScreen.Models.Features.Layout.LayoutFeatureSettings;assembly=OhMyLockScreen","Width":1877,"Height":325,"IsAutoWidth":true,"IsAutoHeight":false,"IsAutoAlignment":true,"VerticalAlignment":2,"HorizontalAlignment":3}},{"Id":"omls.features.appearance.foreground","Settings":{"$type":"OhMyLockScreen.Models.Features.Appearance.ForegroundFeatureSettings;assembly=OhMyLockScreen","Foreground":{"$type":"acrylic","Opacity":1,"Transform":null,"RelativeTransform":null,"BackgroundSource":"Backdrop","TintColor":"#FFFFFFFF","TintOpacity":0.25,"TintLuminosityOpacity":null,"FallbackColor":"#FFFFFFFF","AlwaysUseFallback":false,"TintTransitionDuration":"00:00:00.5000000"}}},{"Id":"omls.features.appearance.background","Settings":{"$type":"OhMyLockScreen.Models.Features.Appearance.BackgroundFeatureSettings;assembly=OhMyLockScreen","Background":null}}],"Settings":{"$type":"omls.audioSpectrum","Dock":1,"ColorSource":1,"BarCount":100,"Gap":2,"Sensitivity":1}},{"Name":"","Id":"omls.components.container","Features":[{"Id":"omls.features.layout.layout","Settings":{"$type":"OhMyLockScreen.Models.Features.Layout.LayoutFeatureSettings;assembly=OhMyLockScreen","Width":302,"Height":157,"IsAutoWidth":true,"IsAutoHeight":true,"IsAutoAlignment":true,"VerticalAlignment":2,"Margin":{"Left":64,"Top":0,"Right":0,"Bottom":64}}},{"Id":"omls.features.appearance.foreground","Settings":{"$type":"OhMyLockScreen.Models.Features.Appearance.ForegroundFeatureSettings;assembly=OhMyLockScreen","Foreground":{"$type":"acrylic","Opacity":1,"Transform":null,"RelativeTransform":null,"BackgroundSource":"Backdrop","TintColor":"#FFFFFFFF","TintOpacity":0.75,"TintLuminosityOpacity":null,"FallbackColor":"#FFFFFFFF","AlwaysUseFallback":false,"TintTransitionDuration":"00:00:00.5000000"}}}],"Settings":{"$type":"omls.container","Children":[{"Name":"","Id":"omls.components.clock","Features":[{"Id":"omls.features.appearance.text","Settings":{"$type":"omls.features.appearance.text","FontSize":90,"LineHeight":0,"CharacterSpacing":0,"TextAlignment":1,"FontStyle":0,"Underline":false,"Strikethrough":false}},{"Id":"omls.features.appearance.font","Settings":{"$type":"omls.features.appearance.font","FontFamilyName":"","FontWeight":700}},{"Id":"omls.features.layout.layout","Settings":{"$type":"OhMyLockScreen.Models.Features.Layout.LayoutFeatureSettings;assembly=OhMyLockScreen","Width":244,"Height":120,"IsAutoWidth":true,"IsAutoHeight":true,"IsAutoAlignment":true,"VerticalAlignment":1}}],"Settings":{"$type":"omls.clock","ShowSeconds":false,"FlashSeparator":false}},{"Name":"","Id":"omls.components.date","Features":[{"Id":"omls.features.layout.layout","Settings":{"$type":"OhMyLockScreen.Models.Features.Layout.LayoutFeatureSettings;assembly=OhMyLockScreen","Width":305,"Height":37,"IsAutoWidth":true,"IsAutoHeight":true,"IsAutoAlignment":true,"VerticalAlignment":2}},{"Id":"omls.features.appearance.text","Settings":{"$type":"omls.features.appearance.text","FontSize":28,"LineHeight":0,"CharacterSpacing":0,"TextAlignment":1,"FontStyle":0,"Underline":false,"Strikethrough":false}}],"Settings":{"$type":"omls.date"}}],"Kind":1,"Spacing":0,"Orientation":0,"Rows":[],"Columns":[]}},{"Name":"","Id":"omls.components.container","Features":[{"Id":"omls.features.layout.layout","Settings":{"$type":"OhMyLockScreen.Models.Features.Layout.LayoutFeatureSettings;assembly=OhMyLockScreen","Width":207,"Height":32,"IsAutoWidth":true,"IsAutoHeight":true,"IsAutoAlignment":true,"VerticalAlignment":2,"HorizontalAlignment":2,"Margin":{"Left":0,"Top":0,"Right":64,"Bottom":64}}}],"Settings":{"$type":"omls.container","Children":[{"Name":"","Id":"omls.components.container","Features":[{"Id":"omls.features.layout.layout","Settings":{"$type":"OhMyLockScreen.Models.Features.Layout.LayoutFeatureSettings;assembly=OhMyLockScreen","Width":225,"Height":32,"IsAutoWidth":true,"IsAutoHeight":true,"IsAutoAlignment":true,"VerticalAlignment":1,"HorizontalAlignment":2}}],"Settings":{"$type":"omls.container","Children":[{"Name":"","Id":"omls.components.systemStatus","Features":[{"Id":"omls.features.appearance.text","Settings":{"$type":"omls.features.appearance.text","FontSize":16,"LineHeight":0,"CharacterSpacing":0,"TextAlignment":1,"FontStyle":0,"Underline":false,"Strikethrough":false}},{"Id":"omls.features.layout.layout","Settings":{"$type":"OhMyLockScreen.Models.Features.Layout.LayoutFeatureSettings;assembly=OhMyLockScreen","Width":79,"Height":32,"IsAutoWidth":true,"IsAutoHeight":true,"IsAutoAlignment":true,"VerticalAlignment":1,"HorizontalAlignment":1}}],"Settings":{"$type":"omls.systemStatus","Kind":0,"ShowIcon":true,"ShowText":true,"IconSize":32}},{"Name":"","Id":"omls.components.systemStatus","Features":[{"Id":"omls.features.appearance.text","Settings":{"$type":"omls.features.appearance.text","FontSize":16,"LineHeight":0,"CharacterSpacing":0,"TextAlignment":1,"FontStyle":0,"Underline":false,"Strikethrough":false}},{"Id":"omls.features.layout.layout","Settings":{"$type":"OhMyLockScreen.Models.Features.Layout.LayoutFeatureSettings;assembly=OhMyLockScreen","Width":134,"Height":32,"IsAutoWidth":true,"IsAutoHeight":true,"IsAutoAlignment":true,"VerticalAlignment":1,"HorizontalAlignment":1}}],"Settings":{"$type":"omls.systemStatus","Kind":1,"ShowIcon":true,"ShowText":true,"IconSize":32}}],"Kind":1,"Spacing":12,"Orientation":1,"Rows":[],"Columns":[]}}],"Kind":1,"Spacing":16,"Orientation":0,"Rows":[],"Columns":[]}}],"Kind":3,"Spacing":8,"Rows":[],"Columns":[],"Orientation":0}]}
+{
+  "Name": "默认",
+  "Description": "一切的开始。",
+  "Author": "HelloWRC",
+  "License": "CC0 1.0",
+  "Background": {
+    "ParallaxStrength": 101,
+    "Mode": 0,
+    "EnableSound": false,
+    "PlayOnce": false
+  },
+  "Features": [
+    {
+      "Id": "omls.features.appearance.font",
+      "IsEnabled": true,
+      "Settings": {
+        "$type": "omls.features.appearance.font",
+        "FontFamilyName": "MiSans",
+        "FontWeight": 500
+      }
+    }
+  ],
+  "Layers": [
+    {
+      "Name": "DimLayer",
+      "Features": [
+        {
+          "Id": "omls.features.appearance.background",
+          "IsEnabled": true,
+          "Settings": {
+            "$type": "OhMyLockScreen.Models.Features.Appearance.BackgroundFeatureSettings;assembly=OhMyLockScreen",
+            "Background": {
+              "$type": "radialGradient",
+              "Opacity": 1,
+              "Transform": null,
+              "RelativeTransform": null,
+              "Center": {
+                "X": 0.5,
+                "Y": 0.5
+              },
+              "GradientOrigin": {
+                "X": 0.5,
+                "Y": 0.5
+              },
+              "RadiusX": 0.5,
+              "RadiusY": 0.5,
+              "MappingMode": "RelativeToBoundingBox",
+              "SpreadMethod": "Pad",
+              "InterpolationSpace": "Auto",
+              "FallbackColor": "#00FFFFFF",
+              "GradientStops": [
+                {
+                  "Color": "#20000000",
+                  "Offset": 0
+                },
+                {
+                  "Color": "#40000000",
+                  "Offset": 1
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "Children": [],
+      "Kind": 3,
+      "Spacing": 8,
+      "Rows": [],
+      "Columns": [],
+      "Orientation": 0,
+      "IsVisible": true,
+      "IsLocked": true
+    },
+    {
+      "Name": "Content",
+      "Features": [
+        {
+          "Id": "omls.features.appearance.foreground",
+          "IsEnabled": true,
+          "Settings": {
+            "$type": "OhMyLockScreen.Models.Features.Appearance.ForegroundFeatureSettings;assembly=OhMyLockScreen",
+            "Foreground": {
+              "$type": "acrylic",
+              "Opacity": 1,
+              "Transform": null,
+              "RelativeTransform": null,
+              "BackgroundSource": "Backdrop",
+              "TintColor": "#FFFFFFFF",
+              "TintOpacity": 0.8,
+              "TintLuminosityOpacity": null,
+              "FallbackColor": "#FFFFFFFF",
+              "AlwaysUseFallback": false,
+              "TintTransitionDuration": "00:00:00.5000000"
+            }
+          }
+        },
+        {
+          "Id": "omls.features.layout.parallax",
+          "IsEnabled": true,
+          "Settings": {
+            "$type": "omls.features.layout.parallax",
+            "Strength": 50,
+            "OverrideStrength": true
+          }
+        }
+      ],
+      "Children": [
+        {
+          "Name": "",
+          "Id": "omls.components.container",
+          "Features": [
+            {
+              "Id": "omls.features.layout.layout",
+              "IsEnabled": true,
+              "Settings": {
+                "$type": "OhMyLockScreen.Models.Features.Layout.LayoutFeatureSettings;assembly=OhMyLockScreen",
+                "Width": 224,
+                "Height": 139,
+                "IsAutoWidth": true,
+                "IsAutoHeight": true,
+                "IsAutoAlignment": true,
+                "Margin": {
+                  "Left": 64,
+                  "Top": 64,
+                  "Right": 0,
+                  "Bottom": 0
+                }
+              }
+            },
+            {
+              "Id": "omls.features.appearance.foreground",
+              "IsEnabled": true,
+              "Settings": {
+                "$type": "OhMyLockScreen.Models.Features.Appearance.ForegroundFeatureSettings;assembly=OhMyLockScreen",
+                "Foreground": {
+                  "$type": "acrylic",
+                  "Opacity": 1,
+                  "Transform": null,
+                  "RelativeTransform": null,
+                  "BackgroundSource": "Backdrop",
+                  "TintColor": "#FFFFFFFF",
+                  "TintOpacity": 0.75,
+                  "TintLuminosityOpacity": null,
+                  "FallbackColor": "#FFFFFFFF",
+                  "AlwaysUseFallback": false,
+                  "TintTransitionDuration": "00:00:00.5000000"
+                }
+              }
+            }
+          ],
+          "IsVisible": true,
+          "IsLocked": false,
+          "Settings": {
+            "$type": "omls.container",
+            "Children": [
+              {
+                "Name": "",
+                "Id": "omls.components.date",
+                "Features": [
+                  {
+                    "Id": "omls.features.layout.layout",
+                    "IsEnabled": true,
+                    "Settings": {
+                      "$type": "OhMyLockScreen.Models.Features.Layout.LayoutFeatureSettings;assembly=OhMyLockScreen",
+                      "Width": 187,
+                      "Height": 32,
+                      "IsAutoWidth": true,
+                      "IsAutoHeight": true,
+                      "IsAutoAlignment": true,
+                      "VerticalAlignment": 2
+                    }
+                  },
+                  {
+                    "Id": "omls.features.appearance.text",
+                    "IsEnabled": true,
+                    "Settings": {
+                      "$type": "omls.features.appearance.text",
+                      "FontSize": 24,
+                      "LineHeight": 0,
+                      "CharacterSpacing": 0,
+                      "TextAlignment": 1,
+                      "FontStyle": 0,
+                      "Underline": false,
+                      "Strikethrough": false
+                    }
+                  },
+                  {
+                    "Id": "omls.features.appearance.font",
+                    "IsEnabled": true,
+                    "Settings": {
+                      "$type": "omls.features.appearance.font",
+                      "FontFamilyName": "",
+                      "FontWeight": 500
+                    }
+                  }
+                ],
+                "IsVisible": true,
+                "IsLocked": false,
+                "Settings": {
+                  "$type": "omls.date",
+                  "Format": "yyyy/MM/d ddd",
+                  "UseCustomTimeZone": false,
+                  "TimeZoneId": "China Standard Time"
+                }
+              },
+              {
+                "Name": "",
+                "Id": "omls.components.clock",
+                "Features": [
+                  {
+                    "Id": "omls.features.appearance.text",
+                    "IsEnabled": true,
+                    "Settings": {
+                      "$type": "omls.features.appearance.text",
+                      "FontSize": 64,
+                      "LineHeight": 0,
+                      "CharacterSpacing": 0,
+                      "TextAlignment": 1,
+                      "FontStyle": 0,
+                      "Underline": false,
+                      "Strikethrough": false
+                    }
+                  },
+                  {
+                    "Id": "omls.features.appearance.font",
+                    "IsEnabled": true,
+                    "Settings": {
+                      "$type": "omls.features.appearance.font",
+                      "FontFamilyName": "",
+                      "FontWeight": 700
+                    }
+                  },
+                  {
+                    "Id": "omls.features.layout.layout",
+                    "IsEnabled": true,
+                    "Settings": {
+                      "$type": "OhMyLockScreen.Models.Features.Layout.LayoutFeatureSettings;assembly=OhMyLockScreen",
+                      "Width": 186,
+                      "Height": 85,
+                      "IsAutoWidth": true,
+                      "IsAutoHeight": true,
+                      "IsAutoAlignment": true,
+                      "VerticalAlignment": 1
+                    }
+                  }
+                ],
+                "IsVisible": true,
+                "IsLocked": false,
+                "Settings": {
+                  "$type": "omls.clock",
+                  "ShowHours": true,
+                  "ShowMinutes": true,
+                  "ShowSeconds": false,
+                  "FlashSeparator": false,
+                  "UseCustomTimeZone": false,
+                  "TimeZoneId": "China Standard Time"
+                }
+              },
+              {
+                "Name": "",
+                "Id": "omls.components.weather",
+                "Features": [
+                  {
+                    "Id": "omls.features.appearance.text",
+                    "IsEnabled": true,
+                    "Settings": {
+                      "$type": "omls.features.appearance.text",
+                      "FontSize": 16,
+                      "LineHeight": 0,
+                      "CharacterSpacing": 0,
+                      "TextAlignment": 1,
+                      "FontStyle": 0,
+                      "Underline": false,
+                      "Strikethrough": false
+                    }
+                  },
+                  {
+                    "Id": "omls.features.layout.layout",
+                    "IsEnabled": true,
+                    "Settings": {
+                      "$type": "OhMyLockScreen.Models.Features.Layout.LayoutFeatureSettings;assembly=OhMyLockScreen",
+                      "Width": 224,
+                      "Height": 22,
+                      "IsAutoWidth": true,
+                      "IsAutoHeight": true,
+                      "IsAutoAlignment": true
+                    }
+                  }
+                ],
+                "IsVisible": true,
+                "IsLocked": false,
+                "Settings": {
+                  "$type": "omls.weather",
+                  "ShowSummary": true,
+                  "SummaryKind": 0,
+                  "ShowAlerts": true,
+                  "AlertTextMode": 2,
+                  "ShowRainTime": true,
+                  "ApproximateLongRainTime": true
+                }
+              }
+            ],
+            "Kind": 1,
+            "Spacing": 0,
+            "Orientation": 0,
+            "Rows": [],
+            "Columns": []
+          }
+        },
+        {
+          "Name": "MediaControlLite",
+          "Id": "omls.components.container",
+          "Features": [
+            {
+              "Id": "omls.features.layout.layout",
+              "IsEnabled": true,
+              "Settings": {
+                "$type": "OhMyLockScreen.Models.Features.Layout.LayoutFeatureSettings;assembly=OhMyLockScreen",
+                "Width": 400,
+                "Height": 64,
+                "IsAutoWidth": false,
+                "IsAutoHeight": false,
+                "IsAutoAlignment": true,
+                "HorizontalAlignment": 2,
+                "Margin": {
+                  "Left": 0,
+                  "Top": 95,
+                  "Right": 63,
+                  "Bottom": 0
+                }
+              }
+            },
+            {
+              "Id": "omls.features.appearance.background",
+              "IsEnabled": true,
+              "Settings": {
+                "$type": "OhMyLockScreen.Models.Features.Appearance.BackgroundFeatureSettings;assembly=OhMyLockScreen",
+                "Background": {
+                  "$type": "acrylic",
+                  "Opacity": 1,
+                  "Transform": null,
+                  "RelativeTransform": null,
+                  "BackgroundSource": "Backdrop",
+                  "TintColor": "#FF000000",
+                  "TintOpacity": 0.1,
+                  "TintLuminosityOpacity": null,
+                  "FallbackColor": "#FFFFFFFF",
+                  "AlwaysUseFallback": false,
+                  "TintTransitionDuration": "00:00:00.5000000"
+                }
+              }
+            },
+            {
+              "Id": "omls.features.appearance.border",
+              "IsEnabled": true,
+              "Settings": {
+                "$type": "OhMyLockScreen.Models.Features.Appearance.BorderFeatureSettings;assembly=OhMyLockScreen",
+                "BorderBrush": {
+                  "$type": "solid",
+                  "Opacity": 0.10000000149011612,
+                  "Transform": {
+                    "M11": 1,
+                    "M12": 0,
+                    "M21": 0,
+                    "M22": 1,
+                    "OffsetX": 0,
+                    "OffsetY": 0
+                  },
+                  "RelativeTransform": {
+                    "M11": 1,
+                    "M12": 0,
+                    "M21": 0,
+                    "M22": 1,
+                    "OffsetX": 0,
+                    "OffsetY": 0
+                  },
+                  "Color": "#FFFFFFFF"
+                },
+                "BorderThickness": {
+                  "Left": 1,
+                  "Top": 1,
+                  "Right": 1,
+                  "Bottom": 1
+                },
+                "CornerRadius": {
+                  "TopLeft": 8,
+                  "TopRight": 8,
+                  "BottomRight": 8,
+                  "BottomLeft": 8
+                },
+                "Padding": {
+                  "Left": 12,
+                  "Top": 12,
+                  "Right": 12,
+                  "Bottom": 12
+                }
+              }
+            },
+            {
+              "Id": "omls.features.visibility.hideByRules",
+              "IsEnabled": true,
+              "Settings": {
+                "$type": "omls.features.visibility.hideByRules",
+                "Ruleset": {
+                  "Mode": 0,
+                  "IsReversed": false,
+                  "Groups": [
+                    {
+                      "Rules": [
+                        {
+                          "IsReversed": true,
+                          "Id": "omls.media.hasSession",
+                          "Settings": null
+                        }
+                      ],
+                      "Mode": 1,
+                      "IsReversed": false,
+                      "IsEnabled": true
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "Id": "omls.features.appearance.foreground",
+              "IsEnabled": true,
+              "Settings": {
+                "$type": "OhMyLockScreen.Models.Features.Appearance.ForegroundFeatureSettings;assembly=OhMyLockScreen",
+                "Foreground": {
+                  "$type": "solid",
+                  "Opacity": 1,
+                  "Transform": {
+                    "M11": 1,
+                    "M12": 0,
+                    "M21": 0,
+                    "M22": 1,
+                    "OffsetX": 0,
+                    "OffsetY": 0
+                  },
+                  "RelativeTransform": {
+                    "M11": 1,
+                    "M12": 0,
+                    "M21": 0,
+                    "M22": 1,
+                    "OffsetX": 0,
+                    "OffsetY": 0
+                  },
+                  "Color": "#FFFFFFFF"
+                }
+              }
+            }
+          ],
+          "IsVisible": true,
+          "IsLocked": false,
+          "Settings": {
+            "$type": "omls.container",
+            "Children": [
+              {
+                "Name": "",
+                "Id": "omls.components.container",
+                "Features": [
+                  {
+                    "Id": "omls.features.layout.layout",
+                    "IsEnabled": true,
+                    "Settings": {
+                      "$type": "OhMyLockScreen.Models.Features.Layout.LayoutFeatureSettings;assembly=OhMyLockScreen",
+                      "Width": 124,
+                      "Height": 28,
+                      "IsAutoWidth": true,
+                      "IsAutoHeight": true,
+                      "IsAutoAlignment": true,
+                      "VerticalAlignment": 1,
+                      "HorizontalAlignment": 2
+                    }
+                  },
+                  {
+                    "Id": "omls.features.layout.grid",
+                    "IsEnabled": true,
+                    "Settings": {
+                      "$type": "OhMyLockScreen.Models.Features.Layout.GridLayoutFeatureSettings;assembly=OhMyLockScreen",
+                      "Column": 2,
+                      "RowSpan": 1,
+                      "ColumnSpan": 1
+                    }
+                  }
+                ],
+                "IsVisible": true,
+                "IsLocked": false,
+                "Settings": {
+                  "$type": "omls.container",
+                  "Children": [
+                    {
+                      "Name": "",
+                      "Id": "omls.components.mediaController",
+                      "Features": [
+                        {
+                          "Id": "omls.features.layout.layout",
+                          "IsEnabled": true,
+                          "Settings": {
+                            "$type": "OhMyLockScreen.Models.Features.Layout.LayoutFeatureSettings;assembly=OhMyLockScreen",
+                            "Width": 39,
+                            "Height": 28,
+                            "IsAutoWidth": true,
+                            "IsAutoHeight": true,
+                            "IsAutoAlignment": true,
+                            "VerticalAlignment": 1,
+                            "HorizontalAlignment": 1
+                          }
+                        }
+                      ],
+                      "IsVisible": true,
+                      "IsLocked": false,
+                      "Settings": {
+                        "$type": "omls.mediaController",
+                        "Action": 1,
+                        "HideWhenNoMedia": false
+                      }
+                    },
+                    {
+                      "Name": "",
+                      "Id": "omls.components.mediaController",
+                      "Features": [
+                        {
+                          "Id": "omls.features.layout.layout",
+                          "IsEnabled": true,
+                          "Settings": {
+                            "$type": "OhMyLockScreen.Models.Features.Layout.LayoutFeatureSettings;assembly=OhMyLockScreen",
+                            "Width": 39,
+                            "Height": 28,
+                            "IsAutoWidth": true,
+                            "IsAutoHeight": true,
+                            "IsAutoAlignment": true,
+                            "VerticalAlignment": 1,
+                            "HorizontalAlignment": 1
+                          }
+                        }
+                      ],
+                      "IsVisible": true,
+                      "IsLocked": false,
+                      "Settings": {
+                        "$type": "omls.mediaController",
+                        "Action": 0,
+                        "HideWhenNoMedia": false
+                      }
+                    },
+                    {
+                      "Name": "",
+                      "Id": "omls.components.mediaController",
+                      "Features": [
+                        {
+                          "Id": "omls.features.layout.layout",
+                          "IsEnabled": true,
+                          "Settings": {
+                            "$type": "OhMyLockScreen.Models.Features.Layout.LayoutFeatureSettings;assembly=OhMyLockScreen",
+                            "Width": 39,
+                            "Height": 28,
+                            "IsAutoWidth": true,
+                            "IsAutoHeight": true,
+                            "IsAutoAlignment": true,
+                            "VerticalAlignment": 1,
+                            "HorizontalAlignment": 1
+                          }
+                        }
+                      ],
+                      "IsVisible": true,
+                      "IsLocked": false,
+                      "Settings": {
+                        "$type": "omls.mediaController",
+                        "Action": 2,
+                        "HideWhenNoMedia": false
+                      }
+                    }
+                  ],
+                  "Kind": 1,
+                  "Spacing": 4,
+                  "Orientation": 1,
+                  "Rows": [],
+                  "Columns": []
+                }
+              },
+              {
+                "Name": "",
+                "Id": "omls.components.container",
+                "Features": [
+                  {
+                    "Id": "omls.features.layout.layout",
+                    "IsEnabled": true,
+                    "Settings": {
+                      "$type": "OhMyLockScreen.Models.Features.Layout.LayoutFeatureSettings;assembly=OhMyLockScreen",
+                      "Width": 192,
+                      "Height": 37,
+                      "IsAutoWidth": true,
+                      "IsAutoHeight": true,
+                      "IsAutoAlignment": true,
+                      "VerticalAlignment": 3,
+                      "HorizontalAlignment": 3
+                    }
+                  },
+                  {
+                    "Id": "omls.features.layout.grid",
+                    "IsEnabled": true,
+                    "Settings": {
+                      "$type": "OhMyLockScreen.Models.Features.Layout.GridLayoutFeatureSettings;assembly=OhMyLockScreen",
+                      "Column": 1,
+                      "RowSpan": 1,
+                      "ColumnSpan": 1
+                    }
+                  }
+                ],
+                "IsVisible": true,
+                "IsLocked": false,
+                "Settings": {
+                  "$type": "omls.container",
+                  "Children": [
+                    {
+                      "Name": "",
+                      "Id": "omls.components.mediaText",
+                      "Features": [
+                        {
+                          "Id": "omls.features.layout.layout",
+                          "IsEnabled": true,
+                          "Settings": {
+                            "$type": "OhMyLockScreen.Models.Features.Layout.LayoutFeatureSettings;assembly=OhMyLockScreen",
+                            "Width": 79,
+                            "Height": 19,
+                            "IsAutoWidth": true,
+                            "IsAutoHeight": true,
+                            "IsAutoAlignment": true,
+                            "VerticalAlignment": 1
+                          }
+                        },
+                        {
+                          "Id": "omls.features.appearance.text",
+                          "IsEnabled": true,
+                          "Settings": {
+                            "$type": "omls.features.appearance.text",
+                            "FontSize": 14,
+                            "LineHeight": 0,
+                            "CharacterSpacing": 0,
+                            "TextAlignment": 1,
+                            "FontStyle": 0,
+                            "Underline": false,
+                            "Strikethrough": false
+                          }
+                        }
+                      ],
+                      "IsVisible": true,
+                      "IsLocked": false,
+                      "Settings": {
+                        "$type": "omls.mediaText",
+                        "Field": 0,
+                        "HideWhenNoMedia": false
+                      }
+                    },
+                    {
+                      "Name": "",
+                      "Id": "omls.components.mediaText",
+                      "Features": [
+                        {
+                          "Id": "omls.features.layout.layout",
+                          "IsEnabled": true,
+                          "Settings": {
+                            "$type": "OhMyLockScreen.Models.Features.Layout.LayoutFeatureSettings;assembly=OhMyLockScreen",
+                            "Width": 48,
+                            "Height": 16,
+                            "IsAutoWidth": true,
+                            "IsAutoHeight": true,
+                            "IsAutoAlignment": true,
+                            "VerticalAlignment": 1
+                          }
+                        },
+                        {
+                          "Id": "omls.features.appearance.text",
+                          "IsEnabled": true,
+                          "Settings": {
+                            "$type": "omls.features.appearance.text",
+                            "FontSize": 12,
+                            "LineHeight": 0,
+                            "CharacterSpacing": 0,
+                            "TextAlignment": 1,
+                            "FontStyle": 0,
+                            "Underline": false,
+                            "Strikethrough": false
+                          }
+                        },
+                        {
+                          "Id": "omls.features.appearance.opacity",
+                          "IsEnabled": true,
+                          "Settings": {
+                            "$type": "omls.features.appearance.opacity",
+                            "Opacity": 0.75,
+                            "BlendMode": 0
+                          }
+                        }
+                      ],
+                      "IsVisible": true,
+                      "IsLocked": false,
+                      "Settings": {
+                        "$type": "omls.mediaText",
+                        "Field": 1,
+                        "HideWhenNoMedia": false
+                      }
+                    }
+                  ],
+                  "Kind": 1,
+                  "Spacing": 2,
+                  "Orientation": 0,
+                  "Rows": [],
+                  "Columns": []
+                }
+              },
+              {
+                "Name": "",
+                "Id": "omls.components.mediaCover",
+                "Features": [
+                  {
+                    "Id": "omls.features.layout.layout",
+                    "IsEnabled": true,
+                    "Settings": {
+                      "$type": "OhMyLockScreen.Models.Features.Layout.LayoutFeatureSettings;assembly=OhMyLockScreen",
+                      "Width": 37,
+                      "Height": 37,
+                      "IsAutoWidth": true,
+                      "IsAutoHeight": true,
+                      "IsAutoAlignment": true,
+                      "VerticalAlignment": 1,
+                      "HorizontalAlignment": 1
+                    }
+                  },
+                  {
+                    "Id": "omls.features.appearance.border",
+                    "IsEnabled": true,
+                    "Settings": {
+                      "$type": "OhMyLockScreen.Models.Features.Appearance.BorderFeatureSettings;assembly=OhMyLockScreen",
+                      "BorderBrush": null,
+                      "BorderThickness": {
+                        "Left": 0,
+                        "Top": 0,
+                        "Right": 0,
+                        "Bottom": 0
+                      },
+                      "CornerRadius": {
+                        "TopLeft": 2,
+                        "TopRight": 2,
+                        "BottomRight": 2,
+                        "BottomLeft": 2
+                      },
+                      "Padding": {
+                        "Left": 0,
+                        "Top": 0,
+                        "Right": 0,
+                        "Bottom": 0
+                      }
+                    }
+                  }
+                ],
+                "IsVisible": true,
+                "IsLocked": false,
+                "Settings": {
+                  "$type": "omls.mediaCover",
+                  "ShowSideDim": false,
+                  "HideWhenNoMedia": false
+                }
+              }
+            ],
+            "Kind": 3,
+            "Spacing": 10,
+            "Orientation": 0,
+            "Rows": [],
+            "Columns": [
+              {
+                "Mode": 2,
+                "Value": 1,
+                "MinValue": 0,
+                "MaxValue": "Infinity"
+              },
+              {
+                "Mode": 0,
+                "Value": 1,
+                "MinValue": 0,
+                "MaxValue": "Infinity"
+              },
+              {
+                "Mode": 2,
+                "Value": 1,
+                "MinValue": 0,
+                "MaxValue": "Infinity"
+              }
+            ]
+          }
+        },
+        {
+          "Name": "",
+          "Id": "omls.components.container",
+          "Features": [
+            {
+              "Id": "omls.features.layout.layout",
+              "IsEnabled": true,
+              "Settings": {
+                "$type": "OhMyLockScreen.Models.Features.Layout.LayoutFeatureSettings;assembly=OhMyLockScreen",
+                "Width": 103,
+                "Height": 24,
+                "IsAutoWidth": true,
+                "IsAutoHeight": true,
+                "IsAutoAlignment": true,
+                "HorizontalAlignment": 2,
+                "Margin": {
+                  "Left": 0,
+                  "Top": 64,
+                  "Right": 64,
+                  "Bottom": 0
+                }
+              }
+            }
+          ],
+          "IsVisible": true,
+          "IsLocked": false,
+          "Settings": {
+            "$type": "omls.container",
+            "Children": [
+              {
+                "Name": "",
+                "Id": "omls.components.container",
+                "Features": [
+                  {
+                    "Id": "omls.features.layout.layout",
+                    "IsEnabled": true,
+                    "Settings": {
+                      "$type": "OhMyLockScreen.Models.Features.Layout.LayoutFeatureSettings;assembly=OhMyLockScreen",
+                      "Width": 125,
+                      "Height": 32,
+                      "IsAutoWidth": true,
+                      "IsAutoHeight": true,
+                      "IsAutoAlignment": true,
+                      "VerticalAlignment": 1,
+                      "HorizontalAlignment": 2
+                    }
+                  }
+                ],
+                "IsVisible": true,
+                "IsLocked": false,
+                "Settings": {
+                  "$type": "omls.container",
+                  "Children": [
+                    {
+                      "Name": "",
+                      "Id": "omls.components.systemStatus",
+                      "Features": [
+                        {
+                          "Id": "omls.features.appearance.text",
+                          "IsEnabled": true,
+                          "Settings": {
+                            "$type": "omls.features.appearance.text",
+                            "FontSize": 14,
+                            "LineHeight": 0,
+                            "CharacterSpacing": 0,
+                            "TextAlignment": 1,
+                            "FontStyle": 0,
+                            "Underline": false,
+                            "Strikethrough": false
+                          }
+                        },
+                        {
+                          "Id": "omls.features.layout.layout",
+                          "IsEnabled": true,
+                          "Settings": {
+                            "$type": "OhMyLockScreen.Models.Features.Layout.LayoutFeatureSettings;assembly=OhMyLockScreen",
+                            "Width": 24,
+                            "Height": 24,
+                            "IsAutoWidth": true,
+                            "IsAutoHeight": true,
+                            "IsAutoAlignment": true,
+                            "VerticalAlignment": 1,
+                            "HorizontalAlignment": 1
+                          }
+                        }
+                      ],
+                      "IsVisible": true,
+                      "IsLocked": false,
+                      "Settings": {
+                        "$type": "omls.systemStatus",
+                        "Kind": 1,
+                        "ShowIcon": true,
+                        "ShowText": false,
+                        "IconSize": 24
+                      }
+                    },
+                    {
+                      "Name": "",
+                      "Id": "omls.components.systemStatus",
+                      "Features": [
+                        {
+                          "Id": "omls.features.appearance.text",
+                          "IsEnabled": true,
+                          "Settings": {
+                            "$type": "omls.features.appearance.text",
+                            "FontSize": 14,
+                            "LineHeight": 0,
+                            "CharacterSpacing": 0,
+                            "TextAlignment": 1,
+                            "FontStyle": 0,
+                            "Underline": false,
+                            "Strikethrough": false
+                          }
+                        },
+                        {
+                          "Id": "omls.features.layout.layout",
+                          "IsEnabled": true,
+                          "Settings": {
+                            "$type": "OhMyLockScreen.Models.Features.Layout.LayoutFeatureSettings;assembly=OhMyLockScreen",
+                            "Width": 67,
+                            "Height": 24,
+                            "IsAutoWidth": true,
+                            "IsAutoHeight": true,
+                            "IsAutoAlignment": true,
+                            "VerticalAlignment": 1,
+                            "HorizontalAlignment": 1
+                          }
+                        }
+                      ],
+                      "IsVisible": true,
+                      "IsLocked": false,
+                      "Settings": {
+                        "$type": "omls.systemStatus",
+                        "Kind": 0,
+                        "ShowIcon": true,
+                        "ShowText": true,
+                        "IconSize": 24
+                      }
+                    }
+                  ],
+                  "Kind": 1,
+                  "Spacing": 12,
+                  "Orientation": 1,
+                  "Rows": [],
+                  "Columns": []
+                }
+              }
+            ],
+            "Kind": 1,
+            "Spacing": 16,
+            "Orientation": 0,
+            "Rows": [],
+            "Columns": []
+          }
+        }
+      ],
+      "Kind": 3,
+      "Spacing": 8,
+      "Rows": [],
+      "Columns": [],
+      "Orientation": 0,
+      "IsVisible": true,
+      "IsLocked": false
+    },
+    {
+      "Name": "Overlay",
+      "Features": [],
+      "Children": [
+        {
+          "Name": "",
+          "Id": "omls.components.audioSpectrum",
+          "Features": [
+            {
+              "Id": "omls.features.layout.layout",
+              "IsEnabled": true,
+              "Settings": {
+                "$type": "OhMyLockScreen.Models.Features.Layout.LayoutFeatureSettings;assembly=OhMyLockScreen",
+                "Width": 1707,
+                "Height": 325,
+                "IsAutoWidth": true,
+                "IsAutoHeight": false,
+                "IsAutoAlignment": true,
+                "VerticalAlignment": 2,
+                "HorizontalAlignment": 3
+              }
+            },
+            {
+              "Id": "omls.features.appearance.foreground",
+              "IsEnabled": true,
+              "Settings": {
+                "$type": "OhMyLockScreen.Models.Features.Appearance.ForegroundFeatureSettings;assembly=OhMyLockScreen",
+                "Foreground": {
+                  "$type": "acrylic",
+                  "Opacity": 1,
+                  "Transform": null,
+                  "RelativeTransform": null,
+                  "BackgroundSource": "Backdrop",
+                  "TintColor": "#FFFFFFFF",
+                  "TintOpacity": 0.25,
+                  "TintLuminosityOpacity": null,
+                  "FallbackColor": "#FFFFFFFF",
+                  "AlwaysUseFallback": false,
+                  "TintTransitionDuration": "00:00:00.5000000"
+                }
+              }
+            },
+            {
+              "Id": "omls.features.appearance.background",
+              "IsEnabled": true,
+              "Settings": {
+                "$type": "OhMyLockScreen.Models.Features.Appearance.BackgroundFeatureSettings;assembly=OhMyLockScreen",
+                "Background": null
+              }
+            }
+          ],
+          "IsVisible": true,
+          "IsLocked": true,
+          "Settings": {
+            "$type": "omls.audioSpectrum",
+            "Dock": 1,
+            "ColorSource": 1,
+            "BarCount": 100,
+            "Gap": 2,
+            "Sensitivity": 1
+          }
+        }
+      ],
+      "Kind": 3,
+      "Spacing": 8,
+      "Rows": [],
+      "Columns": [],
+      "Orientation": 0,
+      "IsVisible": true,
+      "IsLocked": false
+    }
+  ]
+}
