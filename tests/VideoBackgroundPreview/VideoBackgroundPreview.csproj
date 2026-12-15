@@ -18,10 +18,8 @@
     <AppxBundle>Never</AppxBundle>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="LibVLCSharp.UWP" Version="3.10.2" />
-    <PackageReference Include="LibVLC.UWP" Version="3.0.23-2608082208" />
-    <Compile Include="../../OhMyLockScreen.Shared/Controls/Scene/BackgroundVideoView.cs" Link="BackgroundVideoView.cs" />
-    <Compile Include="../../OhMyLockScreen.Shared/Controls/Scene/VideoSwapChain.cs" Link="VideoSwapChain.cs" />
+    <ProjectReference Include="../../OhMyLockScreen.VideoSurface/OhMyLockScreen.VideoSurface.csproj" />
+    <Content Include="../../artifacts/video-fixtures/*" Link="Fixtures/%(Filename)%(Extension)" />
     <Content Include="../../OhMyLockScreen/Assets/*.png" Link="Assets/%(Filename)%(Extension)" />
     <Content Include="TestVideo.mp4" />
   </ItemGroup>

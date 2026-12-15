@@ -1,0 +1,21 @@
+<Page
+    x:Class="VideoBackgroundPreview.PlaybackPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:video="using:OhMyLockScreen.VideoSurface">
+    <Grid Background="Teal">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition />
+            <ColumnDefinition />
+        </Grid.ColumnDefinitions>
+        <video:VideoSurface x:Name="First" />
+        <video:VideoSurface x:Name="Second" Grid.Column="1" />
+        <Grid x:Name="CaptureLayer" Width="96" Height="64">
+            <Grid.Background>
+                <ImageBrush x:Name="CaptureBrush" Stretch="UniformToFill" />
+            </Grid.Background>
+            <Rectangle Fill="Blue" HorizontalAlignment="Left" Width="8" />
+        </Grid>
+        <TextBlock x:Name="Status" Grid.ColumnSpan="2" Margin="16" Foreground="White" />
+    </Grid>
+</Page>

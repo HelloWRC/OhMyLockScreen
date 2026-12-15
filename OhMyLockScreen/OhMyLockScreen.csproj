@@ -46,7 +46,6 @@
     <PackageReference Include="CommunityToolkit.Uwp.Controls.SettingsControls" Version="8.2.251219" />
     <PackageReference Include="CommunityToolkit.Uwp.Lottie" Version="8.2.250604" />
     <PackageReference Include="MathNet.Numerics" Version="5.0.0" />
-    <PackageReference Include="LibVLC.UWP" Version="3.0.23-2608082208" />
     <PackageReference Include="Jint" Version="4.18.2" />
     <PackageReference Include="ModelContextProtocol" Version="2.4.0" />
     <PackageReference Include="Sentry.Extensions.Hosting" Version="7.1.0" />
@@ -84,10 +83,9 @@
     <!-- 仅对自有程序集生成 R2R，避免放大包体并与 NativeHost 共享依赖路径校验冲突。 -->
     <ItemGroup>
       <PublishReadyToRunExclude Include="@(ResolvedFileToPublish->'%(Filename)%(Extension)')"
-                                Condition="'%(ResolvedFileToPublish.PostprocessAssembly)' == 'true' And '%(ResolvedFileToPublish.Filename)%(ResolvedFileToPublish.Extension)' != 'OhMyLockScreen.dll' And '%(ResolvedFileToPublish.Filename)%(ResolvedFileToPublish.Extension)' != 'OhMyLockScreen.Shared.dll'" />
+                                Condition="'%(ResolvedFileToPublish.PostprocessAssembly)' == 'true' And '%(ResolvedFileToPublish.Filename)%(ResolvedFileToPublish.Extension)' != 'OhMyLockScreen.dll' And '%(ResolvedFileToPublish.Filename)%(ResolvedFileToPublish.Extension)' != 'OhMyLockScreen.Shared.dll' And '%(ResolvedFileToPublish.Filename)%(ResolvedFileToPublish.Extension)' != 'OhMyLockScreen.VideoSurface.dll'" />
     </ItemGroup>
   </Target>
   <Import Project="GenerateDependenciesManifest.targets" />
-  <Import Project="TrimLibVlc.targets" />
   <Import Project="..\OhMyLockScreen.NativeHost\PackageNativeHost.targets" />
 </Project>

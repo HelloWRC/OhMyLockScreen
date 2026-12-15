@@ -38,13 +38,12 @@ public sealed partial class ScenePresenter
         _videoInput.AddHandler(PointerWheelChangedEvent, pointer, true);
         _videoInput.AddHandler(KeyDownEvent, new KeyEventHandler(OnVideoKeyActivity), true);
 
-        var view = _videoView;
+        var path = _backgroundPath;
         _videoIdleSubscription = VideoIdleTimeout.Subscribe(timeout => DispatchBackground(() =>
         {
-            if (ReferenceEquals(view, _videoView) && _videoInput != null)
+            if (ReferenceEquals(path, _backgroundPath) && _videoInput != null)
             {
                 _videoIdleTimeout = timeout;
-                UpdateBackgroundCrop();
                 TryRestartEndedVideo();
             }
         }));

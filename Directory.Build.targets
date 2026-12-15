@@ -83,4 +83,17 @@
       <_GenerateRuntimeConfigurationPropertyInputsCacheToHash Include="@(RuntimeFramework->'%(Identity)%(Version)')" />
     </ItemGroup>
   </Target>
+  <!-- OhMyLockScreen.VideoSurface only uses avutil/avcodec/avformat/swscale/swresample;
+       strip unused libavfilter and libavdevice DLLs from FFmpegInteropX.UWP.FFmpeg. -->
+  <Target Name="RemoveUnusedFFmpegNativeLibraries"
+          AfterTargets="ResolvePackageAssets"
+          BeforeTargets="ResolveLockFileCopyLocalFiles;GenerateBuildDependencyFile;ComputeFilesToPublish;GeneratePublishDependencyFile"
+          Condition="'$(DesignTimeBuild)' != 'true'">
+    <ItemGroup>
+      <_UnusedFFmpegNativeLibrary Include="@(NativeCopyLocalItems);@(RuntimeTargetsCopyLocalItems)"
+                                  Condition="'%(NuGetPackageId)' == 'FFmpegInteropX.UWP.FFmpeg' And '%(Extension)' == '.dll' And ($([System.String]::Copy('%(Filename)').StartsWith('avfilter-', System.StringComparison.OrdinalIgnoreCase)) Or $([System.String]::Copy('%(Filename)').StartsWith('avdevice-', System.StringComparison.OrdinalIgnoreCase)))" />
+      <NativeCopyLocalItems Remove="@(_UnusedFFmpegNativeLibrary)" />
+      <RuntimeTargetsCopyLocalItems Remove="@(_UnusedFFmpegNativeLibrary)" />
+    </ItemGroup>
+  </Target>
 </Project>

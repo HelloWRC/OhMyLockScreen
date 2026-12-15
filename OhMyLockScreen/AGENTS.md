@@ -30,10 +30,7 @@
 
 ## 动态视频背景约束
 
-- 固定使用 GPL 维护版 `LibVLC.UWP`，禁止换回旧版 `VideoLAN.LibVLC.UWP`；通过 `TrimLibVlc.targets` 维持插件白名单裁剪。
-- 使用自有 `BackgroundVideoView` / `VideoSwapChain`，禁止使用 `LibVLCSharp.VideoView`。
-- `BackgroundVideoView` 仅监听 `SizeChanged` 与 `DpiChanged`，不得监听 `SwapChainPanel.CompositionScaleChanged`。
-- 订阅 `LibVLCSharp` 回调时在闭包中捕获播放器实例，不得通过 `sender` 识别播放器。
+- 动态背景和截图使用 `OhMyLockScreen.VideoSurface`。播放策略保留在场景层，音频遵循当前窗口可见性、挂起和退场状态。
 
 ## 遥测与 MCP 安全
 

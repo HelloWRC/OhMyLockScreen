@@ -58,10 +58,6 @@ internal sealed class TestEnvironment : IDisposable
         Windows.ApplicationModel.DataTransfer.Clipboard.Reset();
         Storyboard.LastCreated = null;
         Storyboard.FailOnBegin = false;
-        LibVLCSharp.Shared.MediaPlayer.FailOnPlay = false;
-        OhMyLockScreen.Shared.Controls.Scene.VideoSwapChain.Created.Clear();
-        OhMyLockScreen.Shared.Controls.Scene.VideoSwapChain.FailOnCreate = false;
-        Windows.Graphics.Display.DisplayInformation.Reset();
         DispatcherTimer.Created.Clear();
         DispatcherTimer.ResetWrongThreadAccesses();
         Windows.UI.Xaml.Hosting.ElementCompositionPreview.Reset();

@@ -181,7 +181,7 @@ if (args.Contains("--dismissal-only"))
 if (args.Contains("--video-only"))
 {
     VideoBackgroundTests.Run(Run);
-    Console.WriteLine($"All {passed} video background checks passed using simulated libvlc and UWP views.");
+    Console.WriteLine($"All {passed} video background checks passed using simulated VideoSurface and UWP views.");
     return;
 }
 

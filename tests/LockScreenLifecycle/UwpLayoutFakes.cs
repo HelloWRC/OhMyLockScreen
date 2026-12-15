@@ -279,6 +279,7 @@ namespace OhMyLockScreen.Shared.Controls.Scene
         private readonly Windows.UI.Xaml.Controls.Grid BackgroundViewport = new();
         private readonly Windows.UI.Xaml.Controls.Grid BackgroundParallaxHost = new();
         private readonly Windows.UI.Xaml.Controls.Grid BackgroundLayer = new();
+        private readonly global::OhMyLockScreen.VideoSurface.VideoSurface BackgroundVideo = new();
         private readonly Windows.UI.Xaml.Controls.Border SystemBackgroundImageElement = new();
         private readonly Windows.UI.Xaml.Media.ImageBrush SystemBackgroundImageBrush = new()
         {
@@ -319,6 +320,8 @@ namespace OhMyLockScreen.Shared.Controls.Scene
             BackgroundParallaxHost.Children.Add(SystemBackgroundImageElement);
             BackgroundParallaxHost.Children.Add(WallpaperImage);
             BackgroundParallaxHost.Children.Add(BackgroundLayer);
+            BackgroundVideo.Dispatcher = Dispatcher;
+            BackgroundLayer.Children.Add(BackgroundVideo);
             BackgroundViewport.Children.Add(BackgroundParallaxHost);
             BackgroundViewport.SizeChanged += (_, _) =>
                 BackgroundParallaxHost.Resize(BackgroundViewport.ActualWidth, BackgroundViewport.ActualHeight);

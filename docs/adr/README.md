@@ -3,7 +3,8 @@
 本目录记录项目中的重要架构决策及其背景、原因与约束。
 
 - [ADR-0001：以统一 Full-Trust `NativeHost` 承接特权与会话级能力](0001-nativehost-for-privileged-and-session-operations.md)
-- [ADR-0002：固定使用 GPL 维护版 `LibVLC.UWP` 并自建 `VideoSwapChain`](0002-libvlc-uwp-and-custom-video-swapchain.md)
+- [ADR-0002（已被 ADR-0006 取代）：固定使用 GPL 维护版 `LibVLC.UWP` 并自建 `VideoSwapChain`](0002-libvlc-uwp-and-custom-video-swapchain.md)
 - [ADR-0003：采用链式装饰器 `ChainedDecorator` 与纯 Composition 合成视觉特效](0003-chained-decorator-and-composition-effects.md)
 - [ADR-0004：本地 MCP 服务采用 HTTP.sys Split-Queue 与无状态 Streamable HTTP](0004-http-sys-split-queue-mcp-server.md)
 - [ADR-0005：使用 NativeHost 读取 Wallpaper Engine 内容库](0005-wallpaper-engine-library-nativehost.md)
+- [ADR-0006：使用 FFmpeg 和独立 D3D11 视频控件](0006-ffmpeg-video-surface.md)

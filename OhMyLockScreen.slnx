@@ -3,6 +3,7 @@
     <Platform Name="x64" />
     <Platform Name="x86" />
   </Configurations>
+  <Project Path="OhMyLockScreen.VideoSurface/OhMyLockScreen.VideoSurface.csproj" />
   <Project Path="OhMyLockScreen.Shared/OhMyLockScreen.Shared.csproj" />
   <Project Path="OhMyLockScreen.NativeHost/OhMyLockScreen.NativeHost.csproj">
     <Platform Solution="*|x64" Project="x64" />

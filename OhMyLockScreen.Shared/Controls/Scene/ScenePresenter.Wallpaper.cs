@@ -115,7 +115,7 @@ public sealed partial class ScenePresenter
     {
         if (string.IsNullOrWhiteSpace(blobId))
         {
-            if (_videoView != null || _customWallpaper != null)
+            if (_backgroundPath != null || _customWallpaper != null)
             {
                 ReleaseBackground();
             }

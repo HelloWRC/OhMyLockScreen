@@ -1,13 +1,26 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>Exe</OutputType>
-    <TargetFramework>net10.0-windows</TargetFramework>
+    <TargetFramework>net10.0-windows10.0.26100.0</TargetFramework>
+    <TargetPlatformMinVersion>10.0.17763.0</TargetPlatformMinVersion>
+    <UseUwp>true</UseUwp>
+    <DefaultLanguage>zh-CN</DefaultLanguage>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <RuntimeIdentifier Condition="'$(Platform)' == 'x86'">win-x86</RuntimeIdentifier>
+    <RuntimeIdentifier Condition="'$(Platform)' != 'x86'">win-x64</RuntimeIdentifier>
+    <Platforms>x64;x86</Platforms>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="../../OhMyLockScreen.Shared/Controls/Scene/VideoSwapChain.cs" Link="VideoSwapChain.cs" />
-    <PackageReference Include="SharpDX.Direct3D11" Version="4.2.0" />
+    <ProjectReference Include="../../OhMyLockScreen.VideoSurface/OhMyLockScreen.VideoSurface.csproj" />
   </ItemGroup>
+  <Target Name="StageTestRuntime" AfterTargets="Build">
+    <PropertyGroup>
+      <TestArch>$(RuntimeIdentifier.Substring(4))</TestArch>
+      <TestRuntime>$(MSBuildProgramFiles32)\Microsoft SDKs\Windows Kits\10\ExtensionSDKs\Microsoft.VCLibs\14.0\Appx\Retail\$(TestArch)\Microsoft.VCLibs.$(TestArch).14.00.appx</TestRuntime>
+    </PropertyGroup>
+    <Unzip SourceFiles="$(TestRuntime)" DestinationFolder="$(TargetDir)" Include="*.dll"
+           Condition="Exists('$(TestRuntime)')" />
+  </Target>
 </Project>

@@ -1,17 +1,13 @@
 using System.Runtime.InteropServices.WindowsRuntime;
 using CommunityToolkit.WinUI;
-using Microsoft.Graphics.Canvas;
 using OhMyLockScreen.Shared.Abstractions.Controls.Scene;
 using OhMyLockScreen.Shared.Abstractions.Services.Scene;
 using OhMyLockScreen.Shared.Controls.Scene;
 using OhMyLockScreen.Shared.Helpers;
 using OhMyLockScreen.Shared.Models.Scene;
-using Windows.Foundation;
-using Windows.Graphics.DirectX;
 using Windows.Graphics.Imaging;
 using Windows.Storage;
 using Windows.Storage.Streams;
-using Windows.UI;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
 using Windows.UI.Xaml.Media;
@@ -125,6 +121,11 @@ internal static class SceneScreenshotCapture
                 await capturePresenter.SystemWallpaperReady.WaitAsync(cancellationToken);
             }
 
+            if (videoFrame != null)
+            {
+                await capturePresenter.SetCaptureFrameAsync(videoFrame);
+            }
+
             var componentsReady = previewStorage != null
                 ? WaitForComponentsAsync(capturePresenter.FindDescendants().OfType<IComponentLoadState>(), cancellationToken)
                 : Task.CompletedTask;
@@ -143,20 +144,6 @@ internal static class SceneScreenshotCapture
             var xamlBytes = xamlBuffer.ToArray();
 
             using var pngStream = new MemoryStream();
-            if (videoFrame != null)
-            {
-                await EncodeVideoCompositePngAsync(
-                    videoFrame,
-                    xamlBytes,
-                    rtb.PixelWidth,
-                    rtb.PixelHeight,
-                    outputWidth,
-                    outputHeight,
-                    pngStream);
-                pngStream.Position = 0;
-                return new CapturedPngResult(pngStream.ToArray(), outputWidth, outputHeight);
-            }
-
             await EncodeXamlPngAsync(
                 xamlBytes,
                 rtb.PixelWidth,
@@ -171,67 +158,6 @@ internal static class SceneScreenshotCapture
         {
             captureHost.Children.Remove(capturePresenter);
         }
-    }
-
-    private static async Task EncodeVideoCompositePngAsync(
-        SoftwareBitmap videoFrame,
-        byte[] xamlBytes,
-        int xamlWidth,
-        int xamlHeight,
-        int outputWidth,
-        int outputHeight,
-        Stream destination)
-    {
-        var device = CanvasDevice.GetSharedDevice();
-        using var target = new CanvasRenderTarget(device, outputWidth, outputHeight, 96);
-        using (var session = target.CreateDrawingSession())
-        {
-            session.Clear(Colors.Black);
-            using var videoBitmap = CanvasBitmap.CreateFromSoftwareBitmap(device, videoFrame);
-            DrawUniformToFill(session, videoBitmap, outputWidth, outputHeight);
-
-            using var xamlBitmap = CanvasBitmap.CreateFromBytes(
-                device,
-                xamlBytes,
-                xamlWidth,
-                xamlHeight,
-                DirectXPixelFormat.B8G8R8A8UIntNormalized);
-            session.DrawImage(
-                xamlBitmap,
-                new Rect(0, 0, outputWidth, outputHeight),
-                new Rect(0, 0, xamlWidth, xamlHeight));
-        }
-
-        using var raStream = new InMemoryRandomAccessStream();
-        await target.SaveAsync(raStream, CanvasBitmapFileFormat.Png);
-        raStream.Seek(0);
-        await using var readStream = raStream.AsStreamForRead();
-        await readStream.CopyToAsync(destination);
-    }
-
-    private static void DrawUniformToFill(
-        CanvasDrawingSession session,
-        CanvasBitmap bitmap,
-        double targetWidth,
-        double targetHeight)
-    {
-        var sourceWidth = bitmap.Size.Width;
-        var sourceHeight = bitmap.Size.Height;
-        if (sourceWidth <= 0 || sourceHeight <= 0)
-        {
-            return;
-        }
-
-        var scale = Math.Max(targetWidth / sourceWidth, targetHeight / sourceHeight);
-        var cropWidth = targetWidth / scale;
-        var cropHeight = targetHeight / scale;
-        var cropX = (sourceWidth - cropWidth) / 2;
-        var cropY = (sourceHeight - cropHeight) / 2;
-
-        session.DrawImage(
-            bitmap,
-            new Rect(0, 0, targetWidth, targetHeight),
-            new Rect(cropX, cropY, cropWidth, cropHeight));
     }
 
     private static async Task EncodeXamlPngAsync(

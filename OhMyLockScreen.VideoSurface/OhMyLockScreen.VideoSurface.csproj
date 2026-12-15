@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows10.0.26100.0</TargetFramework>
+    <TargetPlatformMinVersion>10.0.17763.0</TargetPlatformMinVersion>
+    <UseUwp>true</UseUwp>
+    <DefaultLanguage>zh-CN</DefaultLanguage>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <DebugType>embedded</DebugType>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="FFmpegInteropX.UWP.FFmpeg" Version="8.1.2" GeneratePathProperty="true" />
+    <PackageReference Include="FFmpeg.AutoGen.Bindings.DynamicallyLoaded" Version="8.1.0" GeneratePathProperty="true" />
+    <PackageReference Include="SharpDX.Direct3D11" Version="4.2.0" />
+    <InternalsVisibleTo Include="VideoBackgroundPreview" />
+    <InternalsVisibleTo Include="VideoSwapChainLifetime" />
+  </ItemGroup>
+  <ItemGroup>
+    <Content Include="$(PkgFFmpegInteropX_UWP_FFmpeg)\licenses\*.txt" Link="Licenses\FFmpeg\%(Filename)%(Extension)" />
+    <Content Include="$(PkgFFmpeg_AutoGen_Bindings_DynamicallyLoaded)\LICENSE.txt" Link="Licenses\FFmpeg.AutoGen.txt"
+             Condition="Exists('$(PkgFFmpeg_AutoGen_Bindings_DynamicallyLoaded)\LICENSE.txt')" />
+    <Content Include="osu-framework.txt" Link="Licenses\osu-framework.txt" />
+    <EmbeddedResource Include="$(IntermediateOutputPath)Video.vs.cso" WithCulture="false" LogicalName="Video.vs" />
+    <EmbeddedResource Include="$(IntermediateOutputPath)Video.ps.cso" WithCulture="false" LogicalName="Video.ps" />
+  </ItemGroup>
+  <Target Name="CompileVideoShaders" BeforeTargets="PrepareResources" Inputs="Video.hlsl;$(MSBuildProjectFullPath)"
+          Outputs="$(IntermediateOutputPath)Video.vs.cso;$(IntermediateOutputPath)Video.ps.cso">
+    <PropertyGroup>
+      <VideoFxc>$(Registry:HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows Kits\Installed Roots@KitsRoot10)bin\$(TargetPlatformVersion)\x64\fxc.exe</VideoFxc>
+    </PropertyGroup>
+    <Exec Command="&quot;$(VideoFxc)&quot; /nologo /O3 /T vs_4_0 /E Vertex /Fo &quot;$(IntermediateOutputPath)Video.vs.cso&quot; Video.hlsl" />
+    <Exec Command="&quot;$(VideoFxc)&quot; /nologo /O3 /T ps_4_0 /E Pixel /Fo &quot;$(IntermediateOutputPath)Video.ps.cso&quot; Video.hlsl" />
+  </Target>
+</Project>

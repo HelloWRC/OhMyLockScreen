@@ -1,153 +1,98 @@
-using OhMyLockScreen.Shared.Controls.Scene;
+namespace OhMyLockScreen.VideoSurface;
 
-// Exercise the real BackgroundVideoView lifecycle without creating a GPU device or a XAML window.
-namespace OhMyLockScreen.Shared.Controls.Scene
+public sealed class VideoLoopEventArgs : EventArgs
 {
-    internal sealed class VideoSwapChain(int width, int height, double scaleX, double scaleY) : IDisposable
+    public bool Cancel { get; set; }
+}
+
+public sealed class VideoSurface : Windows.UI.Xaml.Controls.Grid
+{
+    private string? _source;
+    public string? Source
     {
-        internal static List<VideoSwapChain> Created { get; } = [];
-        internal static string[] NextOptions { get; set; } = [];
-        internal static bool FailOnCreate { get; set; }
-        internal bool IsDisposed { get; private set; }
-        internal bool IsAttached { get; set; }
-        internal Action? BeforeDispose { get; set; }
-        internal int TrimCalls { get; private set; }
-        internal int UpdateSizeCalls { get; private set; }
-        internal (double Width, double Height)? HeldViewport { get; private set; }
-        internal (int Width, int Height)? FullFrame { get; private set; }
-        internal (int Width, int Height, double ScaleX, double ScaleY) Size { get; private set; }
-            = (width, height, scaleX, scaleY);
-        internal VideoSwapChain SwapChain => this;
-        internal string[] Options { get; } = CreateOptions();
-
-        private static string[] CreateOptions()
+        get => _source;
+        set
         {
-            if (FailOnCreate)
+            Close();
+            _source = value;
+            if (value != null)
             {
-                throw new InvalidOperationException("Simulated D3D creation failure.");
+                Session = new Playback(this);
+            }
+        }
+    }
+
+    internal Playback? Session { get; private set; }
+    public bool IsLooping { get; set; }
+    public bool IsMuted { get; set; } = true;
+    public event EventHandler<Exception>? Failed;
+    public event EventHandler<VideoLoopEventArgs>? LoopBoundary;
+    public event EventHandler? Ended;
+
+    public void Play() => Session?.Play();
+    public void Pause() => Session?.Pause();
+    public void Trim() { }
+
+    public void Close()
+    {
+        Session?.Close();
+        Session = null;
+        _source = null;
+    }
+
+    internal sealed class Playback(VideoSurface owner)
+    {
+        public int Cycles { get; private set; }
+        public bool IsDisposed { get; private set; }
+        public bool IsPlaying { get; private set; }
+        public bool Audible => IsPlaying && !owner.IsMuted;
+        private bool _ended;
+
+        internal void Play()
+        {
+            if (_ended || Cycles == 0)
+            {
+                Cycles++;
             }
 
-            return NextOptions;
+            _ended = false;
+            IsPlaying = true;
         }
 
-        internal void UpdateSize(int width, int height, double scaleX, double scaleY)
+        internal void Pause() => IsPlaying = false;
+
+        internal void Close()
         {
-            HeldViewport = null;
-            FullFrame = null;
-            UpdateSizeCalls++;
-            Size = (width, height, scaleX, scaleY);
-        }
-
-        internal void UpdateFullFrame(int width, int height, double panelWidth, double panelHeight)
-        {
-            HeldViewport = null;
-            FullFrame = (width, height);
-        }
-
-        internal void FitFrame(double panelWidth, double panelHeight) => HeldViewport = (panelWidth, panelHeight);
-
-        internal void Trim() => TrimCalls++;
-
-        public void Dispose()
-        {
-            BeforeDispose?.Invoke();
-            if (IsAttached)
-            {
-                throw new InvalidOperationException("A swapchain was disposed while attached to XAML.");
-            }
-
+            Pause();
             IsDisposed = true;
         }
-    }
 
-    internal static class VideoSurfaceTestExtensions
-    {
-        internal static void Initialize(this BackgroundVideoView view, params string[] options)
+        internal void Fail()
         {
-            VideoSwapChain.NextOptions = options;
-            ((Windows.UI.Xaml.Controls.SwapChainPanel)view.Children.Single()).Resize(1920, 1080);
-            view.Load();
-        }
-
-        internal static VideoSwapChain? GetSwapChain(this BackgroundVideoView view)
-            => ((Windows.UI.Xaml.Controls.SwapChainPanel)view.Children.Single()).NativeSwapChain;
-    }
-}
-
-namespace Windows.UI.Xaml.Controls
-{
-    public class SwapChainPanel : Panel
-    {
-        public double CompositionScaleX { get; set; } = 1;
-        public double CompositionScaleY { get; set; } = 1;
-        internal VideoSwapChain? NativeSwapChain { get; set; }
-        public event Action<SwapChainPanel, object>? CompositionScaleChanged;
-        public void ChangeScale() => CompositionScaleChanged?.Invoke(this, EventArgs.Empty);
-    }
-}
-
-namespace Windows.Graphics.Display
-{
-    public sealed class DisplayInformation
-    {
-        public static DisplayInformation Current { get; private set; } = new();
-        public static bool FailGetForCurrentView { get; set; }
-
-        public double RawPixelsPerViewPixel { get; set; } = 1.0;
-        public event UwpTypedEventHandler<DisplayInformation, object>? DpiChanged;
-        internal int SubscriberCount => DpiChanged?.GetInvocationList().Length ?? 0;
-
-        public static DisplayInformation GetForCurrentView()
-            => FailGetForCurrentView
-                ? throw new InvalidOperationException("Simulated DisplayInformation lookup failure.")
-                : Current;
-
-        public void SetScale(double scale)
-        {
-            RawPixelsPerViewPixel = scale;
-            DpiChanged?.Invoke(this, EventArgs.Empty);
-        }
-
-        public static void Reset()
-        {
-            FailGetForCurrentView = false;
-            Current = new DisplayInformation();
-        }
-    }
-}
-
-namespace SharpDX
-{
-    public static class ComObject
-    {
-        public static T As<T>(object panel) where T : DXGI.ISwapChainPanelNative, new()
-            => new() { Panel = (Windows.UI.Xaml.Controls.SwapChainPanel)panel };
-    }
-}
-
-namespace SharpDX.DXGI
-{
-    public class ISwapChainPanelNative : IDisposable
-    {
-        internal Windows.UI.Xaml.Controls.SwapChainPanel Panel { get; set; } = null!;
-        internal VideoSwapChain? SwapChain
-        {
-            set
+            if (!IsDisposed)
             {
-                if (Panel.NativeSwapChain != null)
-                {
-                    Panel.NativeSwapChain.IsAttached = false;
-                }
-
-                Panel.NativeSwapChain = value;
-                if (value != null)
-                {
-                    value.IsAttached = true;
-                    VideoSwapChain.Created.Add(value);
-                }
+                owner.Failed?.Invoke(owner, new InvalidDataException("Invalid video"));
             }
         }
 
-        public void Dispose() { }
+        internal void Finish()
+        {
+            owner.Dispatcher.Drain();
+            if (!IsPlaying)
+            {
+                return;
+            }
+
+            var args = new VideoLoopEventArgs();
+            owner.LoopBoundary?.Invoke(owner, args);
+            if (owner.IsLooping && !args.Cancel)
+            {
+                Cycles++;
+                return;
+            }
+            Pause();
+            _ended = true;
+            owner.Ended?.Invoke(owner, EventArgs.Empty);
+        }
     }
 }
