@@ -30,14 +30,15 @@
 - `NativeHost` 由同一个 `full-trust` 扩展按不同参数组启动，按职责各自管理进程生命周期：
   - 一次性锁屏命令（解锁事件、状态查询）；
   - 音频频谱 loopback 采集（按租约运行，无客户端后释放采集并自动退出）；
-  - 桌面编辑器恢复提示与 Explorer 重启；
+  - 桌面编辑器恢复（优先自动清理 `CShellExperienceDispatcher` 残留注册并重新拉起，失败时再提示重启 Explorer）；
   - 本地 MCP HTTP.sys Controller 队列（按包内管道租约运行）；
   - Wallpaper Engine 内容库扫描或单项资源暂存（每次请求后退出）。
 
 ## 桌面场景编辑器恢复机制
 
-- 桌面场景编辑器激活后在所属 UI 线程检查 `CoreWindow` 的根窗口类；超时后请求 `NativeHost` 独立显示恢复提示，本体随即退出。
-- 用户确认恢复后，`NativeHost` 依次执行：终止仍存活的请求进程 → 重启当前会话的 Explorer → 通过进程外系统激活启动应用 → 等待可见编辑器窗口确认就绪。
+- 桌面场景编辑器激活后在所属 UI 线程检查 `CoreWindow` 的根窗口类；超时后请求 `NativeHost` 执行恢复，本体随即退出。
+- `NativeHost` 优先在不重启 Explorer 的前提下通过 `CLSID_ImmersiveShell` 的 `IShellExperienceDispatcher` / `IShellExperienceDispatcherCustomization` 自动定位并反注册本应用 AUMID 的残留 ShellExperience 路由项；成功后终止仍存活的请求进程并自动重新拉起应用、等待可见编辑器窗口确认就绪。
+- 仅当自动修复或自动拉起未成功时，才向用户弹窗请求重启当前会话的 Explorer；用户确认后再依次执行：终止仍存活的请求进程 → 重启当前会话的 Explorer → 通过进程外系统激活启动应用 → 等待可见编辑器窗口确认就绪。
 
 ## Wallpaper Engine 内容库扫描
 

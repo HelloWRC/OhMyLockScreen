@@ -11,7 +11,7 @@ internal static partial class ApplicationActivation
     private static readonly Guid ActivationManagerInterface = new("2E941141-7F97-4756-BA1D-9DECDE894A3D");
     private const uint LocalServer = 4;
 
-    internal static void Launch(string appUserModelId)
+    internal static uint Launch(string appUserModelId)
     {
         Marshal.ThrowExceptionForHR(AudioInterop.CoInitializeEx(0, 0));
         try
@@ -24,7 +24,8 @@ internal static partial class ApplicationActivation
                 var manager = AudioInterop.WrapUnique<IApplicationActivationManager>(pointer);
                 try
                 {
-                    Marshal.ThrowExceptionForHR(manager.ActivateApplication(appUserModelId, null, 0, out _));
+                    Marshal.ThrowExceptionForHR(manager.ActivateApplication(appUserModelId, null, 0, out var processId));
+                    return processId;
                 }
                 finally
                 {

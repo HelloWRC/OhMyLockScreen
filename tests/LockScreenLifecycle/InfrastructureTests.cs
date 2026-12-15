@@ -529,6 +529,171 @@ internal static class InfrastructureTests
             await app.ExitAsync();
         });
 
+    internal static Task RunShellExperienceRecoveryAsync(Func<string, Func<Task>, Task> runAsync) =>
+        runAsync("ShellExperienceDispatcher recovery unregisters only target tokens and falls back to Explorer restart on failure", async () =>
+        {
+            const string targetAumid = "HelloWRC.Dev.OhMyLockScreen_qf24fex5mxnvp!App";
+            const string otherMultiAumid = "Microsoft.Windows.ShellExperienceHost_cw5n1h2txyewy!App";
+            const string otherSingleAumid = "Microsoft.Windows.StartMenuExperienceHost_cw5n1h2txyewy!App";
+
+            // 1. Poisoned target alongside unrelated single- and multi-experience AUMIDs.
+            using var session = new FakeShellExperienceDispatcherSession();
+            var otherSingleToken = session.Seed(otherSingleAumid, isDefault: false);
+            var otherMultiDefaultToken = session.Seed(otherMultiAumid, isDefault: true);
+            var targetToken = session.Seed(targetAumid, isDefault: false);
+            var otherMultiNonDefaultToken = session.Seed(otherMultiAumid, isDefault: false);
+
+            var recovered = OhMyLockScreen.NativeHost.ShellExperienceDispatcherRecovery.Recover(
+                session,
+                targetAumid,
+                "UnlockRecoveryProbe_test");
+            Check(recovered.Succeeded && recovered.WasRegistered && !recovered.IsRegisteredAfter,
+                "Poisoned target AUMID was not recovered cleanly.");
+            Check(recovered.UnregisteredTokens.SequenceEqual([targetToken]),
+                "Recovery did not unregister the exact target token.");
+            Check(session.HasToken(otherSingleToken) && session.HasToken(otherMultiDefaultToken) && session.HasToken(otherMultiNonDefaultToken),
+                "Recovery modified unrelated ShellExperience tokens.");
+            Check(session.ProbeTokenCount == 0, "Recovery left a probe token registered.");
+
+            // 2. Clean target AUMID reports not recovered (nothing to unregister).
+            var cleanResult = OhMyLockScreen.NativeHost.ShellExperienceDispatcherRecovery.Recover(
+                session,
+                targetAumid,
+                "UnlockRecoveryProbe_test");
+            Check(!cleanResult.Succeeded && !cleanResult.WasRegistered && cleanResult.UnregisteredTokens.Count == 0,
+                "Unregistered AUMID should not report automatic recovery success.");
+
+            // 3. Target already has isDefault==1 -> aborts safely and removes probe.
+            var existingDefaultToken = session.Seed(targetAumid, isDefault: true);
+            var conflictResult = OhMyLockScreen.NativeHost.ShellExperienceDispatcherRecovery.Recover(
+                session,
+                targetAumid,
+                "UnlockRecoveryProbe_test");
+            Check(!conflictResult.Succeeded &&
+                  conflictResult.HResult == OhMyLockScreen.NativeHost.ShellExperienceDispatcherRecovery.ErrorInvalidState &&
+                  session.HasToken(existingDefaultToken) &&
+                  session.ProbeTokenCount == 0,
+                "Existing isDefault==1 target should abort safely without removing tokens or leaking probe.");
+
+            // 4. Workflow: automatic recovery + automatic relaunch succeeds without Explorer restart.
+            var steps = new List<string>();
+            var exitCode = await OhMyLockScreen.NativeHost.ShellExperienceDispatcherRecovery.ExecuteRecoveryWorkflowAsync(
+                tryRecoverActivation: () => { steps.Add("auto-recover"); return true; },
+                terminateRequestProcess: () => steps.Add("terminate"),
+                relaunchAsync: () => { steps.Add("relaunch"); return Task.CompletedTask; },
+                confirmRestartAsync: () => { steps.Add("confirm"); return Task.FromResult(true); },
+                restartExplorer: () => { steps.Add("restart-explorer"); return true; });
+            Check(exitCode == 0 && steps.SequenceEqual(["auto-recover", "terminate", "relaunch"]),
+                "Successful automatic recovery should relaunch without prompting or restarting Explorer.");
+
+            // 5. Workflow: automatic recovery fails -> prompts and restarts Explorer on confirmation.
+            steps.Clear();
+            exitCode = await OhMyLockScreen.NativeHost.ShellExperienceDispatcherRecovery.ExecuteRecoveryWorkflowAsync(
+                tryRecoverActivation: () => { steps.Add("auto-recover"); return false; },
+                terminateRequestProcess: () => steps.Add("terminate"),
+                relaunchAsync: () => { steps.Add("relaunch"); return Task.CompletedTask; },
+                confirmRestartAsync: () => { steps.Add("confirm"); return Task.FromResult(true); },
+                restartExplorer: () => { steps.Add("restart-explorer"); return true; });
+            Check(exitCode == 0 && steps.SequenceEqual(["auto-recover", "confirm", "terminate", "restart-explorer", "relaunch"]),
+                "Failed automatic recovery should fall back to confirming and restarting Explorer.");
+
+            // 6. Workflow: automatic recovery fails and user declines -> stops without restarting Explorer.
+            steps.Clear();
+            exitCode = await OhMyLockScreen.NativeHost.ShellExperienceDispatcherRecovery.ExecuteRecoveryWorkflowAsync(
+                tryRecoverActivation: () => { steps.Add("auto-recover"); return false; },
+                terminateRequestProcess: () => steps.Add("terminate"),
+                relaunchAsync: () => { steps.Add("relaunch"); return Task.CompletedTask; },
+                confirmRestartAsync: () => { steps.Add("confirm"); return Task.FromResult(false); },
+                restartExplorer: () => { steps.Add("restart-explorer"); return true; });
+            Check(exitCode == 0 && steps.SequenceEqual(["auto-recover", "confirm"]),
+                "Declining Explorer restart should exit cleanly without restarting or relaunching.");
+
+            // 7. Workflow: automatic recovery succeeds, but relaunch fails -> falls back to Explorer restart.
+            steps.Clear();
+            var relaunchAttempt = 0;
+            exitCode = await OhMyLockScreen.NativeHost.ShellExperienceDispatcherRecovery.ExecuteRecoveryWorkflowAsync(
+                tryRecoverActivation: () => { steps.Add("auto-recover"); return true; },
+                terminateRequestProcess: () => steps.Add("terminate"),
+                relaunchAsync: () =>
+                {
+                    relaunchAttempt++;
+                    steps.Add($"relaunch-{relaunchAttempt}");
+                    return relaunchAttempt == 1
+                        ? Task.FromException(new TimeoutException("Window not ready"))
+                        : Task.CompletedTask;
+                },
+                confirmRestartAsync: () => { steps.Add("confirm"); return Task.FromResult(true); },
+                restartExplorer: () => { steps.Add("restart-explorer"); return true; });
+            Check(exitCode == 0 && steps.SequenceEqual(["auto-recover", "terminate", "relaunch-1", "confirm", "terminate", "restart-explorer", "relaunch-2"]),
+                "Failed automatic relaunch should fall back to confirming and restarting Explorer.");
+        });
+
+    private sealed class FakeShellExperienceDispatcherSession : OhMyLockScreen.NativeHost.IShellExperienceDispatcherSession
+    {
+        private sealed class Registration(string aumid, bool isDefault, bool isProbe)
+        {
+            public string Aumid { get; } = aumid;
+            public bool IsDefault { get; set; } = isDefault;
+            public bool IsProbe { get; } = isProbe;
+        }
+
+        private readonly Dictionary<long, Registration> _registrations = [];
+        private long _nextToken = 1;
+
+        public int ProbeTokenCount => _registrations.Values.Count(entry => entry.IsProbe);
+
+        public long Seed(string aumid, bool isDefault)
+        {
+            var token = _nextToken++;
+            _registrations[token] = new Registration(aumid, isDefault, isProbe: false);
+            return token;
+        }
+
+        public bool HasToken(long token) => _registrations.ContainsKey(token);
+
+        public int IsRegisteredApp(string appUserModelId, out bool isRegistered)
+        {
+            isRegistered = _registrations.Values.Any(entry =>
+                string.Equals(entry.Aumid, appUserModelId, StringComparison.OrdinalIgnoreCase));
+            return 0;
+        }
+
+        public int RegisterForShellExperienceViewEvents(string appUserModelId, string experienceId, out long token)
+        {
+            token = _nextToken++;
+            _registrations[token] = new Registration(appUserModelId, isDefault: false, isProbe: true);
+            return 0;
+        }
+
+        public int UnregisterForShellExperienceViewEvents(long token) =>
+            _registrations.Remove(token)
+                ? 0
+                : OhMyLockScreen.NativeHost.ShellExperienceDispatcherRecovery.TypeEElementNotFound;
+
+        public int SetDefaultHandlerForAppUserModelId(long token)
+        {
+            if (!_registrations.TryGetValue(token, out var entry))
+            {
+                return OhMyLockScreen.NativeHost.ShellExperienceDispatcherRecovery.TypeEElementNotFound;
+            }
+
+            if (_registrations.Any(pair =>
+                pair.Key != token &&
+                string.Equals(pair.Value.Aumid, entry.Aumid, StringComparison.OrdinalIgnoreCase) &&
+                pair.Value.IsDefault))
+            {
+                return OhMyLockScreen.NativeHost.ShellExperienceDispatcherRecovery.ErrorInvalidState;
+            }
+
+            entry.IsDefault = true;
+            return 0;
+        }
+
+        public void Dispose()
+        {
+        }
+    }
+
     internal static async Task RunAsync(Action<string, Action> run, Func<string, Func<Task>, Task> runAsync)
     {
         run("Missing configuration creates defaults and supports JSON round trips", () =>

@@ -10,7 +10,7 @@
 - UWP 无法直接触发会话级系统解锁事件 `Local\LockAppHostGlobalUnlockEvent`；
 - 无法只读查询当前用户注册表的 `LockAppAumId`；
 - 锁屏 UWP 宿主下音频 loopback 采集会被静音；
-- 桌面场景编辑器异常时需要独立进程提示用户并重启当前会话的 Explorer；
+- 桌面场景编辑器异常时需要独立桌面进程访问 `CLSID_ImmersiveShell`（`IShellExperienceDispatcher`）自动清理残留路由并重新拉起，失败时再提示用户并重启当前会话的 Explorer；
 - AppContainer 内无法创建 HTTP.sys Server Session 及 Controller 请求队列。
 
 ## 决策

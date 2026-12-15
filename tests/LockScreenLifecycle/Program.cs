@@ -113,6 +113,7 @@ if (args.Contains("--activation-only"))
     await InfrastructureTests.RunEditorWindowRecoveryAsync(RunAsync);
     await InfrastructureTests.RunEditorRecoveryExitAsync(RunAsync);
     await InfrastructureTests.RunEditorRelaunchAsync(RunAsync);
+    await InfrastructureTests.RunShellExperienceRecoveryAsync(RunAsync);
     return;
 }
 
@@ -281,6 +282,7 @@ await InfrastructureTests.RunFileActivationRoutingAsync(RunAsync);
 await InfrastructureTests.RunEditorWindowRecoveryAsync(RunAsync);
 await InfrastructureTests.RunEditorRecoveryExitAsync(RunAsync);
 await InfrastructureTests.RunEditorRelaunchAsync(RunAsync);
+await InfrastructureTests.RunShellExperienceRecoveryAsync(RunAsync);
 await InfrastructureTests.RunAsync(Run, RunAsync);
 LockScreenReplacementTests.Run(Run);
 await LockScreenReplacementTests.RunAsync(RunAsync);

@@ -104,22 +104,23 @@ internal static partial class EditorWindowRecovery
         }
     }
 
-    private static async Task<int> RecoverAsync(string directory, int processId, DateTime requestedAt, string appUserModelId)
-    {
-        if (!await ConfirmRestartAsync())
-        {
-            return 0;
-        }
+    private static Task<int> RecoverAsync(string directory, int processId, DateTime requestedAt, string appUserModelId) =>
+        ShellExperienceDispatcherRecovery.ExecuteRecoveryWorkflowAsync(
+            tryRecoverActivation: () =>
+            {
+                var result = ShellExperienceDispatcherRecovery.TryRecover(appUserModelId);
+                if (!result.Succeeded)
+                {
+                    Debug.WriteLine(
+                        $"Automatic unlock activation recovery did not succeed (hr=0x{result.HResult:X8}): {result.Message}");
+                }
 
-        TerminateRequestProcess(processId, requestedAt);
-        if (!LockScreenProcessRefresher.RestartExplorer())
-        {
-            throw new InvalidOperationException("无法重启 Windows 资源管理器。");
-        }
-
-        await RelaunchAsync(directory, appUserModelId);
-        return 0;
-    }
+                return result.Succeeded;
+            },
+            terminateRequestProcess: () => TerminateRequestProcess(processId, requestedAt),
+            relaunchAsync: () => RelaunchAsync(directory, appUserModelId),
+            confirmRestartAsync: ConfirmRestartAsync,
+            restartExplorer: LockScreenProcessRefresher.RestartExplorer);
 
     private static async Task RelaunchAsync(string directory, string appUserModelId)
     {
@@ -127,11 +128,12 @@ internal static partial class EditorWindowRecovery
         var ready = Path.Combine(directory, EditorWindowRecoveryProtocol.LaunchReadyName);
         File.Delete(ready);
         File.WriteAllText(request, string.Empty);
+        uint launchedProcessId = 0;
         try
         {
             try
             {
-                ApplicationActivation.Launch(appUserModelId);
+                launchedProcessId = ApplicationActivation.Launch(appUserModelId);
                 if (await WaitForEditorAsync(ready, TimeSpan.FromSeconds(4)))
                 {
                     return;
@@ -149,6 +151,18 @@ internal static partial class EditorWindowRecovery
 
             if (!await WaitForEditorAsync(ready, TimeSpan.FromSeconds(8)))
             {
+                if (launchedProcessId != 0 && launchedProcessId <= int.MaxValue)
+                {
+                    try
+                    {
+                        TerminateRequestProcess((int)launchedProcessId, DateTime.UtcNow);
+                    }
+                    catch (Exception exception)
+                    {
+                        Debug.WriteLine(exception);
+                    }
+                }
+
                 throw new TimeoutException("已请求重新打开应用，但场景编辑器窗口未就绪。");
             }
         }

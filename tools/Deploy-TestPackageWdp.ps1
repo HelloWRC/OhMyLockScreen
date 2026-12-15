@@ -8,6 +8,7 @@
     支持有认证（Basic Auth）与无认证（-NoAuth 或省略凭据）两种 WDP 连接方式，自动获取并回传 CSRF-Token，
     通过 WDP 的 /api/app/packagemanager/package 接口以流式 multipart/form-data 上传，
     并轮询 /api/app/packagemanager/state 直至安装完成或返回详细失败原因。
+    可选在安装前卸载已安装的同名包（-UninstallExisting），或在遇到证书/签名冲突、同标识内容不同（如 0x80073CFB）等可重装冲突时自动卸载旧包并重试安装（-ReinstallOnConflict / -ReinstallOnCertificateConflict）。
 
 .EXAMPLE
     .\tools\Deploy-TestPackageWdp.ps1 -Device 192.168.1.50 -NoAuth
@@ -17,6 +18,9 @@
 
 .EXAMPLE
     .\tools\Deploy-TestPackageWdp.ps1 -Device http://192.168.1.50:50080 -NoAuth -UninstallExisting
+
+.EXAMPLE
+    .\tools\Deploy-TestPackageWdp.ps1 -Device 192.168.1.50 -NoAuth -ReinstallOnConflict
 
 .EXAMPLE
     .\tools\Deploy-TestPackageWdp.ps1 -Device https://my-pc:50443 -PackagePath .\artifacts\sideload\OhMyLockScreen_0.2.5.0_x64_Test -Credential (Get-Credential)
@@ -50,6 +54,9 @@ param(
     [switch]$VerifyTlsCertificate,
 
     [switch]$UninstallExisting,
+
+    [Alias('ReinstallOnCertificateConflict')]
+    [switch]$ReinstallOnConflict,
 
     [int]$UploadTimeoutSeconds = 600,
 
@@ -417,20 +424,95 @@ function Get-CsrfToken {
     return ''
 }
 
+function ConvertTo-HResultUInt32 {
+    param(
+        [object]$Code
+    )
+
+    if ($null -eq $Code) {
+        return $null
+    }
+
+    try {
+        if ($Code -is [string]) {
+            $trimmed = $Code.Trim()
+            if ($trimmed -match '^0[xX]([0-9a-fA-F]{1,8})$') {
+                return [Convert]::ToUInt32($Matches[1], 16)
+            }
+        }
+
+        $intCode = [int]$Code
+        return [BitConverter]::ToUInt32([BitConverter]::GetBytes($intCode), 0)
+    }
+    catch {
+        return $null
+    }
+}
+
 function Format-HResultCode {
     param(
         [Parameter(Mandatory)]
         [object]$Code
     )
 
-    try {
-        $intCode = [int]$Code
-        $uintCode = [BitConverter]::ToUInt32([BitConverter]::GetBytes($intCode), 0)
-        return ('{0} (0x{1:X8})' -f $intCode, $uintCode)
+    $uintCode = ConvertTo-HResultUInt32 -Code $Code
+    if ($null -ne $uintCode) {
+        try {
+            $intCode = [int]$Code
+            return ('{0} (0x{1:X8})' -f $intCode, $uintCode)
+        }
+        catch {
+            return ('0x{0:X8}' -f $uintCode)
+        }
     }
-    catch {
-        return [string]$Code
+
+    return [string]$Code
+}
+
+function Test-IsReinstallableConflictFailure {
+    param(
+        [object]$Code,
+
+        [string]$CodeText = '',
+
+        [string]$Reason = ''
+    )
+
+    $hr = ConvertTo-HResultUInt32 -Code $Code
+    # Untrusted, expired, or broken certificate chain errors (0x800B0100..0x800B0114) cannot be fixed by uninstalling the existing app.
+    if ($null -ne $hr -and $hr -ge 0x800B0100L -and $hr -le 0x800B0114L) {
+        return $false
     }
+
+    # 0x80073CFB (ERROR_PACKAGE_ALREADY_EXISTS): same package identity already installed with different contents or a different certificate/signature.
+    if ($hr -eq 0x80073CFBL) {
+        return $true
+    }
+
+    $combined = "$CodeText`n$Reason"
+    if ([string]::IsNullOrWhiteSpace($combined)) {
+        return $false
+    }
+
+    $hasSameIdentityContentConflict = $combined -match '(?i)(same identity.*contents are different|reinstallation.*blocked|remove the old package for every user|相同的标识.*内容不相同|禁止重新安装该程序包|删除系统上的每个用户的旧程序包)'
+    if ($hasSameIdentityContentConflict) {
+        return $true
+    }
+
+    $hasCertOrSignatureKeyword = $combined -match '(?i)(certificate|signature|signed|signing|publisher|证书|签名|发布者)'
+    $hasConflictKeyword = $combined -match '(?i)(conflict|mismatch|different|already installed|cannot be updated|reinstallation.*blocked|remove package.*before installing|same name.*already installed|冲突|不匹配|不同|已安装|无法更新|禁止重新安装|具有相同名称的其他程序包)'
+
+    # 0x80073CF3 (ERROR_INSTALL_FAILED): update, dependency, or conflict validation failure.
+    if ($hr -eq 0x80073CF3L) {
+        $isDependencyMissing = $combined -match '(?i)(depends on a framework|framework.*could not be found|依赖的框架|找不到.*框架)'
+        if ($isDependencyMissing) {
+            return $false
+        }
+
+        return $hasCertOrSignatureKeyword -or $hasConflictKeyword
+    }
+
+    return $hasCertOrSignatureKeyword -and $hasConflictKeyword
 }
 
 function Send-WdpRequest {
@@ -465,6 +547,228 @@ function Send-WdpRequest {
         $request.Content = $null
         $request.Dispose()
     }
+}
+
+function Uninstall-ExistingPackages {
+    param(
+        [Parameter(Mandatory)]
+        [System.Net.Http.HttpClient]$Client,
+
+        [Parameter(Mandatory)]
+        [Uri]$BaseUri,
+
+        [Parameter(Mandatory)]
+        [string]$IdentityName,
+
+        [string]$CsrfToken = ''
+    )
+
+    $packagesUri = [Uri]::new($BaseUri, '/api/app/packagemanager/packages')
+    Write-Host "Querying installed packages matching '$IdentityName'..."
+    $packagesResponse = Send-WdpRequest -Client $Client -Method ([System.Net.Http.HttpMethod]::Get) -Uri $packagesUri
+    $uninstalledCount = 0
+    try {
+        $packagesBody = $packagesResponse.Content.ReadAsStringAsync().GetAwaiter().GetResult()
+        if (-not $packagesResponse.IsSuccessStatusCode) {
+            throw "Failed to list installed packages: HTTP $([int]$packagesResponse.StatusCode) $($packagesResponse.ReasonPhrase). $packagesBody"
+        }
+
+        $packagesData = $packagesBody | ConvertFrom-Json
+        $installed = if ($null -ne $packagesData.PSObject.Properties['InstalledPackages']) { @($packagesData.InstalledPackages) } else { @() }
+        $prefix = "${IdentityName}_"
+        $matches = @(
+            $installed | Where-Object {
+                ($null -ne $_.PSObject.Properties['PackageFullName'] -and ([string]$_.PackageFullName).StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)) -or
+                ($null -ne $_.PSObject.Properties['PackageFamilyName'] -and ([string]$_.PackageFamilyName).StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase))
+            }
+        )
+
+        if ($matches.Count -eq 0) {
+            Write-Host "No existing installation found for '$IdentityName'."
+            return 0
+        }
+
+        foreach ($pkg in $matches) {
+            $fullName = [string]$pkg.PackageFullName
+            if ([string]::IsNullOrWhiteSpace($fullName)) {
+                continue
+            }
+
+            Write-Host "Uninstalling existing package: $fullName ..."
+            $deleteUri = [Uri]::new($BaseUri, "/api/app/packagemanager/package?package=$([Uri]::EscapeDataString($fullName))")
+            $deleteResponse = Send-WdpRequest -Client $Client -Method ([System.Net.Http.HttpMethod]::Delete) -Uri $deleteUri -CsrfToken $CsrfToken
+            try {
+                $deleteBody = $deleteResponse.Content.ReadAsStringAsync().GetAwaiter().GetResult()
+                if (-not $deleteResponse.IsSuccessStatusCode) {
+                    throw "Failed to uninstall '$fullName': HTTP $([int]$deleteResponse.StatusCode) $($deleteResponse.ReasonPhrase). $deleteBody"
+                }
+
+                # Wait if WDP processes package removal asynchronously (204 In-Progress on /api/app/packagemanager/state).
+                $stateUri = [Uri]::new($BaseUri, '/api/app/packagemanager/state')
+                $uninstallStopwatch = [System.Diagnostics.Stopwatch]::StartNew()
+                while ($uninstallStopwatch.Elapsed.TotalSeconds -lt 60) {
+                    $uninstallStateResponse = Send-WdpRequest -Client $Client -Method ([System.Net.Http.HttpMethod]::Get) -Uri $stateUri
+                    try {
+                        if ([int]$uninstallStateResponse.StatusCode -ne 204) {
+                            break
+                        }
+                    }
+                    finally {
+                        $uninstallStateResponse.Dispose()
+                    }
+                    Start-Sleep -Seconds 1
+                }
+
+                Write-Host "Uninstalled '$fullName'."
+                $uninstalledCount++
+            }
+            finally {
+                $deleteResponse.Dispose()
+            }
+        }
+    }
+    finally {
+        $packagesResponse.Dispose()
+    }
+
+    return $uninstalledCount
+}
+
+function Invoke-WdpPackageInstall {
+    param(
+        [Parameter(Mandatory)]
+        [System.Net.Http.HttpClient]$Client,
+
+        [Parameter(Mandatory)]
+        [Uri]$BaseUri,
+
+        [Parameter(Mandatory)]
+        [string]$MainPackageName,
+
+        [Parameter(Mandatory)]
+        [string[]]$FilesToUpload,
+
+        [string]$CsrfToken = '',
+
+        [int]$PollIntervalSeconds = 2,
+
+        [int]$InstallTimeoutSeconds = 300
+    )
+
+    $totalBytes = [int64]0
+    foreach ($f in $FilesToUpload) {
+        $totalBytes += (Get-Item -LiteralPath $f).Length
+    }
+    $totalSizeMb = [math]::Round($totalBytes / 1MB, 2)
+
+    $installUri = [Uri]::new($BaseUri, "/api/app/packagemanager/package?package=$([Uri]::EscapeDataString($MainPackageName))")
+    Write-Host "Uploading $($FilesToUpload.Count) file(s) ($totalSizeMb MB) to $installUri ..."
+
+    $openStreams = [System.Collections.Generic.List[System.IO.Stream]]::new()
+    $boundary = 'OhMyLockScreenWdpBoundary' + [Guid]::NewGuid().ToString('N')
+    $multipart = [System.Net.Http.MultipartFormDataContent]::new($boundary)
+    # Windows Device Portal's multipart parser expects an unquoted boundary token in Content-Type.
+    $multipart.Headers.Remove('Content-Type') | Out-Null
+    $multipart.Headers.TryAddWithoutValidation('Content-Type', "multipart/form-data; boundary=$boundary") | Out-Null
+    try {
+        foreach ($filePath in $FilesToUpload) {
+            $fileName = [System.IO.Path]::GetFileName($filePath)
+            $fileStream = [System.IO.File]::Open($filePath, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::Read)
+            $openStreams.Add($fileStream)
+
+            $streamContent = [System.Net.Http.StreamContent]::new($fileStream)
+            $streamContent.Headers.ContentType = [System.Net.Http.Headers.MediaTypeHeaderValue]::new('application/octet-stream')
+            # Explicitly set standard ASCII Content-Disposition without RFC 5987 filename* parameters for WDP compatibility.
+            $disposition = [System.Net.Http.Headers.ContentDispositionHeaderValue]::new('form-data')
+            $disposition.Name = "`"$fileName`""
+            $disposition.FileName = "`"$fileName`""
+            $streamContent.Headers.ContentDisposition = $disposition
+
+            $multipart.Add($streamContent)
+        }
+
+        $uploadStopwatch = [System.Diagnostics.Stopwatch]::StartNew()
+        $uploadResponse = Send-WdpRequest -Client $Client -Method ([System.Net.Http.HttpMethod]::Post) -Uri $installUri -CsrfToken $CsrfToken -Content $multipart
+        $uploadStopwatch.Stop()
+        try {
+            $uploadBody = $uploadResponse.Content.ReadAsStringAsync().GetAwaiter().GetResult()
+            if (-not $uploadResponse.IsSuccessStatusCode) {
+                throw "WDP rejected package upload: HTTP $([int]$uploadResponse.StatusCode) $($uploadResponse.ReasonPhrase). $uploadBody"
+            }
+
+            Write-Host ("Upload accepted in {0:N1}s. Waiting for installation to complete..." -f $uploadStopwatch.Elapsed.TotalSeconds)
+        }
+        finally {
+            $uploadResponse.Dispose()
+        }
+    }
+    finally {
+        $multipart.Dispose()
+        foreach ($s in $openStreams) {
+            $s.Dispose()
+        }
+    }
+
+    # Poll /api/app/packagemanager/state until installation succeeds, fails, or times out.
+    $stateUri = [Uri]::new($BaseUri, '/api/app/packagemanager/state')
+    $pollStopwatch = [System.Diagnostics.Stopwatch]::StartNew()
+    $notFoundRetries = 0
+
+    while ($pollStopwatch.Elapsed.TotalSeconds -lt $InstallTimeoutSeconds) {
+        $stateResponse = Send-WdpRequest -Client $Client -Method ([System.Net.Http.HttpMethod]::Get) -Uri $stateUri
+        try {
+            $statusCode = [int]$stateResponse.StatusCode
+            $stateBody = $stateResponse.Content.ReadAsStringAsync().GetAwaiter().GetResult()
+
+            if ($statusCode -eq 204) {
+                Write-Host ("  Installing... ({0:N0}s elapsed)" -f $pollStopwatch.Elapsed.TotalSeconds)
+                Start-Sleep -Seconds $PollIntervalSeconds
+                continue
+            }
+
+            if ($statusCode -eq 404 -and $notFoundRetries -lt 5) {
+                $notFoundRetries++
+                Start-Sleep -Seconds $PollIntervalSeconds
+                continue
+            }
+
+            if ($statusCode -ne 200) {
+                throw "Unexpected response while polling installation state: HTTP $statusCode $($stateResponse.ReasonPhrase). $stateBody"
+            }
+
+            $state = $stateBody | ConvertFrom-Json
+            $succeeded = ($null -ne $state.PSObject.Properties['Success'] -and [bool]$state.Success)
+            if ($succeeded) {
+                return [pscustomobject]@{
+                    Succeeded      = $true
+                    ElapsedSeconds = $pollStopwatch.Elapsed.TotalSeconds
+                    Code           = $null
+                    CodeDisplay    = ''
+                    CodeText       = ''
+                    Reason         = ''
+                }
+            }
+
+            $codeValue = if ($null -ne $state.PSObject.Properties['Code']) { $state.Code } else { $null }
+            $codeDisplay = if ($null -ne $codeValue) { Format-HResultCode -Code $codeValue } else { '(unknown)' }
+            $codeText = if ($null -ne $state.PSObject.Properties['CodeText']) { [string]$state.CodeText } else { '' }
+            $reason = if ($null -ne $state.PSObject.Properties['Reason']) { [string]$state.Reason } else { '' }
+
+            return [pscustomobject]@{
+                Succeeded      = $false
+                ElapsedSeconds = $pollStopwatch.Elapsed.TotalSeconds
+                Code           = $codeValue
+                CodeDisplay    = $codeDisplay
+                CodeText       = $codeText
+                Reason         = $reason
+            }
+        }
+        finally {
+            $stateResponse.Dispose()
+        }
+    }
+
+    throw "Timed out after ${InstallTimeoutSeconds}s waiting for WDP installation to complete."
 }
 
 $repositoryRoot = Split-Path -Parent $PSScriptRoot
@@ -570,57 +874,10 @@ try {
             throw '-UninstallExisting requires reading Identity Name from the package manifest.'
         }
 
-        $packagesUri = [Uri]::new($baseUri, '/api/app/packagemanager/packages')
-        Write-Host "Querying installed packages matching '$($artifacts.Identity.Name)'..."
-        $packagesResponse = Send-WdpRequest -Client $client -Method ([System.Net.Http.HttpMethod]::Get) -Uri $packagesUri
-        try {
-            $packagesBody = $packagesResponse.Content.ReadAsStringAsync().GetAwaiter().GetResult()
-            if (-not $packagesResponse.IsSuccessStatusCode) {
-                throw "Failed to list installed packages: HTTP $([int]$packagesResponse.StatusCode) $($packagesResponse.ReasonPhrase). $packagesBody"
-            }
-
-            $packagesData = $packagesBody | ConvertFrom-Json
-            $installed = if ($null -ne $packagesData.PSObject.Properties['InstalledPackages']) { @($packagesData.InstalledPackages) } else { @() }
-            $prefix = "$($artifacts.Identity.Name)_"
-            $matches = @(
-                $installed | Where-Object {
-                    ($null -ne $_.PSObject.Properties['PackageFullName'] -and ([string]$_.PackageFullName).StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)) -or
-                    ($null -ne $_.PSObject.Properties['PackageFamilyName'] -and ([string]$_.PackageFamilyName).StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase))
-                }
-            )
-
-            if ($matches.Count -eq 0) {
-                Write-Host "No existing installation found for '$($artifacts.Identity.Name)'."
-            }
-            else {
-                foreach ($pkg in $matches) {
-                    $fullName = [string]$pkg.PackageFullName
-                    if ([string]::IsNullOrWhiteSpace($fullName)) {
-                        continue
-                    }
-
-                    Write-Host "Uninstalling existing package: $fullName ..."
-                    $deleteUri = [Uri]::new($baseUri, "/api/app/packagemanager/package?package=$([Uri]::EscapeDataString($fullName))")
-                    $deleteResponse = Send-WdpRequest -Client $client -Method ([System.Net.Http.HttpMethod]::Delete) -Uri $deleteUri -CsrfToken $csrfToken
-                    try {
-                        $deleteBody = $deleteResponse.Content.ReadAsStringAsync().GetAwaiter().GetResult()
-                        if (-not $deleteResponse.IsSuccessStatusCode) {
-                            throw "Failed to uninstall '$fullName': HTTP $([int]$deleteResponse.StatusCode) $($deleteResponse.ReasonPhrase). $deleteBody"
-                        }
-                        Write-Host "Uninstalled '$fullName'."
-                    }
-                    finally {
-                        $deleteResponse.Dispose()
-                    }
-                }
-            }
-        }
-        finally {
-            $packagesResponse.Dispose()
-        }
+        Uninstall-ExistingPackages -Client $client -BaseUri $baseUri -IdentityName $artifacts.Identity.Name -CsrfToken $csrfToken | Out-Null
     }
 
-    # 3. Stream main package, architecture-matched dependencies, and .cer via multipart/form-data.
+    # 3. Stream main package, architecture-matched dependencies, and .cer via multipart/form-data, then poll state.
     $filesToUpload = [System.Collections.Generic.List[string]]::new()
     $filesToUpload.Add($artifacts.MainPackagePath)
     foreach ($dep in $artifacts.DependencyPaths) {
@@ -630,106 +887,48 @@ try {
         $filesToUpload.Add($artifacts.CertificatePath)
     }
 
-    $totalBytes = [int64]0
-    foreach ($f in $filesToUpload) {
-        $totalBytes += (Get-Item -LiteralPath $f).Length
+    $installResult = Invoke-WdpPackageInstall `
+        -Client $client `
+        -BaseUri $baseUri `
+        -MainPackageName $artifacts.MainPackageName `
+        -FilesToUpload @($filesToUpload) `
+        -CsrfToken $csrfToken `
+        -PollIntervalSeconds $PollIntervalSeconds `
+        -InstallTimeoutSeconds $InstallTimeoutSeconds
+
+    if ($installResult.Succeeded) {
+        Write-Host ("Deployment succeeded in {0:N1}s!" -f $installResult.ElapsedSeconds)
+        exit 0
     }
-    $totalSizeMb = [math]::Round($totalBytes / 1MB, 2)
 
-    $installUri = [Uri]::new($baseUri, "/api/app/packagemanager/package?package=$([Uri]::EscapeDataString($artifacts.MainPackageName))")
-    Write-Host "Uploading $($filesToUpload.Count) file(s) ($totalSizeMb MB) to $installUri ..."
-
-    $openStreams = [System.Collections.Generic.List[System.IO.Stream]]::new()
-    $boundary = 'OhMyLockScreenWdpBoundary' + [Guid]::NewGuid().ToString('N')
-    $multipart = [System.Net.Http.MultipartFormDataContent]::new($boundary)
-    # Windows Device Portal's multipart parser expects an unquoted boundary token in Content-Type.
-    $multipart.Headers.Remove('Content-Type') | Out-Null
-    $multipart.Headers.TryAddWithoutValidation('Content-Type', "multipart/form-data; boundary=$boundary") | Out-Null
-    try {
-        foreach ($filePath in $filesToUpload) {
-            $fileName = [System.IO.Path]::GetFileName($filePath)
-            $fileStream = [System.IO.File]::Open($filePath, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::Read)
-            $openStreams.Add($fileStream)
-
-            $streamContent = [System.Net.Http.StreamContent]::new($fileStream)
-            $streamContent.Headers.ContentType = [System.Net.Http.Headers.MediaTypeHeaderValue]::new('application/octet-stream')
-            # Explicitly set standard ASCII Content-Disposition without RFC 5987 filename* parameters for WDP compatibility.
-            $disposition = [System.Net.Http.Headers.ContentDispositionHeaderValue]::new('form-data')
-            $disposition.Name = "`"$fileName`""
-            $disposition.FileName = "`"$fileName`""
-            $streamContent.Headers.ContentDisposition = $disposition
-
-            $multipart.Add($streamContent)
+    # 4. If enabled and not already uninstalled upfront, automatically uninstall existing package(s) and retry once on certificate/content conflict.
+    if ($ReinstallOnConflict -and -not $UninstallExisting -and (Test-IsReinstallableConflictFailure -Code $installResult.Code -CodeText $installResult.CodeText -Reason $installResult.Reason)) {
+        if ($null -eq $artifacts.Identity -or [string]::IsNullOrWhiteSpace($artifacts.Identity.Name)) {
+            throw "WDP installation failed due to a package conflict, but Identity Name could not be read from the package manifest to uninstall the existing package. Code: $($installResult.CodeDisplay); CodeText: $($installResult.CodeText); Reason: $($installResult.Reason)"
         }
 
-        $uploadStopwatch = [System.Diagnostics.Stopwatch]::StartNew()
-        $uploadResponse = Send-WdpRequest -Client $client -Method ([System.Net.Http.HttpMethod]::Post) -Uri $installUri -CsrfToken $csrfToken -Content $multipart
-        $uploadStopwatch.Stop()
-        try {
-            $uploadBody = $uploadResponse.Content.ReadAsStringAsync().GetAwaiter().GetResult()
-            if (-not $uploadResponse.IsSuccessStatusCode) {
-                throw "WDP rejected package upload: HTTP $([int]$uploadResponse.StatusCode) $($uploadResponse.ReasonPhrase). $uploadBody"
-            }
+        Write-Warning "Package conflict detected (Code: $($installResult.CodeDisplay); Reason: $($installResult.Reason)). Uninstalling existing package(s) and retrying installation..."
+        $uninstalledCount = Uninstall-ExistingPackages -Client $client -BaseUri $baseUri -IdentityName $artifacts.Identity.Name -CsrfToken $csrfToken
+        if ($uninstalledCount -eq 0) {
+            throw "WDP installation failed due to a package conflict, and no existing package matching '$($artifacts.Identity.Name)' was found to uninstall. Code: $($installResult.CodeDisplay); CodeText: $($installResult.CodeText); Reason: $($installResult.Reason)"
+        }
 
-            Write-Host ("Upload accepted in {0:N1}s. Waiting for installation to complete..." -f $uploadStopwatch.Elapsed.TotalSeconds)
-        }
-        finally {
-            $uploadResponse.Dispose()
-        }
-    }
-    finally {
-        $multipart.Dispose()
-        foreach ($s in $openStreams) {
-            $s.Dispose()
+        $installResult = Invoke-WdpPackageInstall `
+            -Client $client `
+            -BaseUri $baseUri `
+            -MainPackageName $artifacts.MainPackageName `
+            -FilesToUpload @($filesToUpload) `
+            -CsrfToken $csrfToken `
+            -PollIntervalSeconds $PollIntervalSeconds `
+            -InstallTimeoutSeconds $InstallTimeoutSeconds
+
+        if ($installResult.Succeeded) {
+            Write-Host ("Deployment succeeded on retry in {0:N1}s!" -f $installResult.ElapsedSeconds)
+            exit 0
         }
     }
 
-    # 4. Poll /api/app/packagemanager/state until installation succeeds, fails, or times out.
-    $stateUri = [Uri]::new($baseUri, '/api/app/packagemanager/state')
-    $pollStopwatch = [System.Diagnostics.Stopwatch]::StartNew()
-    $notFoundRetries = 0
-
-    while ($pollStopwatch.Elapsed.TotalSeconds -lt $InstallTimeoutSeconds) {
-        $stateResponse = Send-WdpRequest -Client $client -Method ([System.Net.Http.HttpMethod]::Get) -Uri $stateUri
-        try {
-            $statusCode = [int]$stateResponse.StatusCode
-            $stateBody = $stateResponse.Content.ReadAsStringAsync().GetAwaiter().GetResult()
-
-            if ($statusCode -eq 204) {
-                Write-Host ("  Installing... ({0:N0}s elapsed)" -f $pollStopwatch.Elapsed.TotalSeconds)
-                Start-Sleep -Seconds $PollIntervalSeconds
-                continue
-            }
-
-            if ($statusCode -eq 404 -and $notFoundRetries -lt 5) {
-                $notFoundRetries++
-                Start-Sleep -Seconds $PollIntervalSeconds
-                continue
-            }
-
-            if ($statusCode -ne 200) {
-                throw "Unexpected response while polling installation state: HTTP $statusCode $($stateResponse.ReasonPhrase). $stateBody"
-            }
-
-            $state = $stateBody | ConvertFrom-Json
-            $succeeded = ($null -ne $state.PSObject.Properties['Success'] -and [bool]$state.Success)
-            if ($succeeded) {
-                Write-Host ("Deployment succeeded in {0:N1}s!" -f $pollStopwatch.Elapsed.TotalSeconds)
-                exit 0
-            }
-
-            $codeDisplay = if ($null -ne $state.PSObject.Properties['Code']) { Format-HResultCode -Code $state.Code } else { '(unknown)' }
-            $codeText = if ($null -ne $state.PSObject.Properties['CodeText']) { [string]$state.CodeText } else { '' }
-            $reason = if ($null -ne $state.PSObject.Properties['Reason']) { [string]$state.Reason } else { '' }
-
-            throw "WDP installation failed. Code: $codeDisplay; CodeText: $codeText; Reason: $reason"
-        }
-        finally {
-            $stateResponse.Dispose()
-        }
-    }
-
-    throw "Timed out after ${InstallTimeoutSeconds}s waiting for WDP installation to complete."
+    throw "WDP installation failed. Code: $($installResult.CodeDisplay); CodeText: $($installResult.CodeText); Reason: $($installResult.Reason)"
 }
 finally {
     $client.Dispose()
