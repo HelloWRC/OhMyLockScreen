@@ -591,7 +591,7 @@ public sealed partial class SceneService : ISceneService, IDisposable
 
         if (_scenes.Count == 0)
         {
-            var scene = DefaultSceneFactory.Create("默认");
+            var scene = DefaultSceneFactory.Create("默认", includeTemplateMetadata: true);
             WriteSnapshot(scene.SceneId, Serialize(scene));
             _scenes.Add(scene.SceneId, CreateInfo(scene));
             SchedulePreview(scene.SceneId);

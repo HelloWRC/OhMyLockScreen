@@ -448,6 +448,66 @@ internal static class SceneTests
             static IEnumerable<Guid> GetIds(INode node) =>
                 node.EnumerateDescendants().Select(child => child.NodeId).Prepend(node.NodeId);
         });
+        run("New scenes created from template strip template metadata while the initial default scene retains it", () =>
+        {
+            var packageFolder = Windows.ApplicationModel.Package.Current.InstalledLocation;
+            var previousPackagePath = packageFolder.Path;
+            packageFolder.Path = Path.Combine(ApplicationData.Current.LocalFolder.Path, "TemplateMetadataPackage");
+            try
+            {
+                var assets = Directory.CreateDirectory(Path.Combine(packageFolder.Path, "Assets"));
+                File.WriteAllText(Path.Combine(assets.FullName, "DefaultScene.json"), """
+                    {
+                      "Name": "默认",
+                      "Description": "一切的开始。",
+                      "Author": "HelloWRC",
+                      "License": "CC0 1.0",
+                      "PreviewImageBlobId": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+                      "Layers": [
+                        {
+                          "Name": "Content",
+                          "Children": []
+                        }
+                      ]
+                    }
+                    """);
+
+                using var fixture = new Fixture();
+                var defaultScene = fixture.Service.Load(fixture.Service.ActiveSceneId);
+                Check(defaultScene.Name == "默认"
+                    && defaultScene.Description == "一切的开始。"
+                    && defaultScene.Author == "HelloWRC"
+                    && defaultScene.License == "CC0 1.0"
+                    && defaultScene.Layers.Count == 1
+                    && defaultScene.Layers[0].Name == "Content",
+                    "Initial default scene did not preserve template metadata and content.");
+
+                var created = fixture.Service.Create("新建场景");
+                var createdInfo = fixture.Service.GetScenes().Single(item => item.Id == created.SceneId);
+                var reloaded = fixture.Service.Load(created.SceneId);
+                Check(created.Name == "新建场景"
+                    && created.Description.Length == 0
+                    && created.Author.Length == 0
+                    && created.License.Length == 0
+                    && created.PreviewImageBlobId is null
+                    && created.Layers.Count == 1
+                    && created.Layers[0].Name == "Content",
+                    "New scene created from template unexpectedly retained template metadata or lost template content.");
+                Check(createdInfo.Description.Length == 0
+                    && createdInfo.Author.Length == 0
+                    && createdInfo.License.Length == 0
+                    && createdInfo.PreviewImageBlobId is null
+                    && reloaded.Description.Length == 0
+                    && reloaded.Author.Length == 0
+                    && reloaded.License.Length == 0
+                    && reloaded.PreviewImageBlobId is null,
+                    "Persisted metadata for a new scene created from template was not cleared.");
+            }
+            finally
+            {
+                packageFolder.Path = previousPackagePath;
+            }
+        });
         await runAsync("Dropped images retain pixel dimensions, persistent brushes and their original parent", async () =>
         {
             using var fixture = new Fixture();

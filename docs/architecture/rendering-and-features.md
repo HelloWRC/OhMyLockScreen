@@ -25,7 +25,7 @@
 ### 图层锁屏动画（`omls.features.animation.lockScreen`）
 
 - 面向 `LayerPresenter`，由 `LayerPresenter` 在非编辑态向 `ScenePresenter`（`ISceneTransitionHost`）注册位于 `DecoratorPriorities.LockScreenAnimation`（`-250`，最外层，位于视差之外）的包装 `Border`，与 `TransformFeature`、`ParallaxFeature`、`OpacityFeature` 等完全解耦。
-- 未挂载或禁用该特性时统一使用默认规格（`LayerTransitionSpec.Default`：进场由放大到缩小 `1.08 → 1.0`、时长 `450 ms`、延迟 `0 ms`、Fluent 减速曲线；退场向上滑出 `-25%` 高度），兼容旧版本场景。
+- 未挂载或禁用该特性时统一使用默认规格（`LayerTransitionSpec.Default`：进场由放大到缩小 `1.08 → 1.0`、时长 `667 ms`、延迟 `0 ms`、Fluent 减速曲线；退场向上滑出 `-25%` 高度），兼容旧版本场景。
 - 透明度统一由场景层控制（进场通过 `SceneRoot` 的 Composition `Opacity` 从 `0 → 1` 渐显，退场通过 `LayersLayer.Opacity` 与 `BackgroundViewport.Opacity` 渐隐），不分层设置不透明度。
 - 背景层（`BackgroundViewport`）进场与图层默认规格保持完全一致的缩放幅度、时长与曲线；退场与先前版本一致，仅随退场进度渐隐并衰减视差倍率（带视差的图层同样在退场时随 `SceneMultiplier` 减小视差）。
 - 当场景无自定义退场覆盖时沿用 `LayersTransform.Y` 快路径；存在自定义退场覆盖时由 `ScenePresenter` 的 Composition `ExitProgress` 标量统一驱动全部已注册图层，保证手势 1:1 跟随、回弹与 300 ms 解锁提交完全同步。

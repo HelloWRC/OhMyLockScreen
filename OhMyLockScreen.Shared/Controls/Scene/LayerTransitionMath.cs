@@ -21,7 +21,7 @@ public static class LayerTransitionMath
 
     public const double MinEntranceDurationMs = 150;
     public const double MaxEntranceDurationMs = 1500;
-    public const double DefaultEntranceDurationMs = 450;
+    public const double DefaultEntranceDurationMs = 667;
 
     public const double MinEntranceDelayMs = 0;
     public const double MaxEntranceDelayMs = 1000;

@@ -60,6 +60,18 @@
               ]
             }
           }
+        },
+        {
+          "Id": "omls.features.animation.lockScreen",
+          "IsEnabled": true,
+          "Settings": {
+            "$type": "omls.features.animation.lockScreen",
+            "EntrancePreset": 0,
+            "ExitPreset": 6,
+            "EntranceDurationMs": 667,
+            "EntranceDelayMs": 0,
+            "Intensity": 100
+          }
         }
       ],
       "Children": [],
@@ -101,6 +113,18 @@
             "$type": "omls.features.layout.parallax",
             "Strength": 50,
             "OverrideStrength": true
+          }
+        },
+        {
+          "Id": "omls.features.animation.lockScreen",
+          "IsEnabled": true,
+          "Settings": {
+            "$type": "omls.features.animation.lockScreen",
+            "EntrancePreset": 0,
+            "ExitPreset": 0,
+            "EntranceDurationMs": 667,
+            "EntranceDelayMs": 0,
+            "Intensity": 100
           }
         }
       ],
@@ -955,7 +979,20 @@
     },
     {
       "Name": "Overlay",
-      "Features": [],
+      "Features": [
+        {
+          "Id": "omls.features.animation.lockScreen",
+          "IsEnabled": true,
+          "Settings": {
+            "$type": "omls.features.animation.lockScreen",
+            "EntrancePreset": 0,
+            "ExitPreset": 6,
+            "EntranceDurationMs": 667,
+            "EntranceDelayMs": 0,
+            "Intensity": 100
+          }
+        }
+      ],
       "Children": [
         {
           "Name": "",

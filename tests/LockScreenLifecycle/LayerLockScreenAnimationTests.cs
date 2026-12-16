@@ -42,6 +42,8 @@ internal static class LayerLockScreenAnimationTests
                 "LockScreenAnimationFeature metadata did not match its settings model or control.");
 
             var defaults = new LockScreenAnimationFeatureSettings();
+            Check(LayerTransitionMath.DefaultEntranceDurationMs == 667,
+                "DefaultEntranceDurationMs did not equal 667 ms.");
             Check(defaults.EntrancePreset == LayerEntranceAnimationPreset.ZoomOut
                 && defaults.ExitPreset == LayerExitAnimationPreset.SlideUp
                 && defaults.EntranceDurationMs == LayerTransitionMath.DefaultEntranceDurationMs
@@ -118,7 +120,7 @@ internal static class LayerLockScreenAnimationTests
                 var batch = Compositor.LastScopedBatch!;
                 Check(batch.IsEnded, "Entrance scoped batch was not ended.");
 
-                clock.Advance(TimeSpan.FromMilliseconds(225));
+                clock.Advance(TimeSpan.FromMilliseconds(333));
                 var midLayerScale = layerVisual.EvaluateScale().X;
                 var midBgScale = bgVisual.EvaluateScale().X;
                 var midSceneOpacity = sceneVisual.EvaluateOpacity();
@@ -126,7 +128,7 @@ internal static class LayerLockScreenAnimationTests
                 CheckNear(midBgScale, midLayerScale, "Background entrance curve/amplitude diverged from default layer.");
                 Check(midSceneOpacity > 0f && midSceneOpacity < 1f, $"Mid entrance scene opacity out of range: {midSceneOpacity}");
 
-                clock.Advance(TimeSpan.FromMilliseconds(225));
+                clock.Advance(TimeSpan.FromMilliseconds(334));
                 CheckNear(layerVisual.EvaluateScale().X, 1.0f, "Layer did not settle to scale 1.0.");
                 CheckNear(bgVisual.EvaluateScale().X, 1.0f, "Background did not settle to scale 1.0.");
                 CheckNear(sceneVisual.EvaluateOpacity(), 1f, "SceneRoot did not fade in to 1.");
