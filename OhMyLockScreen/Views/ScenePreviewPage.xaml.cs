@@ -34,6 +34,7 @@ public sealed partial class ScenePreviewPage : Page
         _dismissal = new LockScreenDismissalController(
             this,
             RootScenePresenter,
+            onPreparingDismissal: () => RootScenePresenter.CancelEntranceAnimation(),
             onCompleteDismissalAsync: CompletePreviewDismissalAsync);
         RootScenePresenter.DismissalRequested += (_, _) => _dismissal.RequestDismissal();
         Loaded += OnLoaded;
@@ -71,12 +72,14 @@ public sealed partial class ScenePreviewPage : Page
                 var targetId = _sceneId != Guid.Empty ? _sceneId : _scenes.ActiveSceneId;
                 if (targetId != Guid.Empty)
                 {
+                    RootScenePresenter.PrepareEntranceAnimation();
                     RootScenePresenter.Scene = _scenes.Load(targetId);
                 }
             }
         }
         catch (Exception exception)
         {
+            RootScenePresenter.CancelEntranceAnimation();
             Debug.WriteLine($"无法加载预览场景：{exception}");
         }
 
@@ -86,6 +89,21 @@ public sealed partial class ScenePreviewPage : Page
         _viewDispatcher = Window.Current.CoreWindow.Dispatcher;
         AttachNavigation();
         _dismissal.Attach(_viewDispatcher);
+        if (RootScenePresenter.Scene != null)
+        {
+            _ = _viewDispatcher.RunAsync(CoreDispatcherPriority.Low, () =>
+            {
+                if (_isLoaded && !_dismissal.IsDismissalStarted && !_exited)
+                {
+                    RootScenePresenter.PlayEntranceAnimation();
+                }
+            });
+        }
+        else
+        {
+            RootScenePresenter.CancelEntranceAnimation();
+        }
+
         Focus(FocusState.Programmatic);
     }
 
@@ -95,6 +113,7 @@ public sealed partial class ScenePreviewPage : Page
         DetachNavigation();
         ExitFullScreenIfEntered();
         _dismissal.Detach();
+        RootScenePresenter.CancelEntranceAnimation();
         RootScenePresenter.ResetUnlockDrag();
     }
 

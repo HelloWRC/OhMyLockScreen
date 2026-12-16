@@ -1,3 +1,4 @@
+using OhMyLockScreen.Models.Features.Animation;
 using OhMyLockScreen.Models.Features.Appearance;
 using OhMyLockScreen.Models.Features.Layout;
 using OhMyLockScreen.Shared.Abstractions.Controls;
@@ -8,6 +9,7 @@ public abstract class LayoutSettingsControlBase : FeatureSettingsControlBase<Lay
 public abstract class GridLayoutSettingsControlBase : FeatureSettingsControlBase<GridLayoutFeatureSettings>;
 public abstract class TransformSettingsControlBase : FeatureSettingsControlBase<TransformFeatureSettings>;
 public abstract class ParallaxSettingsControlBase : FeatureSettingsControlBase<ParallaxFeatureSettings>;
+public abstract class LockScreenAnimationSettingsControlBase : FeatureSettingsControlBase<LockScreenAnimationFeatureSettings>;
 public abstract class BackgroundSettingsControlBase : FeatureSettingsControlBase<BackgroundFeatureSettings>;
 public abstract class BorderSettingsControlBase : FeatureSettingsControlBase<BorderFeatureSettings>;
 public abstract class StrokeSettingsControlBase : FeatureSettingsControlBase<StrokeFeatureSettings>;

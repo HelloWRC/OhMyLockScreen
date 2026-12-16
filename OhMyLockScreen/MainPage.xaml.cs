@@ -37,6 +37,7 @@ public sealed partial class MainPage : Page
     private bool _skipInitialReload;
     private bool isPageLoaded;
     private bool isHideLoadingScheduled;
+    private bool _hasPlayedEntrance;
 
     internal bool IsDismissalStarted => _dismissal.IsDismissalStarted;
 
@@ -86,6 +87,11 @@ public sealed partial class MainPage : Page
         viewDispatcher = Window.Current.CoreWindow.Dispatcher;
         if (_scenes != null)
         {
+            if (!_hasPlayedEntrance)
+            {
+                RootScenePresenter.PrepareEntranceAnimation();
+            }
+
             if (_skipInitialReload)
             {
                 _skipInitialReload = false;
@@ -111,6 +117,8 @@ public sealed partial class MainPage : Page
     {
         isPageLoaded = false;
         isHideLoadingScheduled = false;
+        _hasPlayedEntrance = false;
+        RootScenePresenter.CancelEntranceAnimation();
         LoadingOverlay.HideImmediate();
         DetachSceneSubscriptions();
         await _dismissal.HandleUnloadedAsync();
@@ -162,6 +170,7 @@ public sealed partial class MainPage : Page
             }
             else
             {
+                RootScenePresenter.CancelEntranceAnimation();
                 LoadingOverlay.HideImmediate();
             }
         }
@@ -169,7 +178,7 @@ public sealed partial class MainPage : Page
 
     private void ScheduleHideLoadingOverlay()
     {
-        if (!LoadingOverlay.IsLoading)
+        if (!LoadingOverlay.IsLoading && _hasPlayedEntrance)
         {
             return;
         }
@@ -178,6 +187,12 @@ public sealed partial class MainPage : Page
         if (dispatcher == null)
         {
             LoadingOverlay.Hide();
+            if (!_hasPlayedEntrance && isPageLoaded && !IsDismissalStarted)
+            {
+                _hasPlayedEntrance = true;
+                RootScenePresenter.PlayEntranceAnimation();
+            }
+
             return;
         }
 
@@ -192,6 +207,11 @@ public sealed partial class MainPage : Page
         {
             isHideLoadingScheduled = false;
             LoadingOverlay.Hide();
+            if (!_hasPlayedEntrance && isPageLoaded && !IsDismissalStarted)
+            {
+                _hasPlayedEntrance = true;
+                RootScenePresenter.PlayEntranceAnimation();
+            }
         });
     }
 
@@ -221,6 +241,7 @@ public sealed partial class MainPage : Page
 
     private void OnPreparingDismissal()
     {
+        RootScenePresenter.CancelEntranceAnimation();
         LoadingOverlay.HideImmediate();
         dismissalApp = Application.Current as App;
         unlockSignalDispatcher = viewDispatcher;

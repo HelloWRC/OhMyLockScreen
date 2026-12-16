@@ -331,6 +331,7 @@ VideoBackgroundTests.Run(Run);
 VideoComponentTests.Run(Run);
 BackgroundParallaxTests.Run(Run);
 LayerParallaxTests.Run(Run);
+LayerLockScreenAnimationTests.Run(Run);
 await SystemBackgroundTests.RunAsync(Run, RunAsync);
 await McpServerTests.RunAsync(Run, RunAsync);
 await McpSceneToolsTests.RunAsync(Run, RunAsync);

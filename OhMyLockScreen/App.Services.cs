@@ -23,6 +23,7 @@ using OhMyLockScreen.Shared.Helpers.Serialization;
 using OhMyLockScreen.Shared.Services.FeatureHost;
 using OhMyLockScreen.Shared.Services.Scene;
 using Windows.Storage;
+using OhMyLockScreen.Services.Features.Animation;
 using OhMyLockScreen.Services.Features.Layout;
 using OhMyLockScreen.Services.Features.Appearance;
 using OhMyLockScreen.Services.Scene;
@@ -174,6 +175,7 @@ public sealed partial class App
         services.AddFeature<GridLayoutFeature, GridLayoutSettingsControl>();
         services.AddFeature<TransformFeature, TransformSettingsControl>();
         services.AddFeature<ParallaxFeature, ParallaxSettingsControl>();
+        services.AddFeature<LockScreenAnimationFeature, LockScreenAnimationSettingsControl>();
         services.AddFeature<BackgroundFeature, BackgroundSettingsControl>();
         services.AddFeature<BorderFeature, BorderSettingsControl>();
         services.AddFeature<StrokeFeature, StrokeSettingsControl>();

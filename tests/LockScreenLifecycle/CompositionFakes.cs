@@ -59,11 +59,41 @@ namespace Windows.UI.Composition
         NotFound
     }
 
+    public enum CompositionBatchTypes
+    {
+        None = 0,
+        Animation = 1
+    }
+
+    public sealed class CompositionBatchCompletedEventArgs;
+
+    public sealed class CompositionScopedBatch : CompositionObject
+    {
+        internal CompositionScopedBatch(Compositor compositor) : base(compositor)
+        {
+        }
+
+        public bool IsEnded { get; private set; }
+
+        public event EventHandler<CompositionBatchCompletedEventArgs>? Completed;
+
+        public void End() => IsEnded = true;
+
+        internal void CompleteForTest()
+        {
+            if (!IsDisposed)
+            {
+                Completed?.Invoke(this, new CompositionBatchCompletedEventArgs());
+            }
+        }
+    }
+
     public sealed class Compositor
     {
         private static readonly ConditionalWeakTable<Window, Compositor> WindowCompositors = new();
         internal static List<CompositionObject> CreatedObjects { get; } = [];
         internal static List<ActiveAnimationRecord> ActiveKeyFrameAnimations { get; } = [];
+        internal static CompositionScopedBatch? LastScopedBatch { get; private set; }
 
         public static Compositor GetForWindow(Window window) =>
             WindowCompositors.GetValue(window, static _ => new Compositor());
@@ -73,6 +103,7 @@ namespace Windows.UI.Composition
             WindowCompositors.Clear();
             CreatedObjects.Clear();
             ActiveKeyFrameAnimations.Clear();
+            LastScopedBatch = null;
         }
 
         internal static TimeProvider Clock => IAppHost.TryGetService<TimeProvider>() ?? TimeProvider.System;
@@ -105,6 +136,13 @@ namespace Windows.UI.Composition
         public ExpressionAnimation CreateExpressionAnimation(string expression) =>
             Track(new ExpressionAnimation(this, expression));
 
+        public CompositionScopedBatch CreateScopedBatch(CompositionBatchTypes batchType)
+        {
+            var batch = Track(new CompositionScopedBatch(this));
+            LastScopedBatch = batch;
+            return batch;
+        }
+
         private static T Track<T>(T obj) where T : CompositionObject
         {
             CreatedObjects.Add(obj);
@@ -116,12 +154,13 @@ namespace Windows.UI.Composition
             public required CompositionObject Target { get; init; }
             public required string PropertyName { get; init; }
             public required TimeSpan Duration { get; init; }
+            public TimeSpan DelayTime { get; init; }
             public required long StartTicks { get; init; }
             public required bool HasExplicitStartKeyFrame { get; init; }
             public bool Stopped { get; set; }
 
             public bool IsActiveAt(long now) =>
-                !Stopped && !Target.IsDisposed && Clock.GetElapsedTime(StartTicks, now) < Duration;
+                !Stopped && !Target.IsDisposed && Clock.GetElapsedTime(StartTicks, now) < (Duration + DelayTime);
         }
     }
 
@@ -302,6 +341,7 @@ namespace Windows.UI.Composition
         private Vector2 _size;
         private Vector3 _scale = Vector3.One;
         private Vector3 _centerPoint = Vector3.Zero;
+        private float _opacity = 1f;
 
         internal Visual(Compositor compositor, UIElement element) : base(compositor)
         {
@@ -331,6 +371,12 @@ namespace Windows.UI.Composition
             set => _centerPoint = value;
         }
 
+        public float Opacity
+        {
+            get => _opacity;
+            set => _opacity = value;
+        }
+
         public override void StartAnimation(string propertyName, CompositionAnimation animation)
         {
             if (propertyName == "Translation")
@@ -356,6 +402,7 @@ namespace Windows.UI.Composition
         internal Vector3 EvaluateTranslation() => Properties.EvaluateVector3("Translation");
         internal Vector3 EvaluateScale() => EvaluateProperty(nameof(Scale), Compositor.NowTicks).AsVector3();
         internal Vector3 EvaluateCenterPoint() => EvaluateProperty(nameof(CenterPoint), Compositor.NowTicks).AsVector3();
+        internal float EvaluateOpacity() => EvaluateProperty(nameof(Opacity), Compositor.NowTicks).AsScalar();
 
         internal override void SetStaticValue(string propertyName, CompositionValue value)
         {
@@ -370,6 +417,9 @@ namespace Windows.UI.Composition
                 case nameof(Size):
                     _size = value.AsVector2();
                     break;
+                case nameof(Opacity):
+                    _opacity = value.AsScalar();
+                    break;
                 default:
                     Properties.SetStaticValue(propertyName, value);
                     break;
@@ -381,6 +431,7 @@ namespace Windows.UI.Composition
             nameof(Scale) => CompositionValue.FromVector3(_scale),
             nameof(CenterPoint) => CompositionValue.FromVector3(_centerPoint),
             nameof(Size) => CompositionValue.FromVector2(Size),
+            nameof(Opacity) => CompositionValue.FromScalar(_opacity),
             _ => Properties.GetStaticValue(propertyName)
         };
     }
@@ -449,6 +500,8 @@ namespace Windows.UI.Composition
 
         public TimeSpan Duration { get; set; }
 
+        public TimeSpan DelayTime { get; set; }
+
         public void InsertExpressionKeyFrame(float normalizedProgressKey, string value)
         {
             if (normalizedProgressKey != 0.0f)
@@ -510,6 +563,7 @@ namespace Windows.UI.Composition
                 target,
                 propertyName,
                 Duration,
+                DelayTime,
                 startTicks,
                 CompositionValue.FromScalar(initial),
                 CompositionValue.FromScalar(endValue),
@@ -568,6 +622,7 @@ namespace Windows.UI.Composition
                 target,
                 propertyName,
                 Duration,
+                DelayTime,
                 startTicks,
                 CompositionValue.FromVector2(initial),
                 CompositionValue.FromVector2(endValue),
@@ -626,6 +681,7 @@ namespace Windows.UI.Composition
             CompositionObject target,
             string propertyName,
             TimeSpan duration,
+            TimeSpan delayTime,
             long startTicks,
             CompositionValue start,
             CompositionValue end,
@@ -640,6 +696,7 @@ namespace Windows.UI.Composition
                 Target = target,
                 PropertyName = propertyName,
                 Duration = duration,
+                DelayTime = delayTime,
                 StartTicks = startTicks,
                 HasExplicitStartKeyFrame = hasExplicitStartKeyFrame
             };
@@ -649,18 +706,13 @@ namespace Windows.UI.Composition
 
         public CompositionValue Evaluate(long now)
         {
-            if (Record.Duration <= TimeSpan.Zero)
-            {
-                return _end;
-            }
-
-            var elapsed = Compositor.Clock.GetElapsedTime(Record.StartTicks, now);
+            var elapsed = Compositor.Clock.GetElapsedTime(Record.StartTicks, now) - Record.DelayTime;
             if (elapsed <= TimeSpan.Zero)
             {
                 return _start;
             }
 
-            if (elapsed >= Record.Duration)
+            if (Record.Duration <= TimeSpan.Zero || elapsed >= Record.Duration)
             {
                 return _end;
             }

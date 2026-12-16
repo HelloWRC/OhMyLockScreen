@@ -32,6 +32,7 @@ public interface ISharedDecoratorRegistration<out TElement> : IDisposable where 
 /// <summary>内置装饰器的标准层级优先级常量（升序由外到内）。</summary>
 public static class DecoratorPriorities
 {
+    public const int LockScreenAnimation = -250;
     public const int Parallax = -200;
     public const int Opacity = -150;
     public const int Shadow = -100;

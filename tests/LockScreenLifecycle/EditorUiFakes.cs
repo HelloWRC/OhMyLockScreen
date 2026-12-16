@@ -37,6 +37,7 @@ namespace OhMyLockScreen.Controls.Editor
     public sealed class GridLayoutSettingsControl : GridLayoutSettingsControlBase;
     public sealed class TransformSettingsControl : TransformSettingsControlBase;
     public sealed class ParallaxSettingsControl : ParallaxSettingsControlBase;
+    public sealed class LockScreenAnimationSettingsControl : LockScreenAnimationSettingsControlBase;
 }
 
 namespace OhMyLockScreen.Controls.Components

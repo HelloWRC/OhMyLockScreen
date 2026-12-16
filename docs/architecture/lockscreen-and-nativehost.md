@@ -3,6 +3,7 @@
 ## 锁屏与全屏预览退场
 
 - 锁屏页与全屏预览页（`ScenePreviewPage`）共享 `LockScreenDismissalController` 与 `ScenePresenter`。
+- 初次加载场景前调用 `ScenePresenter.PrepareEntranceAnimation()` 覆盖场景级黑幕，布局就绪后于低优先级调度 `PlayEntranceAnimation()` 播放黑幕渐隐及背景/各图层的进场动画；用户提前拖拽、点击、按键退场或页面卸载时立即调用 `CancelEntranceAnimation()` 隐藏黑幕并无缝转入退场。
 - 指针手势从页面收到的未处理 `PointerPressed` 开始；轻触和上滑均在抬起时判定，取消或失去指针捕获时仅回弹。
 - 按键退场等待路由事件和应用快捷键处理完毕后再兜底，不使用 `CoreWindow` 或全局加速键抢占组件输入；`Tab` 与修饰键保留给焦点导航和组合键；页面卸载后丢弃排队中的输入。
 - `ScenePreviewPage` 进入后切换至全屏，退场或返回仅退出全屏并返回上一页，不触发系统解锁或退出进程。

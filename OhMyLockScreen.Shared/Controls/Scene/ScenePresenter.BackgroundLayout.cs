@@ -47,5 +47,6 @@ public sealed partial class ScenePresenter
     {
         _backgroundViewportClip.Rect = new Rect(0, 0, BackgroundViewport.ActualWidth, BackgroundViewport.ActualHeight);
         UpdateParallaxViewport();
+        SyncTransitionViewportSize();
     }
 }

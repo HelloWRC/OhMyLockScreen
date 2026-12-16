@@ -296,6 +296,10 @@ namespace OhMyLockScreen.Shared.Controls.Scene
         };
         private readonly Windows.UI.Xaml.Controls.Grid LayersLayer = new();
         private readonly Windows.UI.Xaml.Media.TranslateTransform LayersTransform = new();
+        private readonly Windows.UI.Xaml.Controls.Border EntranceCurtain = new()
+        {
+            Visibility = Windows.UI.Xaml.Visibility.Collapsed
+        };
         private new readonly TestCompiledBindings Bindings = new(() =>
         {
         });
@@ -312,6 +316,7 @@ namespace OhMyLockScreen.Shared.Controls.Scene
         internal Task RefreshSystemBackgroundForTestAsync() => RefreshSystemBackgroundAsync();
         internal Windows.UI.Xaml.Controls.Grid LayersLayerElement => LayersLayer;
         internal Windows.UI.Xaml.Media.TranslateTransform LayersTranslation => LayersTransform;
+        internal Windows.UI.Xaml.Controls.Border EntranceCurtainElement => EntranceCurtain;
 
         private void InitializeComponent()
         {
@@ -327,6 +332,7 @@ namespace OhMyLockScreen.Shared.Controls.Scene
                 BackgroundParallaxHost.Resize(BackgroundViewport.ActualWidth, BackgroundViewport.ActualHeight);
             SceneRoot.Children.Add(BackgroundViewport);
             SceneRoot.Children.Add(LayersLayer);
+            SceneRoot.Children.Add(EntranceCurtain);
             DecoratorHost.SetTemplatePart("PART_Host", new Windows.UI.Xaml.Controls.Border());
             DecoratorHost.ApplyTemplateForTest();
             DecoratorHost.Child = SceneRoot;

@@ -26,7 +26,7 @@ public sealed class LayerPresenter : Control, ISceneBlobContext, IDecoratorHost
     }
 
     public static readonly DependencyProperty IsEditingProperty = DependencyProperty.Register(
-        nameof(IsEditing), typeof(bool), typeof(LayerPresenter), new PropertyMetadata(false));
+        nameof(IsEditing), typeof(bool), typeof(LayerPresenter), new PropertyMetadata(false, OnTransitionHostContextChanged));
 
     public bool IsEditing
     {
@@ -40,8 +40,17 @@ public sealed class LayerPresenter : Control, ISceneBlobContext, IDecoratorHost
     public static readonly DependencyProperty ParallaxHostProperty = DependencyProperty.Register(
         nameof(ParallaxHost), typeof(ISceneParallaxHost), typeof(LayerPresenter), new PropertyMetadata(null));
 
+    public static readonly DependencyProperty TransitionHostProperty = DependencyProperty.Register(
+        nameof(TransitionHost), typeof(ISceneTransitionHost), typeof(LayerPresenter),
+        new PropertyMetadata(null, OnTransitionHostContextChanged));
+
     private FeatureAttacher? _featureAttacher;
     private IDisposable? _layerVisibility;
+    private Border? _transitionWrapper;
+    private IDecoratorRegistration? _transitionDecorator;
+    private ISceneTransitionRegistration? _transitionRegistration;
+    private ISceneTransitionHost? _registeredTransitionHost;
+    private LayerTransitionSpec? _transitionSpecOverride;
     private bool _isLoaded;
 
     public DecoratorChain Decorators { get; } = new();
@@ -58,6 +67,28 @@ public sealed class LayerPresenter : Control, ISceneBlobContext, IDecoratorHost
         get => (ISceneParallaxHost?)GetValue(ParallaxHostProperty);
         set => SetValue(ParallaxHostProperty, value);
     }
+
+    /// <summary>驱动当前图层锁屏进场与退场动画的场景宿主。</summary>
+    public ISceneTransitionHost? TransitionHost
+    {
+        get => (ISceneTransitionHost?)GetValue(TransitionHostProperty);
+        set => SetValue(TransitionHostProperty, value);
+    }
+
+    /// <summary>由锁屏动画特性设置或清除当前图层的进场/退场动画覆盖规格。</summary>
+    public void SetTransitionSpecOverride(LayerTransitionSpec? spec)
+    {
+        var normalized = spec is { } value ? LayerTransitionMath.Normalize(value) : (LayerTransitionSpec?)null;
+        if (_transitionSpecOverride == normalized)
+        {
+            return;
+        }
+
+        _transitionSpecOverride = normalized;
+        _transitionRegistration?.UpdateSpec(EffectiveTransitionSpec);
+    }
+
+    private LayerTransitionSpec EffectiveTransitionSpec => _transitionSpecOverride ?? LayerTransitionSpec.Default;
 
     public LayerPresenter()
     {
@@ -80,6 +111,15 @@ public sealed class LayerPresenter : Control, ISceneBlobContext, IDecoratorHost
         }
     }
 
+    private static void OnTransitionHostContextChanged(DependencyObject sender, DependencyPropertyChangedEventArgs args)
+    {
+        var presenter = (LayerPresenter)sender;
+        if (presenter._isLoaded)
+        {
+            presenter.SyncTransitionRegistration();
+        }
+    }
+
     private void OnLoaded(object sender, RoutedEventArgs args)
     {
         if (_isLoaded)
@@ -90,6 +130,7 @@ public sealed class LayerPresenter : Control, ISceneBlobContext, IDecoratorHost
         _isLoaded = true;
         _featureAttacher ??= new FeatureAttacher(this) { FeatureContainer = Layer };
         _featureAttacher.Attach();
+        SyncTransitionRegistration();
         UpdateLayerVisibility();
     }
 
@@ -105,6 +146,52 @@ public sealed class LayerPresenter : Control, ISceneBlobContext, IDecoratorHost
         var attacher = _featureAttacher;
         _featureAttacher = null;
         attacher?.Dispose();
+        DetachTransitionRegistration();
+    }
+
+    private void SyncTransitionRegistration()
+    {
+        var host = _isLoaded && !IsEditing ? TransitionHost : null;
+        if (host == null)
+        {
+            DetachTransitionRegistration();
+            return;
+        }
+
+        if (_transitionWrapper == null)
+        {
+            var wrapper = new Border();
+            _transitionWrapper = wrapper;
+            _transitionDecorator = Decorators.Register(wrapper, DecoratorPriorities.LockScreenAnimation);
+        }
+
+        if (!ReferenceEquals(host, _registeredTransitionHost))
+        {
+            var previous = _transitionRegistration;
+            _transitionRegistration = null;
+            _registeredTransitionHost = null;
+            previous?.Dispose();
+
+            _transitionRegistration = host.Register(_transitionWrapper, EffectiveTransitionSpec);
+            _registeredTransitionHost = host;
+        }
+        else
+        {
+            _transitionRegistration?.UpdateSpec(EffectiveTransitionSpec);
+        }
+    }
+
+    private void DetachTransitionRegistration()
+    {
+        var registration = _transitionRegistration;
+        _transitionRegistration = null;
+        _registeredTransitionHost = null;
+        registration?.Dispose();
+
+        var decorator = _transitionDecorator;
+        _transitionDecorator = null;
+        _transitionWrapper = null;
+        decorator?.Dispose();
     }
 
     private void ClearLayerVisibility()

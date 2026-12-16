@@ -90,6 +90,7 @@ public sealed partial class ScenePresenter : UserControl, ISceneBlobContext, IDe
         Loading += OnLoading;
         InitializeComponent();
         InitializeParallax();
+        InitializeTransitions();
         InitializeBackgroundLayout();
         Loaded += OnLoaded;
         Unloaded += OnUnloaded;
@@ -106,9 +107,15 @@ public sealed partial class ScenePresenter : UserControl, ISceneBlobContext, IDe
 
     internal void SetUnlockDragOffset(double upwardDistance)
     {
+        if (upwardDistance > 0)
+        {
+            CancelEntranceAnimation();
+        }
+
         double travel = UnlockTravel;
         double offset = Math.Clamp(upwardDistance, 0, travel);
-        ApplyUnlockVisuals(-offset, travel > 0 ? 1 - offset / travel : 1);
+        double progress = travel > 0 ? offset / travel : 0;
+        ApplyUnlockVisuals(-offset, 1 - progress);
     }
 
     internal void PlayUnlockReturnAnimation()
@@ -141,6 +148,7 @@ public sealed partial class ScenePresenter : UserControl, ISceneBlobContext, IDe
     {
         StopUnlockReturnAnimation();
         ApplyUnlockVisuals(0, 1);
+        DetachExitTransitions();
     }
 
     private static void OnUnlockReturnProgressChanged(DependencyObject sender, DependencyPropertyChangedEventArgs args)
@@ -155,7 +163,17 @@ public sealed partial class ScenePresenter : UserControl, ISceneBlobContext, IDe
 
     private void ApplyUnlockVisuals(double y, double opacity)
     {
-        LayersTransform.Y = y;
+        var progress = Math.Clamp(1 - opacity, 0, 1);
+        if (HasCustomExitAnimation)
+        {
+            LayersTransform.Y = 0;
+            SyncExitProgress(progress);
+        }
+        else
+        {
+            LayersTransform.Y = y;
+        }
+
         LayersLayer.Opacity = opacity;
         BackgroundViewport.Opacity = opacity;
         SetParallaxMultiplier(opacity);
@@ -275,6 +293,7 @@ public sealed partial class ScenePresenter : UserControl, ISceneBlobContext, IDe
         }
 
         DetachParallaxComposition();
+        DetachTransitionComposition();
         DetachBackground();
         CancelUnlockAnimation();
         ResetUnlockDrag();
@@ -289,6 +308,7 @@ public sealed partial class ScenePresenter : UserControl, ISceneBlobContext, IDe
     private Task PlayUnlockAnimationCoreAsync()
     {
         IsDismissing = true;
+        CancelEntranceAnimation();
         StopVideoIdleMonitoring();
         UpdateBackgroundAudio();
         DismissalStarted?.Invoke(this, EventArgs.Empty);
@@ -299,16 +319,31 @@ public sealed partial class ScenePresenter : UserControl, ISceneBlobContext, IDe
         var storyboard = new Storyboard();
         _unlockCompletion = completion;
         _unlockStoryboard = storyboard;
-        _unlockTargetY = -UnlockTravel;
+        var hasCustomExit = HasCustomExitAnimation;
+        _unlockTargetY = hasCustomExit ? 0 : -UnlockTravel;
         storyboard.Completed += OnUnlockStoryboardCompleted;
 
         try
         {
-            AddDoubleAnimation(storyboard, LayersTransform, nameof(TranslateTransform.Y), LayersTransform.Y, _unlockTargetY, UnlockDuration);
+            var currentProgress = Math.Clamp(1 - LayersLayer.Opacity, 0, 1);
+            if (hasCustomExit)
+            {
+                LayersTransform.Y = 0;
+            }
+            else
+            {
+                AddDoubleAnimation(storyboard, LayersTransform, nameof(TranslateTransform.Y), LayersTransform.Y, _unlockTargetY, UnlockDuration);
+            }
+
             AddDoubleAnimation(storyboard, LayersLayer, nameof(UIElement.Opacity), LayersLayer.Opacity, 0, UnlockDuration);
             AddDoubleAnimation(storyboard, BackgroundViewport, nameof(UIElement.Opacity), BackgroundViewport.Opacity, 0, UnlockDuration);
 
             storyboard.Begin();
+            if (hasCustomExit)
+            {
+                StartExitProgressAnimation(currentProgress);
+            }
+
             StartParallaxUnlockAnimation();
         }
         catch (Exception exception)
@@ -367,6 +402,7 @@ public sealed partial class ScenePresenter : UserControl, ISceneBlobContext, IDe
         _unlockStoryboard = null;
         _unlockCompletion = null;
         StopParallaxUnlockAnimation();
+        StopExitProgressAnimation();
 
         if (storyboard != null)
         {

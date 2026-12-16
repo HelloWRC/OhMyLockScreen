@@ -1,0 +1,69 @@
+<local:LockScreenAnimationSettingsControlBase
+    x:Class="OhMyLockScreen.Controls.Editor.LockScreenAnimationSettingsControl"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="using:OhMyLockScreen.Controls.Editor"
+    xmlns:muxc="using:Microsoft.UI.Xaml.Controls">
+    <StackPanel
+        Style="{StaticResource EditorFormStyle}"
+        Spacing="12">
+        <ComboBox
+            x:Name="EntrancePresetComboBox"
+            Header="进场动画"
+            HorizontalAlignment="Stretch"
+            ItemsSource="{x:Bind EntrancePresets}"
+            DisplayMemberPath="Name"
+            SelectedIndex="{x:Bind GetEntrancePresetIndex(Settings.EntrancePreset), Mode=OneWay}"
+            SelectionChanged="OnEntrancePresetSelectionChanged"
+            AutomationProperties.Name="进场动画" />
+
+        <Grid
+            ColumnSpacing="8"
+            Visibility="{x:Bind IsEntranceTimingVisible(Settings.EntrancePreset), Mode=OneWay}">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <muxc:NumberBox
+                x:Name="EntranceDurationInput"
+                Header="进场时长 (ms)"
+                Style="{StaticResource EditorNumberStyle}"
+                Minimum="150"
+                Maximum="1500"
+                SmallChange="50"
+                LargeChange="100"
+                Value="{x:Bind Settings.EntranceDurationMs, Mode=TwoWay, Converter={StaticResource FiniteNumberConverter}}"
+                AutomationProperties.Name="进场时长" />
+            <muxc:NumberBox
+                x:Name="EntranceDelayInput"
+                Grid.Column="1"
+                Header="进场延迟 (ms)"
+                Style="{StaticResource EditorNumberStyle}"
+                Minimum="0"
+                Maximum="1000"
+                SmallChange="50"
+                LargeChange="100"
+                Value="{x:Bind Settings.EntranceDelayMs, Mode=TwoWay, Converter={StaticResource FiniteNumberConverter}}"
+                AutomationProperties.Name="进场延迟" />
+        </Grid>
+
+        <ComboBox
+            x:Name="ExitPresetComboBox"
+            Header="退场动画"
+            HorizontalAlignment="Stretch"
+            ItemsSource="{x:Bind ExitPresets}"
+            DisplayMemberPath="Name"
+            SelectedIndex="{x:Bind GetExitPresetIndex(Settings.ExitPreset), Mode=OneWay}"
+            SelectionChanged="OnExitPresetSelectionChanged"
+            AutomationProperties.Name="退场动画" />
+
+        <Slider
+            x:Name="IntensitySlider"
+            Header="{x:Bind FormatIntensity(Settings.Intensity), Mode=OneWay}"
+            Minimum="0"
+            Maximum="200"
+            StepFrequency="5"
+            Value="{x:Bind Settings.Intensity, Mode=TwoWay}"
+            AutomationProperties.Name="动效幅度" />
+    </StackPanel>
+</local:LockScreenAnimationSettingsControlBase>
