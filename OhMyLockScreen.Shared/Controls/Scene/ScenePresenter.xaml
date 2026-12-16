@@ -94,11 +94,6 @@
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
             </Grid>
-            <Border
-                x:Name="EntranceCurtain"
-                Background="Black"
-                IsHitTestVisible="False"
-                Visibility="Collapsed" />
         </Grid>
     </ui:ChainedDecorator>
 </UserControl>

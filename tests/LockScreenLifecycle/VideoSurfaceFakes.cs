@@ -128,9 +128,12 @@ namespace OhMyLockScreen.VideoSurface
         public Stretch Stretch { get; set; } = Stretch.UniformToFill;
         public TimeSpan Position => _clock.Position;
 
+        public event EventHandler? Opened;
         public event EventHandler<Exception>? Failed;
         public event EventHandler<VideoLoopEventArgs>? LoopBoundary;
         public event EventHandler? Ended;
+
+        internal void RaiseOpened() => Opened?.Invoke(this, EventArgs.Empty);
 
         public void Play() => Session?.Play();
         public void Pause() => Session?.Pause();

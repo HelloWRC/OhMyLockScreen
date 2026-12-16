@@ -18,6 +18,7 @@ public sealed partial class ScenePresenter
     private long _systemBackgroundRequest;
     private BitmapImage? _systemWallpaper;
     private BitmapImage? _customWallpaper;
+    private bool _customWallpaperOpened;
 
     private bool UsesSystemWallpaper => Scene?.Background is { Mode: BackgroundMode.Image } background
         && string.IsNullOrWhiteSpace(background.ImageBlobId);
@@ -94,6 +95,7 @@ public sealed partial class ScenePresenter
             if (UsesSystemWallpaper)
             {
                 WallpaperImageBrush.ImageSource = wallpaper;
+                CompleteBackgroundReady();
             }
         });
     }
@@ -121,6 +123,14 @@ public sealed partial class ScenePresenter
             }
 
             WallpaperImageBrush.ImageSource = _systemWallpaper;
+            if (_systemWallpaper != null || SystemWallpaperReady.IsCompleted)
+            {
+                CompleteBackgroundReady();
+            }
+            else
+            {
+                BeginPendingBackgroundReady();
+            }
             return;
         }
 
@@ -129,18 +139,34 @@ public sealed partial class ScenePresenter
             var uri = BlobUriConverter?.Resolve(blobId) ?? throw new FileNotFoundException("背景图片资产不存在。");
             if (_customWallpaper?.UriSource == uri)
             {
+                if (_customWallpaperOpened)
+                {
+                    CompleteBackgroundReady();
+                }
                 return;
             }
 
+            BeginPendingBackgroundReady();
             ReleaseBackground();
             var image = new BitmapImage(uri);
             _customWallpaper = image;
+            _customWallpaperOpened = false;
+            image.ImageOpened += OnWallpaperImageOpened;
             image.ImageFailed += OnWallpaperImageFailed;
             WallpaperImageBrush.ImageSource = image;
         }
         catch (Exception exception)
         {
             FailBackground($"无法加载背景图片：{exception.Message}");
+        }
+    }
+
+    private void OnWallpaperImageOpened(object sender, RoutedEventArgs args)
+    {
+        if (ReferenceEquals(sender, _customWallpaper))
+        {
+            _customWallpaperOpened = true;
+            CompleteBackgroundReady();
         }
     }
 
@@ -156,10 +182,12 @@ public sealed partial class ScenePresenter
     {
         if (_customWallpaper is { } image)
         {
+            image.ImageOpened -= OnWallpaperImageOpened;
             image.ImageFailed -= OnWallpaperImageFailed;
             _customWallpaper = null;
         }
 
+        _customWallpaperOpened = false;
         WallpaperImageBrush.ImageSource = null;
     }
 }

@@ -2990,7 +2990,7 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
         ClearHover();
         ClearPageToasts();
         _scenes.FlushPending();
-        TryAction(() => Frame.Navigate(typeof(ScenePreviewPage), scene.SceneId));
+        TryAction(() => Frame.Navigate(typeof(ScenePreviewPage), scene.SceneId, new Windows.UI.Xaml.Media.Animation.SuppressNavigationTransitionInfo()));
     }
 
     private void TryAction(Action action)

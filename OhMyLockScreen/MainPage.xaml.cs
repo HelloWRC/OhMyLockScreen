@@ -24,6 +24,7 @@ internal sealed record LockScreenNavigationArgs(
 public sealed partial class MainPage : Page
 {
     private static readonly TimeSpan UnlockSignalLeadTime = TimeSpan.FromMilliseconds(80);
+    private static readonly TimeSpan InitialBackgroundReadyTimeout = TimeSpan.FromMilliseconds(1500);
 
     private readonly ISceneService? _scenes;
     private readonly ILockScreenUnlockService? _lockScreenUnlockService;
@@ -38,6 +39,7 @@ public sealed partial class MainPage : Page
     private bool isPageLoaded;
     private bool isHideLoadingScheduled;
     private bool _hasPlayedEntrance;
+    private int _entranceRevealGeneration;
 
     internal bool IsDismissalStarted => _dismissal.IsDismissalStarted;
 
@@ -59,6 +61,10 @@ public sealed partial class MainPage : Page
             OnDismissalAnimationStarted,
             CompleteDismissalAsync);
         RootScenePresenter.DismissalRequested += (_, _) => _dismissal.RequestDismissal();
+        if (_scenes != null)
+        {
+            RootScenePresenter.PrepareEntranceAnimation();
+        }
         Loaded += OnLoaded;
         Unloaded += OnUnloaded;
     }
@@ -107,6 +113,7 @@ public sealed partial class MainPage : Page
         }
         else
         {
+            RootScenePresenter.CancelEntranceAnimation();
             LoadingOverlay.HideImmediate();
         }
 
@@ -118,6 +125,7 @@ public sealed partial class MainPage : Page
         isPageLoaded = false;
         isHideLoadingScheduled = false;
         _hasPlayedEntrance = false;
+        ++_entranceRevealGeneration;
         RootScenePresenter.CancelEntranceAnimation();
         LoadingOverlay.HideImmediate();
         DetachSceneSubscriptions();
@@ -156,6 +164,7 @@ public sealed partial class MainPage : Page
             if (_scenes != null)
             {
                 RootScenePresenter.Scene = _scenes.Load(_scenes.ActiveSceneId);
+                RootScenePresenter.UpdateLayout();
             }
         }
         catch (Exception exception)
@@ -186,13 +195,7 @@ public sealed partial class MainPage : Page
         var dispatcher = viewDispatcher;
         if (dispatcher == null)
         {
-            LoadingOverlay.Hide();
-            if (!_hasPlayedEntrance && isPageLoaded && !IsDismissalStarted)
-            {
-                _hasPlayedEntrance = true;
-                RootScenePresenter.PlayEntranceAnimation();
-            }
-
+            RevealSceneEntrance();
             return;
         }
 
@@ -202,17 +205,73 @@ public sealed partial class MainPage : Page
         }
 
         isHideLoadingScheduled = true;
+        var generation = ++_entranceRevealGeneration;
+        var backgroundReady = RootScenePresenter.WaitForBackgroundReadyAsync();
+        if (backgroundReady.IsCompleted)
+        {
+            DispatchLowPriorityReveal(dispatcher, generation);
+        }
+        else
+        {
+            _ = WaitForBackgroundAndRevealAsync(dispatcher, generation, backgroundReady);
+        }
+    }
+
+    private async Task WaitForBackgroundAndRevealAsync(
+        CoreDispatcher dispatcher,
+        int generation,
+        Task backgroundReady)
+    {
+        try
+        {
+            await Task.WhenAny(backgroundReady, Task.Delay(InitialBackgroundReadyTimeout)).ConfigureAwait(false);
+        }
+        catch (Exception exception)
+        {
+            Debug.WriteLine($"等待锁屏初始背景就绪失败：{exception}");
+        }
+
+        try
+        {
+            await dispatcher.RunAsync(CoreDispatcherPriority.Normal, () =>
+            {
+                if (generation != _entranceRevealGeneration || !isPageLoaded || IsDismissalStarted)
+                {
+                    return;
+                }
+
+                DispatchLowPriorityReveal(dispatcher, generation);
+            });
+        }
+        catch (Exception exception)
+        {
+            Debug.WriteLine($"无法调度锁屏入场揭示：{exception}");
+        }
+    }
+
+    private void DispatchLowPriorityReveal(CoreDispatcher dispatcher, int generation)
+    {
         // Defer hiding until normal-priority XAML layout/rendering for the assigned scene completes.
         _ = dispatcher.RunAsync(CoreDispatcherPriority.Low, () =>
         {
-            isHideLoadingScheduled = false;
-            LoadingOverlay.Hide();
-            if (!_hasPlayedEntrance && isPageLoaded && !IsDismissalStarted)
+            if (generation != _entranceRevealGeneration)
             {
-                _hasPlayedEntrance = true;
-                RootScenePresenter.PlayEntranceAnimation();
+                return;
             }
+
+            isHideLoadingScheduled = false;
+            RevealSceneEntrance();
         });
+    }
+
+    private void RevealSceneEntrance()
+    {
+        LoadingOverlay.Hide();
+        if (!_hasPlayedEntrance && isPageLoaded && !IsDismissalStarted)
+        {
+            _hasPlayedEntrance = true;
+            RootScenePresenter.PlayEntranceAnimation();
+        }
     }
 
     private async void OnSceneSaved(object? sender, SceneChangedEventArgs args)
@@ -241,6 +300,7 @@ public sealed partial class MainPage : Page
 
     private void OnPreparingDismissal()
     {
+        ++_entranceRevealGeneration;
         RootScenePresenter.CancelEntranceAnimation();
         LoadingOverlay.HideImmediate();
         dismissalApp = Application.Current as App;

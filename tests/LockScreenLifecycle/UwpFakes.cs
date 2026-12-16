@@ -452,6 +452,12 @@ namespace Windows.UI.Xaml.Media
 
 namespace Windows.UI.Xaml.Media.Animation
 {
+    public sealed class TransitionCollection : List<object>;
+
+    public class NavigationTransitionInfo;
+
+    public sealed class SuppressNavigationTransitionInfo : NavigationTransitionInfo;
+
     public enum FillBehavior
     {
         HoldEnd,
@@ -1020,6 +1026,7 @@ namespace Windows.UI.Xaml.Controls
 
     public class Page : FrameworkElement
     {
+        public Media.Brush? Background { get; set; }
         public Frame? Frame { get; internal set; }
         public NavigationCacheMode NavigationCacheMode { get; set; }
 
@@ -1045,6 +1052,8 @@ namespace Windows.UI.Xaml.Controls
 
         public List<object> BackStack { get; } = [];
         public object? Tag { get; set; }
+        public Media.Animation.TransitionCollection? ContentTransitions { get; set; } = new();
+        internal Media.Animation.NavigationTransitionInfo? LastNavigationTransitionInfo { get; private set; }
         public object? Content
         {
             get; set;
@@ -1053,12 +1062,15 @@ namespace Windows.UI.Xaml.Controls
 
         public event UwpEventHandler<NavigationFailedEventArgs>? NavigationFailed;
         public event UwpEventHandler<NavigationEventArgs>? Navigated;
-        public bool Navigate(Type pageType) => Navigate(pageType, null);
+        public bool Navigate(Type pageType) => Navigate(pageType, null, null);
 
-        public bool Navigate(Type pageType, object? parameter)
+        public bool Navigate(Type pageType, object? parameter) => Navigate(pageType, parameter, null);
+
+        public bool Navigate(Type pageType, object? parameter, Media.Animation.NavigationTransitionInfo? infoOverride)
         {
             try
             {
+                LastNavigationTransitionInfo = infoOverride;
                 var next = Activator.CreateInstance(pageType);
                 if (Content != null)
                 {

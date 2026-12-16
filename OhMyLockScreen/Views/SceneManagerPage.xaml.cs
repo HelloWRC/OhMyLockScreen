@@ -841,7 +841,7 @@ public sealed partial class SceneManagerPage : Page
     }
 
     private void OnPreviewActiveSceneClick(object sender, RoutedEventArgs args) =>
-        TryAction(() => Frame.Navigate(typeof(ScenePreviewPage)));
+        TryAction(() => Frame.Navigate(typeof(ScenePreviewPage), null, new Windows.UI.Xaml.Media.Animation.SuppressNavigationTransitionInfo()));
 
     private async void OnSponsorClick(object sender, RoutedEventArgs args) =>
         await OpenExternalUriAsync(SponsorUri, "无法打开支持开发者页面");
@@ -890,7 +890,7 @@ public sealed partial class SceneManagerPage : Page
         TryAction(() => Frame.Navigate(typeof(SceneEditorPage), item.Id));
 
     private void OnCardPreviewRequested(object? sender, SceneCardItem item) =>
-        TryAction(() => Frame.Navigate(typeof(ScenePreviewPage), item.Id));
+        TryAction(() => Frame.Navigate(typeof(ScenePreviewPage), item.Id, new Windows.UI.Xaml.Media.Animation.SuppressNavigationTransitionInfo()));
 
     private async void OnCardExportRequested(object? sender, SceneCardItem item)
     {

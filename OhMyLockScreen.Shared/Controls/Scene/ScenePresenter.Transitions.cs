@@ -97,7 +97,7 @@ public sealed partial class ScenePresenter : ISceneTransitionHost
         return registration;
     }
 
-    /// <summary>在场景首帧呈现前准备锁屏黑幕与默认/自定义进场起始姿态。</summary>
+    /// <summary>在场景首帧呈现前将场景置为透明并准备默认/自定义进场起始姿态。</summary>
     public void PrepareEntranceAnimation()
     {
         if (IsEditing || IsDismissing)
@@ -109,8 +109,7 @@ public sealed partial class ScenePresenter : ISceneTransitionHost
         ++_entranceGeneration;
         _entranceState = EntranceState.Prepared;
 
-        EntranceCurtain.Visibility = Visibility.Visible;
-        EntranceCurtain.Opacity = 1;
+        SceneRoot.Opacity = 0;
 
         if (!EnsureTransitionComposition())
         {
@@ -118,9 +117,9 @@ public sealed partial class ScenePresenter : ISceneTransitionHost
         }
 
         SyncTransitionViewportSize();
-        var curtainVisual = ElementCompositionPreview.GetElementVisual(EntranceCurtain);
-        curtainVisual.StopAnimation(nameof(Visual.Opacity));
-        curtainVisual.Opacity = 1f;
+        var sceneVisual = ElementCompositionPreview.GetElementVisual(SceneRoot);
+        sceneVisual.StopAnimation(nameof(Visual.Opacity));
+        sceneVisual.Opacity = 0f;
 
         _backgroundEntrance.PrepareEntrance(
             _transitionCompositor!,
@@ -138,7 +137,7 @@ public sealed partial class ScenePresenter : ISceneTransitionHost
         }
     }
 
-    /// <summary>播放锁屏进场动画（场景级黑幕渐隐 + 背景与各图层独立进场动效）。</summary>
+    /// <summary>播放锁屏进场动画（场景级透明渐显 + 背景与各图层独立进场动效）。</summary>
     public void PlayEntranceAnimation()
     {
         if (IsEditing || IsDismissing)
@@ -172,15 +171,16 @@ public sealed partial class ScenePresenter : ISceneTransitionHost
         var batch = compositor.CreateScopedBatch(CompositionBatchTypes.Animation);
         _entranceBatch = batch;
 
-        var curtainVisual = ElementCompositionPreview.GetElementVisual(EntranceCurtain);
-        curtainVisual.StopAnimation(nameof(Visual.Opacity));
-        curtainVisual.Opacity = 1f;
-        using (var curtainFade = compositor.CreateScalarKeyFrameAnimation())
+        SceneRoot.Opacity = 1;
+        var sceneVisual = ElementCompositionPreview.GetElementVisual(SceneRoot);
+        sceneVisual.StopAnimation(nameof(Visual.Opacity));
+        sceneVisual.Opacity = 0f;
+        using (var sceneFade = compositor.CreateScalarKeyFrameAnimation())
         {
-            curtainFade.Duration = TimeSpan.FromMilliseconds(LayerTransitionMath.DefaultEntranceDurationMs);
-            curtainFade.InsertKeyFrame(0f, 1f);
-            curtainFade.InsertKeyFrame(1f, 0f, _transitionEaseOutEasing);
-            curtainVisual.StartAnimation(nameof(Visual.Opacity), curtainFade);
+            sceneFade.Duration = TimeSpan.FromMilliseconds(LayerTransitionMath.DefaultEntranceDurationMs);
+            sceneFade.InsertKeyFrame(0f, 0f);
+            sceneFade.InsertKeyFrame(1f, 1f, _transitionEaseOutEasing);
+            sceneVisual.StartAnimation(nameof(Visual.Opacity), sceneFade);
         }
 
         _backgroundEntrance.StartEntrance(
@@ -204,10 +204,10 @@ public sealed partial class ScenePresenter : ISceneTransitionHost
         batch.End();
     }
 
-    /// <summary>立即取消进场动画并隐藏黑幕，确保退场或页面卸载不受阻挡。</summary>
+    /// <summary>立即取消进场动画并恢复场景不透明度，确保退场或页面卸载不受阻挡。</summary>
     public void CancelEntranceAnimation()
     {
-        if (_entranceState == EntranceState.Idle && EntranceCurtain.Visibility == Visibility.Collapsed)
+        if (_entranceState == EntranceState.Idle && SceneRoot.Opacity >= 1)
         {
             return;
         }
@@ -216,7 +216,7 @@ public sealed partial class ScenePresenter : ISceneTransitionHost
         _entranceState = EntranceState.Idle;
         DetachEntranceBatch();
 
-        ResetEntranceCurtain();
+        ResetEntranceOpacity();
         _backgroundEntrance.Detach(resetVisual: true);
 
         if (!_exitTransitionsAttached)
@@ -242,7 +242,7 @@ public sealed partial class ScenePresenter : ISceneTransitionHost
         }
 
         _entranceState = EntranceState.Idle;
-        ResetEntranceCurtain();
+        ResetEntranceOpacity();
         _backgroundEntrance.Detach(resetVisual: true);
         if (!_exitTransitionsAttached)
         {
@@ -253,13 +253,12 @@ public sealed partial class ScenePresenter : ISceneTransitionHost
         }
     }
 
-    private void ResetEntranceCurtain()
+    private void ResetEntranceOpacity()
     {
-        var curtainVisual = ElementCompositionPreview.GetElementVisual(EntranceCurtain);
-        curtainVisual.StopAnimation(nameof(Visual.Opacity));
-        curtainVisual.Opacity = 1f;
-        EntranceCurtain.Opacity = 0;
-        EntranceCurtain.Visibility = Visibility.Collapsed;
+        var sceneVisual = ElementCompositionPreview.GetElementVisual(SceneRoot);
+        sceneVisual.StopAnimation(nameof(Visual.Opacity));
+        sceneVisual.Opacity = 1f;
+        SceneRoot.Opacity = 1;
     }
 
     private void DetachEntranceBatch()

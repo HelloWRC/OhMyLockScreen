@@ -580,6 +580,7 @@ public sealed partial class App : Application
             activation.DesktopBackdropSubscription?.Dispose();
             activation.DesktopBackdropSubscription = null;
             rootFrame.ClearValue(FrameworkElement.StyleProperty);
+            rootFrame.ContentTransitions = null;
             DesktopBackdrop.DisableForLockScreen(rootFrame);
         }
         else
@@ -627,7 +628,14 @@ public sealed partial class App : Application
                     startupOverlay is not null ? startupOverlay.CurrentOpacity : null,
                     skipInitialReload)
                 : null;
-            rootFrame.Navigate(pageType, navigationParameter);
+            if (isLockScreen)
+            {
+                rootFrame.Navigate(pageType, navigationParameter, new Windows.UI.Xaml.Media.Animation.SuppressNavigationTransitionInfo());
+            }
+            else
+            {
+                rootFrame.Navigate(pageType, navigationParameter);
+            }
             rootFrame.BackStack.Clear();
         }
 

@@ -173,6 +173,9 @@ namespace Windows.UI.Xaml
 
         public Media.GeneralTransform TransformToVisual(UIElement visual) => new();
         public Media.RectangleGeometry? Clip { get; set; }
+        public void UpdateLayout()
+        {
+        }
 
         public static readonly DependencyProperty OpacityProperty = DependencyProperty.Register(
             nameof(Opacity),

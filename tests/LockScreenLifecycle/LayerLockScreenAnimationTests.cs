@@ -93,7 +93,7 @@ internal static class LayerLockScreenAnimationTests
                 "LockScreenAnimationFeatureSettings did not round-trip accurately through JSON.");
         });
 
-        run("Default entrance fades black curtain and zooms background and unconfigured layers identically", () =>
+        run("Default entrance fades scene in from transparent and zooms background and unconfigured layers identically", () =>
         {
             var clock = StartHost();
             var presenter = CreatePresenter(1000, 800);
@@ -105,11 +105,11 @@ internal static class LayerLockScreenAnimationTests
                 var wrapper = GetTransitionWrapper(layer);
                 var layerVisual = ElementCompositionPreview.GetElementVisual(wrapper);
                 var bgVisual = ElementCompositionPreview.GetElementVisual(presenter.BackgroundViewportElement);
-                var curtainVisual = ElementCompositionPreview.GetElementVisual(presenter.EntranceCurtainElement);
+                var sceneVisual = ElementCompositionPreview.GetElementVisual(presenter.SceneRootElement);
 
                 presenter.PrepareEntranceAnimation();
-                Check(presenter.EntranceCurtainElement.Visibility == Visibility.Visible, "Entrance curtain was not visible when prepared.");
-                CheckNear(curtainVisual.EvaluateOpacity(), 1f, "Entrance curtain did not start opaque.");
+                Check(presenter.SceneRootElement.Opacity == 0, "SceneRoot did not start hidden when prepared.");
+                CheckNear(sceneVisual.EvaluateOpacity(), 0f, "SceneRoot visual did not start at opacity 0.");
                 CheckNear(layerVisual.EvaluateScale().X, 1.08f, "Default layer entrance did not start at 1.08 scale.");
                 CheckNear(bgVisual.EvaluateScale().X, 1.08f, "Background entrance did not match default layer 1.08 scale.");
                 Check(wrapper.Opacity == 1 && layer.Opacity == 1, "Per-layer opacity must remain 1.");
@@ -121,18 +121,18 @@ internal static class LayerLockScreenAnimationTests
                 clock.Advance(TimeSpan.FromMilliseconds(225));
                 var midLayerScale = layerVisual.EvaluateScale().X;
                 var midBgScale = bgVisual.EvaluateScale().X;
-                var midCurtainOpacity = curtainVisual.EvaluateOpacity();
+                var midSceneOpacity = sceneVisual.EvaluateOpacity();
                 Check(midLayerScale > 1.0f && midLayerScale < 1.08f, $"Mid entrance layer scale out of range: {midLayerScale}");
                 CheckNear(midBgScale, midLayerScale, "Background entrance curve/amplitude diverged from default layer.");
-                Check(midCurtainOpacity > 0f && midCurtainOpacity < 1f, $"Mid entrance curtain opacity out of range: {midCurtainOpacity}");
+                Check(midSceneOpacity > 0f && midSceneOpacity < 1f, $"Mid entrance scene opacity out of range: {midSceneOpacity}");
 
                 clock.Advance(TimeSpan.FromMilliseconds(225));
                 CheckNear(layerVisual.EvaluateScale().X, 1.0f, "Layer did not settle to scale 1.0.");
                 CheckNear(bgVisual.EvaluateScale().X, 1.0f, "Background did not settle to scale 1.0.");
-                CheckNear(curtainVisual.EvaluateOpacity(), 0f, "Entrance curtain did not fade to 0.");
+                CheckNear(sceneVisual.EvaluateOpacity(), 1f, "SceneRoot did not fade in to 1.");
 
                 batch.CompleteForTest();
-                Check(presenter.EntranceCurtainElement.Visibility == Visibility.Collapsed, "Entrance curtain did not collapse after completion.");
+                Check(presenter.SceneRootElement.Opacity == 1, "SceneRoot opacity did not settle at 1 after completion.");
             }
             finally
             {
@@ -304,7 +304,7 @@ internal static class LayerLockScreenAnimationTests
             }
         });
 
-        run("Interrupting entrance via drag or dismissal hides curtain immediately and disabling feature restores defaults", () =>
+        run("Interrupting entrance via drag or dismissal restores scene opacity immediately and disabling feature restores defaults", () =>
         {
             StartHost();
             var presenter = CreatePresenter(1000, 800);
@@ -322,13 +322,14 @@ internal static class LayerLockScreenAnimationTests
             try
             {
                 Check(presenter.HasCustomExitAnimation, "Enabled custom exit feature was not active.");
+                var sceneVisual = ElementCompositionPreview.GetElementVisual(presenter.SceneRootElement);
                 presenter.PlayEntranceAnimation();
-                Check(presenter.EntranceCurtainElement.Visibility == Visibility.Visible, "Entrance curtain did not show.");
+                CheckNear(sceneVisual.EvaluateOpacity(), 0f, "SceneRoot did not start fading in from 0.");
 
                 // Drag interrupts entrance immediately.
                 presenter.SetUnlockDragOffset(40);
-                Check(presenter.EntranceCurtainElement.Visibility == Visibility.Collapsed,
-                    "Dragging did not immediately hide the entrance curtain.");
+                CheckNear(sceneVisual.EvaluateOpacity(), 1f,
+                    "Dragging did not immediately restore SceneRoot opacity to 1.");
                 presenter.ResetUnlockDrag();
 
                 // Disabling the feature falls back to default exit (LayersTransform fast path).
@@ -358,8 +359,8 @@ internal static class LayerLockScreenAnimationTests
                 Check(layer.Decorators.Elements.Count == 0, "Editing mode registered a transition decorator.");
                 presenter.PrepareEntranceAnimation();
                 presenter.PlayEntranceAnimation();
-                Check(presenter.EntranceCurtainElement.Visibility == Visibility.Collapsed,
-                    "Editing mode showed the entrance curtain.");
+                Check(presenter.SceneRootElement.Opacity == 1,
+                    "Editing mode modified SceneRoot opacity.");
             }
             finally
             {

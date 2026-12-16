@@ -29,6 +29,28 @@ public sealed partial class ScenePresenter
     private bool _backgroundEnded;
     private int _backgroundLifetime;
     private long _backgroundRequest;
+    private bool _backgroundVideoOpened;
+    private TaskCompletionSource _backgroundReady = CreateCompletedBackgroundReady();
+
+    private static TaskCompletionSource CreateCompletedBackgroundReady()
+    {
+        var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        completion.TrySetResult();
+        return completion;
+    }
+
+    /// <summary>返回当前背景媒体（图片或视频首帧）准备就绪的任务；无背景或已就绪时立即完成。</summary>
+    public Task WaitForBackgroundReadyAsync() => _backgroundReady.Task;
+
+    private void BeginPendingBackgroundReady()
+    {
+        if (_backgroundReady.Task.IsCompleted)
+        {
+            _backgroundReady = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        }
+    }
+
+    private void CompleteBackgroundReady() => _backgroundReady.TrySetResult();
 
     private void AttachBackground()
     {
@@ -40,6 +62,7 @@ public sealed partial class ScenePresenter
             _backgroundApplication.Resuming += OnBackgroundResuming;
         }
 
+        BackgroundVideo.Opened += OnBackgroundOpened;
         BackgroundVideo.Failed += OnBackgroundFailed;
         BackgroundVideo.LoopBoundary += OnLoopBoundary;
         BackgroundVideo.Ended += OnBackgroundEnded;
@@ -58,12 +81,14 @@ public sealed partial class ScenePresenter
             _backgroundApplication = null;
         }
 
+        BackgroundVideo.Opened -= OnBackgroundOpened;
         BackgroundVideo.Failed -= OnBackgroundFailed;
         BackgroundVideo.LoopBoundary -= OnLoopBoundary;
         BackgroundVideo.Ended -= OnBackgroundEnded;
         UpdateBackgroundSubscriptions();
         DetachSystemBackground();
         ReleaseBackground();
+        CompleteBackgroundReady();
         StopVideoIdleMonitoring();
         _backgroundSuspended = false;
     }
@@ -169,6 +194,7 @@ public sealed partial class ScenePresenter
             || SkipVideoPlayback)
         {
             ReleaseBackground();
+            CompleteBackgroundReady();
             return;
         }
 
@@ -183,9 +209,14 @@ public sealed partial class ScenePresenter
                 BackgroundVideo.IsLooping = !PlayVideoOnce;
                 TryRestartEndedVideo();
                 UpdateBackgroundAudio();
+                if (_backgroundVideoOpened)
+                {
+                    CompleteBackgroundReady();
+                }
                 return;
             }
 
+            BeginPendingBackgroundReady();
             ReleaseBackground();
             var file = await StorageFile.GetFileFromApplicationUriAsync(uri);
             await ApplyBackgroundRequestAsync(request, () => ShowBackgroundVideo(uri, file.Path));
@@ -242,6 +273,7 @@ public sealed partial class ScenePresenter
     {
         _backgroundUri = uri;
         _backgroundPath = path;
+        _backgroundVideoOpened = false;
         UpdateVideoIdleMonitoring();
         BackgroundVideo.IsLooping = !PlayVideoOnce;
         BackgroundLayer.Visibility = Visibility.Visible;
@@ -261,6 +293,12 @@ public sealed partial class ScenePresenter
             BackgroundVideo.Play();
         }
         BackgroundVideoStateChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    private void OnBackgroundOpened(object? sender, EventArgs args)
+    {
+        _backgroundVideoOpened = true;
+        CompleteBackgroundReady();
     }
 
     private void OnBackgroundFailed(object? sender, Exception error) =>
@@ -447,6 +485,7 @@ public sealed partial class ScenePresenter
     private void FailBackground(string message)
     {
         ReleaseBackground();
+        CompleteBackgroundReady();
         BackgroundFailed?.Invoke(this, message);
     }
 
@@ -455,6 +494,7 @@ public sealed partial class ScenePresenter
         var wasActive = _backgroundPath != null;
         _backgroundPath = null;
         _backgroundUri = null;
+        _backgroundVideoOpened = false;
         _resumeBackground = false;
         _backgroundEnded = false;
         UpdateVideoIdleMonitoring();

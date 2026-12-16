@@ -1290,11 +1290,17 @@ internal static class InfrastructureTests
             }
 
             Check(!initialOverlay.IsLoading, "Startup loading overlay was not stopped after host initialization completed.");
-            var lockPage = (MainPage)((WindowToastHost)lockView.Window.Content!).Frame.Content!;
+            var lockHost = (WindowToastHost)lockView.Window.Content!;
+            Check(lockHost.Frame.ContentTransitions == null &&
+                lockHost.Frame.LastNavigationTransitionInfo is SuppressNavigationTransitionInfo &&
+                lockHost.Background == null,
+                "Lock-screen Frame did not suppress NavigationThemeTransition or keep WindowToastHost transparent.");
+            var lockPage = (MainPage)lockHost.Frame.Content!;
             Check(lockPage.RootScenePresenter.Scene == null &&
+                lockPage.RootScenePresenter.SceneRootElement.Opacity == 0 &&
                 lockPage.LoadingOverlay.IsLoading &&
                 lockPage.LoadingOverlay.OverlayRoot.Opacity == 1,
-                "MainPage did not preserve handoff opacity before the scene loaded.");
+                "MainPage did not keep SceneRoot transparent or preserve handoff opacity before the scene loaded.");
 
             Storyboard.LastCreated = null;
             lockView.Invoke(lockPage.LoadingOverlay.Load);
@@ -1306,6 +1312,8 @@ internal static class InfrastructureTests
                 "MainPage hid the loading ProgressRing before the scene layout pass completed.");
 
             lockView.Drain();
+            Check(lockPage.RootScenePresenter.SceneRootElement.Opacity == 1,
+                "MainPage did not start fading in SceneRoot after layout and background readiness.");
             var exitStoryboard = Storyboard.LastCreated!;
             var exitAnimation = (DoubleAnimationUsingKeyFrames)exitStoryboard.Children.Single();
             var exitSpline = (SplineDoubleKeyFrame)exitAnimation.KeyFrames[1];

@@ -401,8 +401,10 @@ namespace Windows.UI.Xaml.Media.Imaging
             get; set;
         }
 
+        public event UwpEventHandler<RoutedEventArgs>? ImageOpened;
         public event UwpEventHandler<ExceptionRoutedEventArgs>? ImageFailed;
 
+        internal void OpenImage() => ImageOpened?.Invoke(this, new());
         internal void FailImage() => ImageFailed?.Invoke(this, new());
     }
 

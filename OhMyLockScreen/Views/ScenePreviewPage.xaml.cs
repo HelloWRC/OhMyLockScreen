@@ -14,6 +14,8 @@ namespace OhMyLockScreen.Views;
 /// <summary>全屏锁屏场景预览页，复用锁屏手势、键盘兜底与解锁退出动画。</summary>
 public sealed partial class ScenePreviewPage : Page
 {
+    private static readonly TimeSpan InitialBackgroundReadyTimeout = TimeSpan.FromMilliseconds(1500);
+
     private readonly ISceneService? _scenes;
     private readonly LockScreenDismissalController _dismissal;
     private SystemNavigationManager? _systemNavigation;
@@ -22,6 +24,7 @@ public sealed partial class ScenePreviewPage : Page
     private bool _isLoaded;
     private bool _enteredFullScreen;
     private bool _exited;
+    private int _entranceRevealGeneration;
 
     public ScenePreviewPage()
     {
@@ -37,6 +40,10 @@ public sealed partial class ScenePreviewPage : Page
             onPreparingDismissal: () => RootScenePresenter.CancelEntranceAnimation(),
             onCompleteDismissalAsync: CompletePreviewDismissalAsync);
         RootScenePresenter.DismissalRequested += (_, _) => _dismissal.RequestDismissal();
+        if (_scenes != null)
+        {
+            RootScenePresenter.PrepareEntranceAnimation();
+        }
         Loaded += OnLoaded;
         Unloaded += OnUnloaded;
     }
@@ -74,6 +81,7 @@ public sealed partial class ScenePreviewPage : Page
                 {
                     RootScenePresenter.PrepareEntranceAnimation();
                     RootScenePresenter.Scene = _scenes.Load(targetId);
+                    RootScenePresenter.UpdateLayout();
                 }
             }
         }
@@ -91,13 +99,16 @@ public sealed partial class ScenePreviewPage : Page
         _dismissal.Attach(_viewDispatcher);
         if (RootScenePresenter.Scene != null)
         {
-            _ = _viewDispatcher.RunAsync(CoreDispatcherPriority.Low, () =>
+            var generation = ++_entranceRevealGeneration;
+            var backgroundReady = RootScenePresenter.WaitForBackgroundReadyAsync();
+            if (backgroundReady.IsCompleted)
             {
-                if (_isLoaded && !_dismissal.IsDismissalStarted && !_exited)
-                {
-                    RootScenePresenter.PlayEntranceAnimation();
-                }
-            });
+                DispatchEntranceReveal(_viewDispatcher, generation);
+            }
+            else
+            {
+                _ = WaitForBackgroundAndRevealAsync(_viewDispatcher, generation, backgroundReady);
+            }
         }
         else
         {
@@ -110,11 +121,55 @@ public sealed partial class ScenePreviewPage : Page
     private void OnUnloaded(object sender, RoutedEventArgs e)
     {
         _isLoaded = false;
+        ++_entranceRevealGeneration;
         DetachNavigation();
         ExitFullScreenIfEntered();
         _dismissal.Detach();
         RootScenePresenter.CancelEntranceAnimation();
         RootScenePresenter.ResetUnlockDrag();
+    }
+
+    private async Task WaitForBackgroundAndRevealAsync(
+        CoreDispatcher dispatcher,
+        int generation,
+        Task backgroundReady)
+    {
+        try
+        {
+            await Task.WhenAny(backgroundReady, Task.Delay(InitialBackgroundReadyTimeout)).ConfigureAwait(false);
+        }
+        catch (Exception exception)
+        {
+            Debug.WriteLine($"等待预览初始背景就绪失败：{exception}");
+        }
+
+        try
+        {
+            await dispatcher.RunAsync(CoreDispatcherPriority.Normal, () =>
+            {
+                if (generation != _entranceRevealGeneration || !_isLoaded || _dismissal.IsDismissalStarted || _exited)
+                {
+                    return;
+                }
+
+                DispatchEntranceReveal(dispatcher, generation);
+            });
+        }
+        catch (Exception exception)
+        {
+            Debug.WriteLine($"无法调度预览入场揭示：{exception}");
+        }
+    }
+
+    private void DispatchEntranceReveal(CoreDispatcher dispatcher, int generation)
+    {
+        _ = dispatcher.RunAsync(CoreDispatcherPriority.Low, () =>
+        {
+            if (generation == _entranceRevealGeneration && _isLoaded && !_dismissal.IsDismissalStarted && !_exited)
+            {
+                RootScenePresenter.PlayEntranceAnimation();
+            }
+        });
     }
 
     private void AttachNavigation()
