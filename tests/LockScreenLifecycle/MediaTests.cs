@@ -469,6 +469,7 @@ internal static class MediaTests
             };
             using var service = new MediaStateService(source, clock, NullLogger<MediaStateService>.Instance);
             await service.StartAsync(default);
+            await service.WaitForInitializationAsync();
             var first = service.State;
             clock.Advance(TimeSpan.FromSeconds(3));
             Check(!ReferenceEquals(first, service.State) && service.State.Position == TimeSpan.FromSeconds(17),
@@ -484,6 +485,7 @@ internal static class MediaTests
             var source = new SessionSource();
             using var service = CreateService(source);
             await service.StartAsync(default);
+            await service.WaitForInitializationAsync();
             var oldRead = new TaskCompletionSource<MediaState>(TaskCreationOptions.RunContinuationsAsynchronously);
             var newRead = new TaskCompletionSource<MediaState>(TaskCreationOptions.RunContinuationsAsynchronously);
             source.Reads.Enqueue(() => oldRead.Task);
@@ -516,6 +518,7 @@ internal static class MediaTests
             };
             using var service = CreateService(source);
             await service.StartAsync(default);
+            await service.WaitForInitializationAsync();
             Check(!await service.ExecuteAsync(MediaAction.Next) && source.Operations == 0, "An unsupported action reached Windows.");
             Check(await service.ExecuteAsync(MediaAction.PlayPause) && source.Operations == 1, "Supported playback control failed.");
             await service.SeekAsync(TimeSpan.FromDays(1));
@@ -524,6 +527,49 @@ internal static class MediaTests
             Check(source.LastSeek == TimeSpan.FromSeconds(5), "Seek escaped the lower bound.");
             source.FailOperation = true;
             Check(!await service.ExecuteAsync(MediaAction.PlayPause) && service.State.HasSession, "Operation failure escaped or erased the current session.");
+        });
+
+        await run("Media service initializes in the background and reports empty state beforehand", async () =>
+        {
+            var startGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var source = new SessionSource
+            {
+                StartTask = startGate.Task,
+                Current = new MediaState
+                {
+                    HasSession = true,
+                    IsPlaying = true,
+                    Title = "Delayed Track",
+                    CanPlayPause = true,
+                    CanSeek = true,
+                    MinSeekTime = TimeSpan.Zero,
+                    MaxSeekTime = TimeSpan.FromSeconds(60)
+                }
+            };
+            using var service = CreateService(source);
+            var stateNotified = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            service.PropertyChanged += (_, args) =>
+            {
+                if (args.PropertyName == nameof(IMediaStateService.State))
+                {
+                    stateNotified.TrySetResult();
+                }
+            };
+
+            var startTask = service.StartAsync(default);
+            Check(startTask.IsCompletedSuccessfully, "StartAsync should return immediately without waiting for media session initialization.");
+            Check(!service.State.HasSession && ReferenceEquals(service.State, MediaState.Empty),
+                "State should default to empty before background initialization completes.");
+            Check(!await service.ExecuteAsync(MediaAction.PlayPause) && source.Operations == 0,
+                "ExecuteAsync should return false before background initialization completes.");
+            Check(!await service.SeekAsync(TimeSpan.FromSeconds(10)) && source.Operations == 0,
+                "SeekAsync should return false before background initialization completes.");
+
+            startGate.SetResult();
+            await stateNotified.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await service.WaitForInitializationAsync();
+            Check(service.State.HasSession && service.State.Title == "Delayed Track",
+                "Background initialization should publish the active media session once ready.");
         });
     }
 
@@ -588,9 +634,10 @@ internal static class MediaTests
         public TimeSpan LastSeek { get; private set; }
         public bool FailOperation { get; set; }
         public bool Disposed { get; private set; }
+        public Task? StartTask { get; set; }
         public event EventHandler? Changed;
         public void Notify() => Changed?.Invoke(this, EventArgs.Empty);
-        public Task StartAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+        public Task StartAsync(CancellationToken cancellationToken) => StartTask ?? Task.CompletedTask;
         public Task<MediaState> ReadPlaceholderAsync(CancellationToken cancellationToken) => Task.FromResult(MediaState.Empty);
         public Task<MediaState> ReadAsync(CancellationToken cancellationToken)
         {

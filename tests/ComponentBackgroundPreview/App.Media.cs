@@ -58,6 +58,7 @@ public sealed partial class App
             }).Build();
             var service = IAppHost.GetRequiredService<MediaStateService>();
             await service.StartAsync(default);
+            await service.WaitForInitializationAsync();
             source.Current = service.Placeholder with
             {
                 CanPlayPause = true, CanPrevious = true, CanNext = true, CanSeek = true

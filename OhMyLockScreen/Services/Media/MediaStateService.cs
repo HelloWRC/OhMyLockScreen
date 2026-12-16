@@ -15,20 +15,9 @@ public sealed class MediaStateService : IMediaStateService, IHostedService, IDis
     private readonly CancellationTokenSource _lifetime = new();
     private readonly CancellationToken _stopping;
     private ITimer? _timer;
+    private Task? _initializationTask;
     private MediaState _state = MediaState.Empty;
-    private long _version;
-    private volatile bool _stopped;
-
-    public MediaStateService(IMediaSessionSource source, TimeProvider timeProvider, ILogger<MediaStateService> logger)
-    {
-        _source = source;
-        _timeProvider = timeProvider;
-        _logger = logger;
-        _stopping = _lifetime.Token;
-    }
-
-    public MediaState State => Volatile.Read(ref _state);
-    public MediaState Placeholder { get; private set; } = new()
+    private MediaState _placeholder = new()
     {
         HasSession = true,
         Title = "再会",
@@ -42,34 +31,57 @@ public sealed class MediaStateService : IMediaStateService, IHostedService, IDis
         MaxSeekTime = TimeSpan.FromSeconds(239),
         ThemeColor = 0xFF606060
     };
+    private long _version;
+    private bool _started;
+    private volatile bool _stopped;
+
+    public MediaStateService(IMediaSessionSource source, TimeProvider timeProvider, ILogger<MediaStateService> logger)
+    {
+        _source = source;
+        _timeProvider = timeProvider;
+        _logger = logger;
+        _stopping = _lifetime.Token;
+    }
+
+    public MediaState State => Volatile.Read(ref _state);
+    public MediaState Placeholder => Volatile.Read(ref _placeholder);
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
-    public async Task StartAsync(CancellationToken cancellationToken)
+    public Task StartAsync(CancellationToken cancellationToken)
     {
         using var _ = StartupTelemetry.IsActive
             ? StartupTelemetry.BeginHostedServiceStart(nameof(MediaStateService))
             : default;
-        _source.Changed += OnSourceChanged;
-        try
+        if (cancellationToken.IsCancellationRequested)
         {
-            try
+            return Task.FromCanceled(cancellationToken);
+        }
+
+        lock (_sync)
+        {
+            if (_stopped || _started)
             {
-                var artwork = await Task.Run(() => _source.ReadPlaceholderAsync(cancellationToken), cancellationToken).ConfigureAwait(false);
-                Placeholder = Placeholder with
-                {
-                    Cover = artwork.Cover,
-                    CoverWidth = artwork.CoverWidth,
-                    CoverHeight = artwork.CoverHeight,
-                    ThemeColor = artwork.ThemeColor
-                };
-            }
-            catch (Exception exception) when (exception is not OperationCanceledException)
-            {
-                _logger.LogDebug(exception, "无法加载媒体占位封面");
+                return Task.CompletedTask;
             }
 
-            await _source.StartAsync(cancellationToken).ConfigureAwait(false);
+            _started = true;
+            _source.Changed += OnSourceChanged;
+            // 后台初始化系统媒体会话与占位封面，避免阻塞冷启动；完成前默认无播放媒体信息。
+            _initializationTask = Task.Run(InitializeAsync, CancellationToken.None);
+        }
+
+        return Task.CompletedTask;
+    }
+
+    internal Task WaitForInitializationAsync() => _initializationTask ?? Task.CompletedTask;
+
+    private async Task InitializeAsync()
+    {
+        var placeholderTask = LoadPlaceholderAsync();
+        try
+        {
+            await _source.StartAsync(_stopping).ConfigureAwait(false);
             await RefreshAsync().ConfigureAwait(false);
             lock (_sync)
             {
@@ -81,9 +93,48 @@ public sealed class MediaStateService : IMediaStateService, IHostedService, IDis
                 _timer = _timeProvider.CreateTimer(_ => AdvancePosition(), null, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1));
             }
         }
-        catch (Exception exception) when (exception is not OperationCanceledException)
+        catch (OperationCanceledException) when (_stopping.IsCancellationRequested)
+        {
+        }
+        catch (Exception exception)
         {
             _logger.LogWarning(exception, "无法初始化系统媒体会话");
+        }
+        finally
+        {
+            await placeholderTask.ConfigureAwait(false);
+        }
+    }
+
+    private async Task LoadPlaceholderAsync()
+    {
+        try
+        {
+            var artwork = await _source.ReadPlaceholderAsync(_stopping).ConfigureAwait(false);
+            lock (_sync)
+            {
+                if (_stopped)
+                {
+                    return;
+                }
+
+                Volatile.Write(ref _placeholder, _placeholder with
+                {
+                    Cover = artwork.Cover,
+                    CoverWidth = artwork.CoverWidth,
+                    CoverHeight = artwork.CoverHeight,
+                    ThemeColor = artwork.ThemeColor
+                });
+            }
+
+            NotifyPropertyChanged(nameof(Placeholder));
+        }
+        catch (OperationCanceledException) when (_stopping.IsCancellationRequested)
+        {
+        }
+        catch (Exception exception)
+        {
+            _logger.LogDebug(exception, "无法加载媒体占位封面");
         }
     }
 
@@ -208,7 +259,10 @@ public sealed class MediaStateService : IMediaStateService, IHostedService, IDis
         }
     }
 
-    private void NotifyStateChanged() => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(State)));
+    private void NotifyStateChanged() => NotifyPropertyChanged(nameof(State));
+
+    private void NotifyPropertyChanged(string propertyName) =>
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
 
     public Task StopAsync(CancellationToken cancellationToken)
     {
@@ -218,6 +272,7 @@ public sealed class MediaStateService : IMediaStateService, IHostedService, IDis
 
     public void Dispose()
     {
+        ITimer? timer;
         lock (_sync)
         {
             if (_stopped)
@@ -227,12 +282,14 @@ public sealed class MediaStateService : IMediaStateService, IHostedService, IDis
 
             _stopped = true;
             ++_version;
+            timer = _timer;
+            _timer = null;
         }
 
         _source.Changed -= OnSourceChanged;
         _lifetime.Cancel();
         _lifetime.Dispose();
-        _timer?.Dispose();
+        timer?.Dispose();
         _source.Dispose();
     }
 }
