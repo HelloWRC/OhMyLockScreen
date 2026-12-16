@@ -865,6 +865,10 @@ internal static class AppUpdateTests
         public void Initialize() { }
         public void Reload() { }
         public IReadOnlyList<SceneInfo> GetScenes() => [];
+        public SceneInfo? TryGetCachedSceneInfo(Guid id) => null;
+        public Task<IReadOnlyList<Guid>> EnumerateSceneIdsAsync(CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<Guid>>([]);
+        public Task<SceneInfo?> LoadSceneInfoAsync(Guid id, CancellationToken cancellationToken = default) => Task.FromResult<SceneInfo?>(null);
+        public IReadOnlyList<SceneInfo> CompleteAsyncSceneListLoad() => [];
         public string GetSceneDirectory(Guid id) => ScenesPath;
         public bool HasPendingChanges(Guid id) => false;
         public Exception? GetSaveError(Guid id) => null;

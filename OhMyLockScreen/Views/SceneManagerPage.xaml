@@ -315,34 +315,58 @@
             <ScrollViewer
                 VerticalScrollBarVisibility="Auto"
                 HorizontalScrollBarVisibility="Disabled">
-                <muxc:ItemsRepeater
-                    x:Name="ScenesRepeater"
-                    Margin="10,10,10,16"
-                    ItemsSource="{x:Bind ViewModel.FilteredScenes}">
-                    <muxc:ItemsRepeater.Layout>
-                        <muxc:UniformGridLayout
-                            MinItemWidth="356"
-                            MinItemHeight="200"
-                            MinColumnSpacing="16"
-                            MinRowSpacing="16"
-                            ItemsJustification="Start"
-                            ItemsStretch="None" />
-                    </muxc:ItemsRepeater.Layout>
-                    <muxc:ItemsRepeater.ItemTemplate>
-                        <DataTemplate x:DataType="vm:SceneCardItem">
-                            <manager:ScenePreviewCard
-                                Item="{x:Bind}"
-                                Activated="OnCardActivated"
-                                EditRequested="OnCardEditRequested"
-                                PreviewRequested="OnCardPreviewRequested"
-                                ExportRequested="OnCardExportRequested"
-                                DuplicateRequested="OnCardDuplicateRequested"
-                                OpenFolderRequested="OnCardOpenFolderRequested"
-                                RenameRequested="OnCardRenameRequested"
-                                DeleteRequested="OnCardDeleteRequested" />
-                        </DataTemplate>
-                    </muxc:ItemsRepeater.ItemTemplate>
-                </muxc:ItemsRepeater>
+                <Grid>
+                    <muxc:ItemsRepeater
+                        x:Name="EnumerationSkeletonRepeater"
+                        Margin="10,10,10,16"
+                        ItemsSource="{x:Bind ViewModel.SkeletonPlaceholders}"
+                        Visibility="{x:Bind ViewModel.IsEnumerating, Mode=OneWay, Converter={StaticResource BooleanVisibilityConverter}}">
+                        <muxc:ItemsRepeater.Layout>
+                            <muxc:UniformGridLayout
+                                MinItemWidth="356"
+                                MinItemHeight="200"
+                                MinColumnSpacing="16"
+                                MinRowSpacing="16"
+                                ItemsJustification="Start"
+                                ItemsStretch="None" />
+                        </muxc:ItemsRepeater.Layout>
+                        <muxc:ItemsRepeater.ItemTemplate>
+                            <DataTemplate>
+                                <manager:SceneCardSkeleton />
+                            </DataTemplate>
+                        </muxc:ItemsRepeater.ItemTemplate>
+                    </muxc:ItemsRepeater>
+
+                    <muxc:ItemsRepeater
+                        x:Name="ScenesRepeater"
+                        Margin="10,10,10,16"
+                        ItemsSource="{x:Bind ViewModel.FilteredScenes}"
+                        Visibility="{x:Bind ViewModel.IsNotEnumerating, Mode=OneWay, Converter={StaticResource BooleanVisibilityConverter}}">
+                        <muxc:ItemsRepeater.Layout>
+                            <muxc:UniformGridLayout
+                                MinItemWidth="356"
+                                MinItemHeight="200"
+                                MinColumnSpacing="16"
+                                MinRowSpacing="16"
+                                ItemsJustification="Start"
+                                ItemsStretch="None" />
+                        </muxc:ItemsRepeater.Layout>
+                        <muxc:ItemsRepeater.ItemTemplate>
+                            <DataTemplate x:DataType="vm:SceneCardItem">
+                                <manager:ScenePreviewCard
+                                    Item="{x:Bind}"
+                                    Activated="OnCardActivated"
+                                    EditRequested="OnCardEditRequested"
+                                    PreviewRequested="OnCardPreviewRequested"
+                                    ExportRequested="OnCardExportRequested"
+                                    DuplicateRequested="OnCardDuplicateRequested"
+                                    OpenFolderRequested="OnCardOpenFolderRequested"
+                                    RenameRequested="OnCardRenameRequested"
+                                    DeleteRequested="OnCardDeleteRequested" />
+                            </DataTemplate>
+                        </muxc:ItemsRepeater.ItemTemplate>
+                    </muxc:ItemsRepeater>
+                </Grid>
             </ScrollViewer>
 
             <StackPanel

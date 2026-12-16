@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging;
+using OhMyLockScreen.Shared.Models.Scene;
 
 namespace OhMyLockScreen.Services.Scene;
 
@@ -8,42 +9,97 @@ public sealed partial class SceneService
 
     private readonly Dictionary<Guid, Guid> _previewRequests = [];
     private readonly Dictionary<Guid, string> _previewFiles = [];
+    private Dictionary<Guid, string>? _scannedPreviewFiles;
+    private HashSet<Guid>? _scannedPendingPreviews;
     private readonly string _previewsPath;
 
     private string PendingPreviewPath(Guid id) => Path.Combine(_previewsPath, $"{id:N}.pending");
 
     private void RestorePreviews()
     {
+        var (files, pending) = ScanPreviewDirectory();
+        foreach (var id in pending)
+        {
+            if (_scenes.TryGetValue(id, out var info) && info.PreviewImageBlobId == null)
+            {
+                _previewRequests.TryAdd(id, Guid.NewGuid());
+            }
+        }
+
+        foreach (var (id, name) in files)
+        {
+            if (_scenes.TryGetValue(id, out var info) && info.PreviewImageBlobId == null)
+            {
+                _previewFiles[id] = name;
+            }
+        }
+    }
+
+    private (Dictionary<Guid, string> Files, HashSet<Guid> Pending) ScanPreviewDirectory()
+    {
+        var files = new Dictionary<Guid, string>();
+        var pending = new HashSet<Guid>();
         try
         {
             if (!Directory.Exists(_previewsPath))
             {
-                return;
+                return (files, pending);
             }
 
             foreach (var path in Directory.EnumerateFiles(_previewsPath))
             {
                 var name = Path.GetFileName(path);
                 var parts = name.Split('.');
-                if (!Guid.TryParseExact(parts[0], "N", out var id)
-                    || !_scenes.TryGetValue(id, out var info) || info.PreviewImageBlobId != null)
+                if (!Guid.TryParseExact(parts[0], "N", out var id) || id == Guid.Empty)
                 {
                     continue;
                 }
 
                 if (parts is [_, "pending"])
                 {
-                    _previewRequests.TryAdd(id, Guid.NewGuid());
+                    pending.Add(id);
                 }
                 else if (parts is [_, var revision, "png"] && Guid.TryParseExact(revision, "N", out _))
                 {
-                    _previewFiles[id] = name;
+                    files[id] = name;
                 }
             }
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
             _logger.LogWarning(error, "无法恢复本机场景预览图");
+        }
+
+        return (files, pending);
+    }
+
+    private void SetScannedPreviews(Dictionary<Guid, string> files, HashSet<Guid> pending)
+    {
+        _scannedPreviewFiles = files;
+        _scannedPendingPreviews = pending;
+        foreach (var (id, info) in _scenes)
+        {
+            ApplyScannedPreviewForScene(id, info);
+        }
+    }
+
+    private void ApplyScannedPreviewForScene(Guid id, SceneInfo info)
+    {
+        if (info.PreviewImageBlobId != null)
+        {
+            _scannedPendingPreviews?.Remove(id);
+            _scannedPreviewFiles?.Remove(id);
+            return;
+        }
+
+        if (_scannedPendingPreviews?.Remove(id) == true)
+        {
+            _previewRequests.TryAdd(id, Guid.NewGuid());
+        }
+
+        if (_scannedPreviewFiles?.Remove(id, out var name) == true)
+        {
+            _previewFiles.TryAdd(id, name);
         }
     }
 

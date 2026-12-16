@@ -33,6 +33,12 @@ public sealed partial class SceneCardItem(Guid id) : ObservableObject
     [NotifyPropertyChangedFor(nameof(CanDelete), nameof(CanSetActive), nameof(ActiveAutomationName))]
     private bool _isActive;
 
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsLoaded), nameof(CanInteract), nameof(ActiveAutomationName))]
+    private bool _isLoading;
+
+    public bool IsLoaded => !IsLoading;
+    public bool CanInteract => !IsLoading;
     public bool HasDescription => !string.IsNullOrWhiteSpace(Description);
     public bool HasAuthor => !string.IsNullOrWhiteSpace(Author);
     public bool HasLicense => !string.IsNullOrWhiteSpace(License);
@@ -40,5 +46,7 @@ public sealed partial class SceneCardItem(Guid id) : ObservableObject
     public bool HasPreviewImage => PreviewImageUri != null;
     public bool CanDelete => !IsActive;
     public bool CanSetActive => !IsActive;
-    public string ActiveAutomationName => IsActive ? $"{Name}（当前锁屏）" : Name;
+    public string ActiveAutomationName => IsLoading
+        ? "正在加载场景"
+        : IsActive ? $"{Name}（当前锁屏）" : Name;
 }

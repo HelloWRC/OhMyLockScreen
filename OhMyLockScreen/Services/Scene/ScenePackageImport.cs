@@ -63,9 +63,13 @@ internal static class ScenePackageImport
                 entryNameEncoding: null,
                 cancellationToken).ConfigureAwait(false);
             var (sceneEntry, _) = SceneService.CollectImportEntries(archive);
-            var sceneBytes = await SceneService.ReadSceneBytesFromEntryAsync(sceneEntry, cancellationToken).ConfigureAwait(false);
+            var metadataEntry = archive.Entries.FirstOrDefault(entry =>
+                entry.FullName.Replace('\\', '/').Equals(SceneService.MetadataFileName, StringComparison.OrdinalIgnoreCase));
+            var metadataBytes = metadataEntry != null
+                ? await SceneService.ReadSceneBytesFromEntryAsync(metadataEntry, cancellationToken).ConfigureAwait(false)
+                : await SceneService.ReadSceneBytesFromEntryAsync(sceneEntry, cancellationToken).ConfigureAwait(false);
 
-            using var document = JsonDocument.Parse(sceneBytes);
+            using var document = JsonDocument.Parse(metadataBytes);
             var root = document.RootElement;
             return new ScenePackageMetadata(
                 ReadTrimmedString(root, nameof(SceneSettings.Name)),

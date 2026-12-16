@@ -3,8 +3,10 @@ using OhMyLockScreen.Helpers.UI;
 using OhMyLockScreen.Shared.Controls.UI;
 using OhMyLockScreen.ViewModels;
 using Windows.System;
+using Windows.UI.ViewManagement;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
+using Windows.UI.Xaml.Hosting;
 using Windows.UI.Xaml.Input;
 using Windows.UI.Xaml.Media;
 using Windows.UI.Xaml.Media.Imaging;
@@ -23,14 +25,17 @@ public sealed partial class ScenePreviewCard : UserControl
         typeof(ScenePreviewCard),
         new PropertyMetadata(null, OnItemPropertyChanged));
 
+    private readonly UISettings _uiSettings = new();
     private SceneCardItem? _subscribedItem;
     private Uri? _loadedPreviewUri;
     private UIElement? _dismissHost;
     private PointerEventHandler? _dismissHostPointerPressedHandler;
     private ScenePreviewCardInteractionState _state;
     private bool _isLoaded;
+    private bool _wasItemLoading;
 
     private bool IsExpanded => _state.IsExpanded;
+    private bool IsItemLoading => Item?.IsLoading == true;
 
     public SceneCardItem? Item
     {
@@ -101,6 +106,8 @@ public sealed partial class ScenePreviewCard : UserControl
 
         _isLoaded = true;
         AttachItem(Item);
+        _wasItemLoading = IsItemLoading;
+        SyncLoadingState(animateReveal: false);
         SyncSelectionState(useTransitions: false);
         SyncInteractionMotion(useTransitions: false);
         UpdatePreviewImage();
@@ -147,6 +154,8 @@ public sealed partial class ScenePreviewCard : UserControl
         }
 
         card.Bindings.Update();
+        card._wasItemLoading = card.IsItemLoading;
+        card.SyncLoadingState(animateReveal: false);
         card.SyncSelectionState(useTransitions: false);
         if (card._isLoaded)
         {
@@ -182,6 +191,14 @@ public sealed partial class ScenePreviewCard : UserControl
 
     private void OnItemPropertyChanged(object? sender, PropertyChangedEventArgs args)
     {
+        if (string.IsNullOrEmpty(args.PropertyName) || args.PropertyName == nameof(SceneCardItem.IsLoading))
+        {
+            var isLoading = IsItemLoading;
+            var revealed = _wasItemLoading && !isLoading;
+            _wasItemLoading = isLoading;
+            SyncLoadingState(animateReveal: revealed);
+        }
+
         if (string.IsNullOrEmpty(args.PropertyName) || args.PropertyName == nameof(SceneCardItem.IsActive))
         {
             SyncSelectionState(useTransitions: true);
@@ -190,6 +207,41 @@ public sealed partial class ScenePreviewCard : UserControl
         if (string.IsNullOrEmpty(args.PropertyName) || args.PropertyName == nameof(SceneCardItem.PreviewImageUri))
         {
             UpdatePreviewImage();
+        }
+    }
+
+    private void SyncLoadingState(bool animateReveal)
+    {
+        var isLoading = IsItemLoading;
+        IsTabStop = !isLoading;
+        if (isLoading)
+        {
+            ReleaseTouchExpansionOwnership();
+            _state.Reset();
+            SetActionTabStops(false);
+            if (_isLoaded)
+            {
+                Surface.SetInteraction(expanded: false, pressed: false, useTransitions: false);
+            }
+
+            return;
+        }
+
+        if (_isLoaded && animateReveal && _uiSettings.AnimationsEnabled)
+        {
+            var visual = ElementCompositionPreview.GetElementVisual(Surface);
+            var compositor = visual.Compositor;
+            var fade = compositor.CreateScalarKeyFrameAnimation();
+            fade.Duration = SceneListMotion.EntranceOpacityDuration;
+            fade.InsertKeyFrame(0.0f, 0.0f);
+            fade.InsertKeyFrame(1.0f, 1.0f, compositor.CreateLinearEasingFunction());
+            visual.StartAnimation("Opacity", fade);
+        }
+        else if (_isLoaded)
+        {
+            var visual = ElementCompositionPreview.GetElementVisual(Surface);
+            visual.StopAnimation("Opacity");
+            visual.Opacity = 1.0f;
         }
     }
 
@@ -262,6 +314,11 @@ public sealed partial class ScenePreviewCard : UserControl
 
     private void HandlePointerEntered(bool isTouch, bool useTransitions = true)
     {
+        if (IsItemLoading)
+        {
+            return;
+        }
+
         if (!isTouch)
         {
             CollapseOtherTouchExpandedCard(except: this);
@@ -295,6 +352,11 @@ public sealed partial class ScenePreviewCard : UserControl
 
     private void HandlePointerPressed(bool isInsideActionButton, bool useTransitions = true)
     {
+        if (IsItemLoading)
+        {
+            return;
+        }
+
         if (_state.OnPointerPressed(isInsideActionButton))
         {
             SyncInteractionMotion(useTransitions);
@@ -311,6 +373,11 @@ public sealed partial class ScenePreviewCard : UserControl
 
     private bool HandleCardTap(bool isTouch, bool isInsideActionButton, bool useTransitions = true)
     {
+        if (IsItemLoading)
+        {
+            return false;
+        }
+
         switch (_state.OnTapped(isTouch, isInsideActionButton))
         {
             case ScenePreviewCardTapOutcome.ExpandedByTouch:
@@ -457,7 +524,8 @@ public sealed partial class ScenePreviewCard : UserControl
 
     private void OnCardKeyDown(object sender, KeyRoutedEventArgs e)
     {
-        if (e.Key is not (VirtualKey.Enter or VirtualKey.Space)
+        if (IsItemLoading
+            || e.Key is not (VirtualKey.Enter or VirtualKey.Space)
             || IsInsideActionButton(e.OriginalSource as DependencyObject))
         {
             return;
@@ -472,7 +540,7 @@ public sealed partial class ScenePreviewCard : UserControl
 
     private void OnCardRightTapped(object sender, RightTappedRoutedEventArgs e)
     {
-        if (Item == null)
+        if (Item == null || IsItemLoading)
         {
             return;
         }
@@ -485,7 +553,7 @@ public sealed partial class ScenePreviewCard : UserControl
 
     private void OnMoreButtonClick(object sender, RoutedEventArgs e)
     {
-        if (Item == null)
+        if (Item == null || IsItemLoading)
         {
             return;
         }

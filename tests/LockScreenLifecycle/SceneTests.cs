@@ -346,7 +346,90 @@ internal static class SceneTests
             {
                 packageFolder.Path = previousPackagePath;
             }
-        });
+        })
+        .ContinueWith(async previous =>
+        {
+            await previous;
+            await runAsync("Scene metadata persists to metadata.json, silently migrates legacy scenes, and manager refreshes asynchronously with skeleton states", async () =>
+            {
+                using var fixture = new Fixture();
+                var created = fixture.Service.Create("新建元数据场景");
+                var createdDir = fixture.Service.GetSceneDirectory(created.SceneId);
+                var createdMetadataPath = Path.Combine(createdDir, SceneService.MetadataFileName);
+                Check(File.Exists(createdMetadataPath), "Creating a scene did not write metadata.json.");
+
+                // Legacy scene directory with only scene.json (no metadata.json)
+                var legacy = DefaultSceneFactory.Create("旧版场景");
+                legacy.Description = "来自旧版本";
+                legacy.Author = "LegacyAuthor";
+                legacy.License = "MIT";
+                var legacyDir = Path.Combine(fixture.Service.ScenesPath, legacy.SceneId.ToString("N"));
+                Directory.CreateDirectory(legacyDir);
+                ConfigureFileHelper.SaveConfig(Path.Combine(legacyDir, "scene.json"), legacy, true);
+                var legacyMetadataPath = Path.Combine(legacyDir, SceneService.MetadataFileName);
+                Check(!File.Exists(legacyMetadataPath), "Legacy test setup unexpectedly had metadata.json.");
+
+                // Corrupt scene directory
+                var corruptDir = Path.Combine(fixture.Service.ScenesPath, Guid.NewGuid().ToString("N"));
+                Directory.CreateDirectory(corruptDir);
+                File.WriteAllText(Path.Combine(corruptDir, "scene.json"), "{bad json");
+
+                fixture.Service.Reload();
+                var manager = fixture.Manager();
+
+                var observedEnumerating = false;
+                var observedCardLoading = false;
+                manager.PropertyChanged += (_, args) =>
+                {
+                    if (args.PropertyName == nameof(SceneManagerViewModel.IsEnumerating) && manager.IsEnumerating)
+                    {
+                        observedEnumerating = true;
+                        Check(!manager.IsEmpty, "IsEmpty should remain false while enumerating.");
+                    }
+                };
+                manager.FilteredScenes.CollectionChanged += (_, _) =>
+                {
+                    if (manager.FilteredScenes.Any(card => card.IsLoading))
+                    {
+                        observedCardLoading = true;
+                    }
+                };
+
+                var uiThreadId = Environment.CurrentManagedThreadId;
+                var dispatchedFromBackground = 0;
+                await manager.RefreshScenesAsync(
+                    dispatchToUi: action =>
+                    {
+                        if (Environment.CurrentManagedThreadId != uiThreadId)
+                        {
+                            Interlocked.Increment(ref dispatchedFromBackground);
+                        }
+
+                        action();
+                        return Task.CompletedTask;
+                    },
+                    showEnumerationSkeleton: true);
+
+                Check(dispatchedFromBackground > 0, "RefreshScenesAsync did not execute enumeration/loading off the calling thread.");
+                Check(observedEnumerating, "Manager did not enter IsEnumerating skeleton state.");
+                Check(observedCardLoading, "Manager did not expose per-card IsLoading skeleton state.");
+                Check(!manager.IsEnumerating && manager.FilteredScenes.All(card => !card.IsLoading && card.IsLoaded && card.CanInteract),
+                    "Cards did not finish transitioning out of loading state.");
+                Check(File.Exists(legacyMetadataPath), "Legacy scene was not silently migrated to metadata.json.");
+                var legacyCard = manager.FilteredScenes.Single(card => card.Id == legacy.SceneId);
+                Check(legacyCard.Name == "旧版场景" && legacyCard.Description == "来自旧版本"
+                    && legacyCard.Author == "LegacyAuthor" && legacyCard.License == "MIT",
+                    "Migrated legacy scene card metadata did not match.");
+                Check(fixture.Service.LoadErrors.Count == 1, "Corrupt scene folder was not reported in LoadErrors.");
+
+                // Subsequent edit & unchanged save should not falsely schedule preview capture
+                var loadedLegacy = fixture.Service.Load(legacy.SceneId);
+                fixture.Service.QueueSave(loadedLegacy);
+                fixture.Service.FlushPending();
+                Check(!fixture.Service.GetPendingPreviews().Any(item => item.SceneId == legacy.SceneId),
+                    "Unchanged save after async metadata load falsely scheduled a preview capture.");
+            });
+        }).Unwrap();
 
     internal static void RunBackgroundParallax(Action<string, Action> run) =>
         run("Background parallax defaults to 100 percent and saves independently for each scene", () =>
@@ -2473,7 +2556,9 @@ internal static class SceneTests
             package.Position = 0;
             using (var archive = new ZipArchive(package, ZipArchiveMode.Read, leaveOpen: true))
             {
-                Check(archive.Entries.Single().FullName == "scene.json", "A local preview leaked into the exported package.");
+                var entryNames = archive.Entries.Select(entry => entry.FullName).ToHashSet(StringComparer.Ordinal);
+                Check(entryNames.SetEquals(["scene.json", SceneService.MetadataFileName]),
+                    "A local preview leaked into the exported package or metadata.json was missing.");
             }
 
             package.Position = 0;

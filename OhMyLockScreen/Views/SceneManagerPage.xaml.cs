@@ -38,6 +38,7 @@ public sealed partial class SceneManagerPage : Page
     private readonly ILogger<SceneManagerPage> _logger;
     private readonly HashSet<SceneService.PreviewRequest> _failedPreviews = [];
     private CancellationTokenSource? _previewCancellation;
+    private CancellationTokenSource? _refreshCancellation;
     private readonly DiagnosticService _diagnostics;
     private readonly LockScreenReplacementService _lockScreenReplacement;
     private readonly ScenePackageImportQueue _importQueue;
@@ -45,8 +46,10 @@ public sealed partial class SceneManagerPage : Page
     private readonly WallpaperEngineImportService _wallpaperEngineImport;
     private readonly SemaphoreSlim _dialogGate = new(1, 1);
     private Window? _window;
+    private CoreDispatcher? _dispatcher;
     private bool _loaded;
     private bool _processingImportQueue;
+    private bool _suppressServiceChangeRefresh;
     private int _lockScreenStatusRequest;
     private bool? _lastLockScreenEnabled;
     private CancellationTokenSource? _wallpaperEngineImportCancellation;
@@ -84,6 +87,7 @@ public sealed partial class SceneManagerPage : Page
         _loaded = true;
         var trackColdStart = StartupTelemetry.TryMarkPageLoaded(nameof(SceneManagerPage));
         _window = Window.Current;
+        _dispatcher = _window.CoreWindow.Dispatcher;
         _lastLockScreenEnabled = null;
         _navigation = SystemNavigationManager.GetForCurrentView();
         _navigation.AppViewBackButtonVisibility = AppViewBackButtonVisibility.Collapsed;
@@ -98,44 +102,17 @@ public sealed partial class SceneManagerPage : Page
         _scenes.ActiveSceneChanged += OnSceneServiceChanged;
         _importQueue.PendingChanged += OnPendingImportsChanged;
         _listMotion.Attach(_window.CoreWindow.Dispatcher);
+        _refreshCancellation = new CancellationTokenSource();
 
-        try
+        _ = RefreshLockScreenStatusAsync();
+        await RefreshScenesAsync(showErrors: true, showEnumerationSkeleton: false, trackColdStart: trackColdStart);
+        if (!_loaded)
         {
-            using (trackColdStart ? StartupTelemetry.BeginStage(StartupTelemetry.StageEditorScenesRefresh, "Refresh scenes list") : default)
-            {
-                ViewModel.RefreshScenes();
-            }
-
-            if (trackColdStart)
-            {
-                StartupTelemetry.SetData("startup.editor.scene_count", ViewModel.FilteredScenes.Count);
-                StartupTelemetry.SetData("startup.editor.load_error_count", _scenes.LoadErrors.Count);
-            }
-
-            _listMotion.QueueRealizedCardsEntrance();
-            if (_scenes.LoadErrors.Count > 0)
-            {
-                ShowMessage("部分场景未能加载", string.Join(Environment.NewLine, _scenes.LoadErrors), InfoBarSeverity.Warning);
-            }
-        }
-        catch (Exception exception)
-        {
-            ShowError(exception);
-        }
-        finally
-        {
-            if (trackColdStart)
-            {
-                StartupTelemetry.Complete(
-                    StartupTelemetry.OutcomeOk,
-                    Sentry.SpanStatus.Ok,
-                    logger: IAppHost.TryGetService<ILogger<App>>());
-            }
+            return;
         }
 
         _ = ProcessPendingImportsAsync();
         QueuePreviewCapture();
-        await RefreshLockScreenStatusAsync();
     }
 
     private void OnUnloaded(object sender, RoutedEventArgs args) => DetachView();
@@ -150,6 +127,10 @@ public sealed partial class SceneManagerPage : Page
         }
 
         _loaded = false;
+        _refreshCancellation?.Cancel();
+        _refreshCancellation?.Dispose();
+        _refreshCancellation = null;
+        ViewModel.CancelRefresh();
         _previewCancellation?.Cancel();
         _previewCancellation = null;
         _failedPreviews.Clear();
@@ -177,6 +158,8 @@ public sealed partial class SceneManagerPage : Page
             _window.CoreWindow.KeyDown -= OnKeyDown;
             _window = null;
         }
+
+        _dispatcher = null;
     }
 
     private async void OnWindowActivated(object sender, WindowActivatedEventArgs args)
@@ -192,7 +175,7 @@ public sealed partial class SceneManagerPage : Page
         if (_loaded && args.VirtualKey == VirtualKey.F5)
         {
             args.Handled = true;
-            ReloadScenes();
+            _ = ReloadScenesAsync();
         }
     }
 
@@ -231,23 +214,13 @@ public sealed partial class SceneManagerPage : Page
 
     private async void OnSceneServiceChanged(object? sender, SceneChangedEventArgs args)
     {
-        await OnViewAsync(() =>
+        if (!_loaded || _wallpaperEngineImportCancellation != null || _suppressServiceChangeRefresh)
         {
-            if (_wallpaperEngineImportCancellation != null)
-            {
-                return;
-            }
+            return;
+        }
 
-            try
-            {
-                ViewModel.RefreshScenes();
-                QueuePreviewCapture();
-            }
-            catch (Exception exception)
-            {
-                ShowError(exception);
-            }
-        });
+        await RefreshScenesAsync(showErrors: false, showEnumerationSkeleton: false);
+        await OnViewAsync(QueuePreviewCapture);
     }
 
     private void QueuePreviewCapture()
@@ -338,20 +311,21 @@ public sealed partial class SceneManagerPage : Page
     private async Task OnViewAsync(Action action)
     {
         var window = _window;
-        if (!_loaded || window == null)
+        var dispatcher = _dispatcher;
+        if (!_loaded || window == null || dispatcher == null)
         {
             return;
         }
 
         try
         {
-            if (window.CoreWindow.Dispatcher.HasThreadAccess)
+            if (dispatcher.HasThreadAccess)
             {
                 action();
             }
             else
             {
-                await window.CoreWindow.Dispatcher.RunAsync(CoreDispatcherPriority.Normal, () =>
+                await dispatcher.RunAsync(CoreDispatcherPriority.Normal, () =>
                 {
                     if (_loaded && ReferenceEquals(_window, window))
                     {
@@ -362,19 +336,89 @@ public sealed partial class SceneManagerPage : Page
         }
         catch (Exception exception)
         {
-            System.Diagnostics.Debug.WriteLine($"无法刷新场景管理器：{exception}");
+            _logger.LogWarning(exception, "无法切回 UI 线程刷新场景管理器");
         }
     }
 
-    private void ReloadScenes() => TryAction(() =>
+    private async Task RefreshScenesAsync(
+        bool showErrors,
+        bool showEnumerationSkeleton,
+        bool trackColdStart = false)
     {
-        _scenes.Reload();
-        ViewModel.RefreshScenes();
-        if (_scenes.LoadErrors.Count > 0)
+        var token = _refreshCancellation?.Token ?? CancellationToken.None;
+        var hadCardsBeforeRefresh = ViewModel.FilteredScenes.Count > 0 && !showEnumerationSkeleton;
+        try
         {
-            ShowMessage("部分场景未能加载", string.Join(Environment.NewLine, _scenes.LoadErrors), InfoBarSeverity.Warning);
+            using (trackColdStart ? StartupTelemetry.BeginStage(StartupTelemetry.StageEditorScenesRefresh, "Refresh scenes list") : default)
+            {
+                await ViewModel.RefreshScenesAsync(OnViewAsync, showEnumerationSkeleton, token);
+            }
+
+            await OnViewAsync(() =>
+            {
+                if (token.IsCancellationRequested)
+                {
+                    return;
+                }
+
+                if (trackColdStart)
+                {
+                    StartupTelemetry.SetData("startup.editor.scene_count", ViewModel.FilteredScenes.Count);
+                    StartupTelemetry.SetData("startup.editor.load_error_count", _scenes.LoadErrors.Count);
+                }
+
+                if (hadCardsBeforeRefresh)
+                {
+                    _listMotion.QueueRealizedCardsEntrance();
+                }
+
+                if (showErrors && _scenes.LoadErrors.Count > 0)
+                {
+                    ShowMessage("部分场景未能加载", string.Join(Environment.NewLine, _scenes.LoadErrors), InfoBarSeverity.Warning);
+                }
+            });
         }
-    });
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+        }
+        catch (Exception exception)
+        {
+            await OnViewAsync(() => ShowError(exception));
+        }
+        finally
+        {
+            if (trackColdStart)
+            {
+                StartupTelemetry.Complete(
+                    StartupTelemetry.OutcomeOk,
+                    Sentry.SpanStatus.Ok,
+                    logger: IAppHost.TryGetService<ILogger<App>>());
+            }
+        }
+    }
+
+    private async Task ReloadScenesAsync()
+    {
+        try
+        {
+            _suppressServiceChangeRefresh = true;
+            try
+            {
+                _scenes.Reload();
+            }
+            finally
+            {
+                _suppressServiceChangeRefresh = false;
+            }
+
+            await RefreshScenesAsync(showErrors: true, showEnumerationSkeleton: true);
+            await OnViewAsync(QueuePreviewCapture);
+        }
+        catch (Exception exception)
+        {
+            await OnViewAsync(() => ShowError(exception));
+        }
+    }
 
     private async void OnCreateSceneClick(object sender, RoutedEventArgs args)
     {
@@ -515,6 +559,11 @@ public sealed partial class SceneManagerPage : Page
             });
         }
 
+        if (!cancellation.IsCancellationRequested && _loaded)
+        {
+            await RefreshScenesAsync(showErrors: false, showEnumerationSkeleton: false);
+        }
+
         await OnViewAsync(() =>
         {
             if (cancellation.IsCancellationRequested)
@@ -522,7 +571,6 @@ public sealed partial class SceneManagerPage : Page
                 return;
             }
 
-            ViewModel.RefreshScenes();
             QueuePreviewCapture();
             var imported = items.Count - failures.Count;
             if (imported > 0)

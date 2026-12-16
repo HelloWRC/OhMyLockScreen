@@ -23,7 +23,9 @@
 
 ## 场景管理与静态壁纸
 
-- `SceneService` 采用场景列表懒加载：`Initialize()`、`Reload()` 与单场景按 ID 操作（锁屏加载活跃场景、资产目录解析等）在已配置有效 `ActiveSceneId` 路径时不扫描全部场景目录，仅在编辑器读取 `GetScenes()` / `LoadErrors` 或活跃场景缺失需兜底时才全量扫描并构建场景列表。
+- 场景元数据独立持久化在场景目录的 `metadata.json`（`SceneMetadata`），并与 `SceneSettings` 共同实现 `ISceneMetadata` 以保持兼容。写入场景（新建、保存、复制、导入及 `.omls` 导出）默认同步写入 `metadata.json`；读取时优先读取 `metadata.json`，不存在或损坏时回退读取 `scene.json` 并静默生成 `metadata.json`。
+- `SceneService` 采用场景列表懒加载：`Initialize()`、`Reload()` 与单场景按 ID 操作（锁屏加载活跃场景、资产目录解析等）在已配置有效 `ActiveSceneId` 路径时不扫描全部场景目录，仅在管理器异步枚举、读取 `GetScenes()` / `LoadErrors` 或活跃场景缺失需兜底时才扫描场景列表。
+- 桌面场景管理器采用两阶段异步刷新：阶段一后台异步枚举场景 ID 与预览索引并在内容区显示占位骨架屏；阶段二渲染卡片集合，未缓存卡片显示单卡骨架屏（禁用交互），后台限流并发异步加载 `SceneMetadata` 并在完成后逐卡展示真实信息。
 - 场景编辑项与启用的锁屏场景独立选择；已启用场景支持重命名或复制，删除前必须先启用另一个场景。
 - 场景管理器顶部导航条复用 UWP 原生 `Pivot`。
 - 静态壁纸模式未指定图片资产时，由 `ScenePresenter` 在加载及窗口重新激活时读取当前系统锁屏壁纸；静态壁纸与视频背景共用背景视口的退场与视差动画。

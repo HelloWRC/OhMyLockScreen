@@ -8,7 +8,7 @@ using OhMyLockScreen.Shared.Models.FeatureHost;
 
 namespace OhMyLockScreen.Shared.Models.Scene;
 
-public partial class SceneSettings : ObservableObject, IFeatureContainer, INode
+public partial class SceneSettings : ObservableObject, IFeatureContainer, INode, ISceneMetadata
 {
     [JsonIgnore]
     public Guid NodeId

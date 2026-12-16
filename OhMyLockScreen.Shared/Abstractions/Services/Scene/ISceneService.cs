@@ -25,6 +25,10 @@ public interface ISceneService
     void Initialize();
     void Reload();
     IReadOnlyList<SceneInfo> GetScenes();
+    SceneInfo? TryGetCachedSceneInfo(Guid id);
+    Task<IReadOnlyList<Guid>> EnumerateSceneIdsAsync(CancellationToken cancellationToken = default);
+    Task<SceneInfo?> LoadSceneInfoAsync(Guid id, CancellationToken cancellationToken = default);
+    IReadOnlyList<SceneInfo> CompleteAsyncSceneListLoad();
     string GetSceneDirectory(Guid id);
     bool HasPendingChanges(Guid id);
     Exception? GetSaveError(Guid id);

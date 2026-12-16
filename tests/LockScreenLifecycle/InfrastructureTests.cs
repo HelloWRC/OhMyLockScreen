@@ -2460,6 +2460,10 @@ internal static class InfrastructureTests
         }
 
         public IReadOnlyList<SceneInfo> GetScenes() => inner.GetScenes();
+        public SceneInfo? TryGetCachedSceneInfo(Guid id) => inner.TryGetCachedSceneInfo(id);
+        public Task<IReadOnlyList<Guid>> EnumerateSceneIdsAsync(CancellationToken cancellationToken = default) => inner.EnumerateSceneIdsAsync(cancellationToken);
+        public Task<SceneInfo?> LoadSceneInfoAsync(Guid id, CancellationToken cancellationToken = default) => inner.LoadSceneInfoAsync(id, cancellationToken);
+        public IReadOnlyList<SceneInfo> CompleteAsyncSceneListLoad() => inner.CompleteAsyncSceneListLoad();
         public string GetSceneDirectory(Guid id) => inner.GetSceneDirectory(id);
         public bool HasPendingChanges(Guid id) => inner.HasPendingChanges(id);
         public Exception? GetSaveError(Guid id) => inner.GetSaveError(id);

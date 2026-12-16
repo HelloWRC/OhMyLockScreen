@@ -1,4 +1,6 @@
+using System.Text.Json;
 using Microsoft.Extensions.Logging;
+using OhMyLockScreen.Shared.Abstractions.Models.Scene;
 using OhMyLockScreen.Shared.Abstractions.Services.Scene;
 using OhMyLockScreen.Shared.Extensions.Scene;
 using OhMyLockScreen.Shared.Helpers;
@@ -8,7 +10,12 @@ namespace OhMyLockScreen.Services.Scene;
 /// <summary>只保留摘要与不可变的序列化快照，不跨视图共享可变模型或 UI 对象。</summary>
 public sealed partial class SceneService : ISceneService, IDisposable
 {
+    internal const string MetadataFileName = "metadata.json";
     private const string SceneImportTemporaryPrefix = ".scene-import-";
+    private static readonly JsonSerializerOptions MetadataSerializerOptions = new()
+    {
+        WriteIndented = true
+    };
     private static readonly TimeSpan[] DefaultSnapshotRetryDelays =
     [
         TimeSpan.FromMilliseconds(20),
@@ -29,6 +36,7 @@ public sealed partial class SceneService : ISceneService, IDisposable
     private readonly Dictionary<Guid, byte[]> _savedSnapshots = [];
     private readonly Dictionary<Guid, Exception> _saveErrors = [];
     private readonly List<string> _loadErrors = [];
+    private readonly HashSet<string> _loadErrorFolders = new(StringComparer.OrdinalIgnoreCase);
     private readonly Timer _saveTimer;
     private bool _initialized;
     private bool _sceneListLoaded;
@@ -118,7 +126,191 @@ public sealed partial class SceneService : ISceneService, IDisposable
         {
             EnsureReady();
             EnsureSceneListLoaded();
-            return _scenes.Values.OrderBy(scene => scene.Name, StringComparer.CurrentCulture).ThenBy(scene => scene.Id).ToArray();
+            return GetOrderedScenesLocked();
+        }
+    }
+
+    public SceneInfo? TryGetCachedSceneInfo(Guid id)
+    {
+        if (id == Guid.Empty)
+        {
+            return null;
+        }
+
+        lock (_sync)
+        {
+            return _scenes.GetValueOrDefault(id);
+        }
+    }
+
+    public async Task<IReadOnlyList<Guid>> EnumerateSceneIdsAsync(CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        lock (_sync)
+        {
+            EnsureReady();
+            if (_sceneListLoaded)
+            {
+                return GetOrderedScenesLocked().Select(scene => scene.Id).ToArray();
+            }
+        }
+
+        var scan = await Task.Run(() =>
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            Directory.CreateDirectory(ScenesPath);
+            var ids = new List<Guid>();
+            var invalidFolders = new List<(string FolderName, string Message)>();
+            foreach (var directory in Directory.EnumerateDirectories(ScenesPath).Order(StringComparer.Ordinal))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var folderName = Path.GetFileName(directory);
+                if (folderName.StartsWith(SceneImportTemporaryPrefix, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                var path = Path.Combine(directory, "scene.json");
+                if (!File.Exists(path))
+                {
+                    continue;
+                }
+
+                try
+                {
+                    if ((File.GetAttributes(directory) & FileAttributes.ReparsePoint) != 0)
+                    {
+                        throw new IOException("场景目录不能是链接。");
+                    }
+
+                    if (!Guid.TryParseExact(folderName, "N", out var id) || id == Guid.Empty)
+                    {
+                        throw new InvalidDataException("场景标识与文件名不一致。");
+                    }
+
+                    ids.Add(id);
+                }
+                catch (Exception exception)
+                {
+                    invalidFolders.Add((folderName, exception.Message));
+                    _logger.LogError(exception, "无法加载场景：{Path}", path);
+                }
+            }
+
+            var previews = ScanPreviewDirectory();
+            return (Ids: ids, InvalidFolders: invalidFolders, Previews: previews);
+        }, cancellationToken).ConfigureAwait(false);
+
+        lock (_sync)
+        {
+            EnsureReady();
+            SetScannedPreviews(scan.Previews.Files, scan.Previews.Pending);
+            foreach (var (folderName, message) in scan.InvalidFolders)
+            {
+                RecordLoadErrorLocked(folderName, message);
+            }
+
+            var ordered = new List<Guid>(scan.Ids.Count + _scenes.Count);
+            var seen = new HashSet<Guid>();
+            foreach (var id in scan.Ids)
+            {
+                if (seen.Add(id))
+                {
+                    ordered.Add(id);
+                }
+            }
+
+            foreach (var id in _scenes.Keys)
+            {
+                if (seen.Add(id))
+                {
+                    ordered.Add(id);
+                }
+            }
+
+            return ordered;
+        }
+    }
+
+    public async Task<SceneInfo?> LoadSceneInfoAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        if (id == Guid.Empty)
+        {
+            return null;
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        string directory;
+        string scenePath;
+        string metadataPath;
+        lock (_sync)
+        {
+            EnsureReady();
+            if (_scenes.TryGetValue(id, out var cached))
+            {
+                ApplyScannedPreviewForScene(id, cached);
+                return cached;
+            }
+
+            directory = GetDirectory(id);
+            scenePath = Path.Combine(directory, "scene.json");
+            metadataPath = Path.Combine(directory, MetadataFileName);
+        }
+
+        SceneMetadata? metadata = null;
+        string? errorMessage = null;
+        try
+        {
+            metadata = await LoadSceneMetadataFromDiskAsync(id, directory, scenePath, metadataPath, cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception exception)
+        {
+            errorMessage = exception.Message;
+            _logger.LogError(exception, "无法加载场景：{Path}", scenePath);
+        }
+
+        lock (_sync)
+        {
+            EnsureReady();
+            if (_scenes.TryGetValue(id, out var existing))
+            {
+                ApplyScannedPreviewForScene(id, existing);
+                return existing;
+            }
+
+            if (metadata == null)
+            {
+                if (errorMessage != null)
+                {
+                    RecordLoadErrorLocked(id.ToString("N"), errorMessage);
+                }
+
+                return null;
+            }
+
+            var info = metadata.ToSceneInfo();
+            _scenes.Add(id, info);
+            ApplyScannedPreviewForScene(id, info);
+            return info;
+        }
+    }
+
+    public IReadOnlyList<SceneInfo> CompleteAsyncSceneListLoad()
+    {
+        lock (_sync)
+        {
+            EnsureReady();
+            if (!_sceneListLoaded)
+            {
+                FinalizeSceneListLocked();
+            }
+
+            return GetOrderedScenesLocked();
         }
     }
 
@@ -139,9 +331,12 @@ public sealed partial class SceneService : ISceneService, IDisposable
             _scenes.Clear();
             _previewRequests.Clear();
             _previewFiles.Clear();
+            _scannedPreviewFiles = null;
+            _scannedPendingPreviews = null;
             _savedSnapshots.Clear();
             _saveErrors.Clear();
             _loadErrors.Clear();
+            _loadErrorFolders.Clear();
             _sceneListLoaded = false;
             Directory.CreateDirectory(ScenesPath);
             EnsureActiveSceneAvailable();
@@ -190,6 +385,17 @@ public sealed partial class SceneService : ISceneService, IDisposable
                 throw new InvalidDataException("场景文件的标识发生了变化。");
             }
 
+            var metadataPath = GetMetadataPath(id);
+            if (TryReadMetadataFile(metadataPath, id, out var metadata) && metadata != null)
+            {
+                metadata.ApplyTo(scene);
+            }
+
+            if (!_savedSnapshots.ContainsKey(id))
+            {
+                _savedSnapshots[id] = Serialize(scene);
+            }
+
             return scene;
         }
     }
@@ -223,7 +429,8 @@ public sealed partial class SceneService : ISceneService, IDisposable
         lock (_sync)
         {
             EnsureReady();
-            WriteSnapshot(scene.SceneId, Serialize(scene));
+            var metadata = SceneMetadata.From(scene);
+            WriteSnapshot(scene.SceneId, Serialize(scene), metadata);
             _scenes.Add(scene.SceneId, CreateInfo(scene));
             SchedulePreview(scene.SceneId);
         }
@@ -328,7 +535,10 @@ public sealed partial class SceneService : ISceneService, IDisposable
             {
                 try
                 {
-                    WriteSnapshot(id, snapshot);
+                    var metadata = _scenes.TryGetValue(id, out var info)
+                        ? SceneMetadata.From(info)
+                        : ReadMetadataFromSceneBytes(snapshot, id);
+                    WriteSnapshot(id, snapshot, metadata);
                     _pending.Remove(id);
                     _saveErrors.Remove(id);
                     SchedulePreview(id);
@@ -356,7 +566,7 @@ public sealed partial class SceneService : ISceneService, IDisposable
         }
     }
 
-    private void WriteSnapshot(Guid id, byte[] snapshot)
+    private void WriteSnapshot(Guid id, byte[] snapshot, SceneMetadata metadata)
     {
         var path = GetPath(id);
         Directory.CreateDirectory(GetDirectory(id));
@@ -382,6 +592,44 @@ public sealed partial class SceneService : ISceneService, IDisposable
         finally
         {
             TryDeleteTemporaryFile(temporaryPath);
+        }
+
+        WriteMetadataFile(GetMetadataPath(id), SerializeMetadata(metadata));
+    }
+
+    private void WriteMetadataFile(string metadataPath, byte[] payload)
+    {
+        var temporaryPath = metadataPath + ".tmp";
+        try
+        {
+            ExecuteWithTransientFileRetry(
+                () =>
+                {
+                    using var stream = new FileStream(temporaryPath, FileMode.Create, FileAccess.Write, FileShare.None);
+                    stream.Write(payload);
+                    stream.Flush(flushToDisk: true);
+                },
+                canRetry: () => !Directory.Exists(temporaryPath));
+
+            ExecuteWithTransientFileRetry(
+                () => ReplaceSnapshotFile(temporaryPath, metadataPath),
+                canRetry: () => !Directory.Exists(metadataPath));
+        }
+        finally
+        {
+            TryDeleteTemporaryFile(temporaryPath);
+        }
+    }
+
+    private void TryWriteMetadataSilently(string metadataPath, SceneMetadata metadata)
+    {
+        try
+        {
+            WriteMetadataFile(metadataPath, SerializeMetadata(metadata));
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            _logger.LogWarning(exception, "静默写入场景元数据文件失败：{Path}", metadataPath);
         }
     }
 
@@ -469,6 +717,8 @@ public sealed partial class SceneService : ISceneService, IDisposable
     }
 
     private string GetPath(Guid id) => Path.Combine(GetDirectory(id), "scene.json");
+    private string GetMetadataPath(Guid id) => Path.Combine(GetDirectory(id), MetadataFileName);
+
     private static void CopyResources(string source, string destination)
     {
         Directory.CreateDirectory(destination);
@@ -476,6 +726,7 @@ public sealed partial class SceneService : ISceneService, IDisposable
         {
             var name = Path.GetFileName(entry);
             if (name is "scene.json" or "scene.json.bak" or "scene.json.tmp"
+                or MetadataFileName or "metadata.json.bak" or "metadata.json.tmp"
                 || name.StartsWith(SceneBlobStorageService.TemporaryFilePrefix, StringComparison.Ordinal))
             {
                 continue;
@@ -505,13 +756,147 @@ public sealed partial class SceneService : ISceneService, IDisposable
         return stream.ToArray();
     }
 
-    private static SceneInfo CreateInfo(SceneSettings scene) => new(
-        scene.SceneId,
-        scene.Name,
-        scene.Description ?? string.Empty,
-        scene.Author ?? string.Empty,
-        scene.License ?? string.Empty,
-        string.IsNullOrWhiteSpace(scene.PreviewImageBlobId) ? null : scene.PreviewImageBlobId);
+    private static byte[] SerializeMetadata(SceneMetadata metadata) =>
+        JsonSerializer.SerializeToUtf8Bytes(metadata, MetadataSerializerOptions);
+
+    private static SceneInfo CreateInfo(ISceneMetadata metadata) => new(
+        metadata.SceneId,
+        metadata.Name ?? string.Empty,
+        metadata.Description ?? string.Empty,
+        metadata.Author ?? string.Empty,
+        metadata.License ?? string.Empty,
+        string.IsNullOrWhiteSpace(metadata.PreviewImageBlobId) ? null : metadata.PreviewImageBlobId);
+
+    private static bool TryReadMetadataFile(string metadataPath, Guid expectedId, out SceneMetadata? metadata)
+    {
+        metadata = null;
+        if (!File.Exists(metadataPath))
+        {
+            return false;
+        }
+
+        try
+        {
+            var bytes = File.ReadAllBytes(metadataPath);
+            var parsed = JsonSerializer.Deserialize<SceneMetadata>(bytes, MetadataSerializerOptions);
+            if (parsed == null || parsed.SceneId != expectedId || expectedId == Guid.Empty)
+            {
+                return false;
+            }
+
+            metadata = SceneMetadata.From(parsed);
+            return true;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException)
+        {
+            return false;
+        }
+    }
+
+    private async Task<SceneMetadata?> LoadSceneMetadataFromDiskAsync(
+        Guid id,
+        string directory,
+        string scenePath,
+        string metadataPath,
+        CancellationToken cancellationToken)
+    {
+        if (!File.Exists(scenePath))
+        {
+            return null;
+        }
+
+        if ((File.GetAttributes(directory) & FileAttributes.ReparsePoint) != 0)
+        {
+            throw new IOException("场景目录不能是链接。");
+        }
+
+        if (File.Exists(metadataPath))
+        {
+            try
+            {
+                var metadataBytes = await File.ReadAllBytesAsync(metadataPath, cancellationToken).ConfigureAwait(false);
+                var parsed = JsonSerializer.Deserialize<SceneMetadata>(metadataBytes, MetadataSerializerOptions);
+                if (parsed != null && parsed.SceneId == id && id != Guid.Empty)
+                {
+                    return SceneMetadata.From(parsed);
+                }
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException)
+            {
+                _logger.LogWarning(exception, "读取场景元数据文件失败，回退至 scene.json：{Path}", metadataPath);
+            }
+        }
+
+        SceneMetadata migrated;
+        try
+        {
+            var sceneBytes = await File.ReadAllBytesAsync(scenePath, cancellationToken).ConfigureAwait(false);
+            migrated = ReadMetadataFromSceneBytes(sceneBytes, id);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception) when (File.Exists(scenePath + ".bak"))
+        {
+            var backupPath = scenePath + ".bak";
+            var backupBytes = await File.ReadAllBytesAsync(backupPath, cancellationToken).ConfigureAwait(false);
+            migrated = ReadMetadataFromSceneBytes(backupBytes, id);
+            File.Copy(backupPath, scenePath, overwrite: true);
+        }
+
+        TryWriteMetadataSilently(metadataPath, migrated);
+        return migrated;
+    }
+
+    private static SceneMetadata ReadMetadataFromSceneBytes(byte[] sceneBytes, Guid expectedId)
+    {
+        using var document = JsonDocument.Parse(sceneBytes);
+        var root = document.RootElement;
+        if (root.ValueKind != JsonValueKind.Object)
+        {
+            throw new InvalidDataException("场景文件格式无效。");
+        }
+
+        if (!root.TryGetProperty(nameof(SceneSettings.SceneId), out var idElement)
+            || idElement.ValueKind != JsonValueKind.String
+            || !Guid.TryParse(idElement.GetString(), out var parsedId)
+            || parsedId != expectedId
+            || parsedId == Guid.Empty)
+        {
+            throw new InvalidDataException("场景标识与文件名不一致。");
+        }
+
+        return new SceneMetadata
+        {
+            SceneId = parsedId,
+            Name = ReadJsonString(root, nameof(SceneSettings.Name), "新场景"),
+            Description = ReadJsonString(root, nameof(SceneSettings.Description), string.Empty),
+            Author = ReadJsonString(root, nameof(SceneSettings.Author), string.Empty),
+            License = ReadJsonString(root, nameof(SceneSettings.License), string.Empty),
+            PreviewImageBlobId = ReadNullableJsonString(root, nameof(SceneSettings.PreviewImageBlobId))
+        };
+    }
+
+    private static string ReadJsonString(JsonElement root, string propertyName, string fallback) =>
+        root.TryGetProperty(propertyName, out var value) && value.ValueKind == JsonValueKind.String
+            ? value.GetString() ?? fallback
+            : fallback;
+
+    private static string? ReadNullableJsonString(JsonElement root, string propertyName)
+    {
+        if (!root.TryGetProperty(propertyName, out var value) || value.ValueKind != JsonValueKind.String)
+        {
+            return null;
+        }
+
+        var text = value.GetString();
+        return string.IsNullOrWhiteSpace(text) ? null : text;
+    }
 
     private static string ValidateName(string name) => string.IsNullOrWhiteSpace(name) ? throw new ArgumentException("场景名称不能为空。", nameof(name)) : name.Trim();
     private void EnsureReady()
@@ -575,26 +960,47 @@ public sealed partial class SceneService : ISceneService, IDisposable
                     throw new IOException("场景目录不能是链接。");
                 }
 
-                var scene = ConfigureFileHelper.LoadConfigUnWrapped<SceneSettings>(path);
-                if (!Guid.TryParseExact(folderName, "N", out var id) || id != scene.SceneId || id == Guid.Empty)
+                if (!Guid.TryParseExact(folderName, "N", out var id) || id == Guid.Empty)
                 {
                     throw new InvalidDataException("场景标识与文件名不一致。");
                 }
 
-                _scenes.Add(id, CreateInfo(scene));
-                _savedSnapshots[id] = Serialize(scene);
+                var metadataPath = Path.Combine(directory, MetadataFileName);
+                if (TryReadMetadataFile(metadataPath, id, out var metadata) && metadata != null)
+                {
+                    _scenes.Add(id, metadata.ToSceneInfo());
+                }
+                else
+                {
+                    var scene = ConfigureFileHelper.LoadConfigUnWrapped<SceneSettings>(path);
+                    if (id != scene.SceneId)
+                    {
+                        throw new InvalidDataException("场景标识与文件名不一致。");
+                    }
+
+                    var migrated = SceneMetadata.From(scene);
+                    _scenes.Add(id, migrated.ToSceneInfo());
+                    _savedSnapshots[id] = Serialize(scene);
+                    TryWriteMetadataSilently(metadataPath, migrated);
+                }
             }
             catch (Exception exception)
             {
-                _loadErrors.Add($"{folderName}/scene.json：{exception.Message}");
+                RecordLoadErrorLocked(folderName, exception.Message);
                 _logger.LogError(exception, "无法加载场景：{Path}", path);
             }
         }
 
+        FinalizeSceneListLocked();
+    }
+
+    private void FinalizeSceneListLocked()
+    {
         if (_scenes.Count == 0)
         {
             var scene = DefaultSceneFactory.Create("默认", includeTemplateMetadata: true);
-            WriteSnapshot(scene.SceneId, Serialize(scene));
+            var metadata = SceneMetadata.From(scene);
+            WriteSnapshot(scene.SceneId, Serialize(scene), metadata);
             _scenes.Add(scene.SceneId, CreateInfo(scene));
             SchedulePreview(scene.SceneId);
         }
@@ -613,6 +1019,17 @@ public sealed partial class SceneService : ISceneService, IDisposable
         }
 
         _sceneListLoaded = true;
+    }
+
+    private IReadOnlyList<SceneInfo> GetOrderedScenesLocked() =>
+        _scenes.Values.OrderBy(scene => scene.Name, StringComparer.CurrentCulture).ThenBy(scene => scene.Id).ToArray();
+
+    private void RecordLoadErrorLocked(string folderName, string message)
+    {
+        if (_loadErrorFolders.Add(folderName))
+        {
+            _loadErrors.Add($"{folderName}/scene.json：{message}");
+        }
     }
 
     private bool HasSceneEntry(Guid id) =>

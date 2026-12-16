@@ -25,6 +25,7 @@ public sealed partial class SceneService
         FlushPending();
 
         byte[] sceneBytes;
+        byte[] metadataBytes;
         List<(string EntryPath, string FilePath)> files;
         lock (_sync)
         {
@@ -33,6 +34,12 @@ public sealed partial class SceneService
             sceneBytes = _pending.TryGetValue(id, out var pending)
                 ? pending
                 : File.ReadAllBytes(GetPath(id));
+            var metadata = _scenes.TryGetValue(id, out var info)
+                ? SceneMetadata.From(info)
+                : TryReadMetadataFile(GetMetadataPath(id), id, out var fileMetadata) && fileMetadata != null
+                    ? fileMetadata
+                    : ReadMetadataFromSceneBytes(sceneBytes, id);
+            metadataBytes = SerializeMetadata(metadata);
             files = CollectExportFiles(directory);
         }
 
@@ -41,6 +48,12 @@ public sealed partial class SceneService
         await using (var entryStream = await sceneEntry.OpenAsync(cancellationToken).ConfigureAwait(false))
         {
             await entryStream.WriteAsync(sceneBytes, cancellationToken).ConfigureAwait(false);
+        }
+
+        var metadataEntry = archive.CreateEntry(MetadataFileName, PackageCompressionLevel);
+        await using (var entryStream = await metadataEntry.OpenAsync(cancellationToken).ConfigureAwait(false))
+        {
+            await entryStream.WriteAsync(metadataBytes, cancellationToken).ConfigureAwait(false);
         }
 
         foreach (var (entryPath, filePath) in files)
@@ -103,10 +116,11 @@ public sealed partial class SceneService
                 scene.RegenerateNodeIds();
                 scene.Name = string.IsNullOrWhiteSpace(scene.Name) ? "导入的场景" : scene.Name.Trim();
                 var snapshot = Serialize(scene);
+                var metadata = SceneMetadata.From(scene);
                 var info = CreateInfo(scene);
 
                 stagingDirectory = Path.Combine(ScenesPath, $"{SceneImportTemporaryPrefix}{Guid.NewGuid():N}");
-                await StageImportedSceneAsync(stagingDirectory, resourceEntries, snapshot, cancellationToken);
+                await StageImportedSceneAsync(stagingDirectory, resourceEntries, snapshot, SerializeMetadata(metadata), cancellationToken);
 
                 CommitImportedScene(stagingDirectory, snapshot, info);
                 stagingDirectory = null;
@@ -180,7 +194,9 @@ public sealed partial class SceneService
     internal void CommitPreparedScene(string directory, SceneSettings scene)
     {
         var snapshot = Serialize(scene);
+        var metadata = SceneMetadata.From(scene);
         File.WriteAllBytes(Path.Combine(directory, "scene.json"), snapshot);
+        File.WriteAllBytes(Path.Combine(directory, MetadataFileName), SerializeMetadata(metadata));
         CommitImportedScene(directory, snapshot, CreateInfo(scene));
     }
 
@@ -288,7 +304,8 @@ public sealed partial class SceneService
     private static bool ShouldSkipExportEntry(string sceneDirectory, string currentDirectory, string name)
     {
         if (string.Equals(sceneDirectory, currentDirectory, StringComparison.OrdinalIgnoreCase)
-            && name is "scene.json" or "scene.json.bak" or "scene.json.tmp")
+            && name is "scene.json" or "scene.json.bak" or "scene.json.tmp"
+                or MetadataFileName or "metadata.json.bak" or "metadata.json.tmp")
         {
             return true;
         }
@@ -336,7 +353,8 @@ public sealed partial class SceneService
             return true;
         }
 
-        if (segments.Length == 1 && segments[0].ToLowerInvariant() is "scene.json.bak" or "scene.json.tmp")
+        if (segments.Length == 1 && segments[0].ToLowerInvariant() is "scene.json.bak" or "scene.json.tmp"
+            or MetadataFileName or "metadata.json.bak" or "metadata.json.tmp")
         {
             return true;
         }
@@ -397,6 +415,7 @@ public sealed partial class SceneService
         string stagingDirectory,
         List<(ZipArchiveEntry Entry, string[] Segments, bool IsBlob)> resourceEntries,
         byte[] snapshot,
+        byte[] metadataBytes,
         CancellationToken cancellationToken)
     {
         Directory.CreateDirectory(stagingDirectory);
@@ -416,6 +435,7 @@ public sealed partial class SceneService
         }
 
         await File.WriteAllBytesAsync(Path.Combine(stagingDirectory, "scene.json"), snapshot, cancellationToken).ConfigureAwait(false);
+        await File.WriteAllBytesAsync(Path.Combine(stagingDirectory, MetadataFileName), metadataBytes, cancellationToken).ConfigureAwait(false);
     }
 
     private static async Task ExtractVerifiedBlobAsync(

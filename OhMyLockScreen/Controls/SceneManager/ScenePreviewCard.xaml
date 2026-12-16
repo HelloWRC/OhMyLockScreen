@@ -105,8 +105,13 @@
             </VisualStateGroup>
         </VisualStateManager.VisualStateGroups>
 
+        <manager:SceneCardSkeleton
+            x:Name="LoadingSkeleton"
+            Visibility="{x:Bind Item.IsLoading, Mode=OneWay, Converter={StaticResource BooleanVisibilityConverter}, FallbackValue=Collapsed}" />
+
         <manager:PreviewCardSurface
             x:Name="Surface"
+            Visibility="{x:Bind Item.IsLoaded, Mode=OneWay, Converter={StaticResource BooleanVisibilityConverter}, FallbackValue=Visible}"
             Title="{x:Bind Item.Name, Mode=OneWay}"
             Description="{x:Bind Item.Description, Mode=OneWay}">
             <manager:PreviewCardSurface.Preview>
