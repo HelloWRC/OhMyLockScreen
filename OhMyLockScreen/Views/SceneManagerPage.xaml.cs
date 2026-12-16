@@ -44,7 +44,6 @@ public sealed partial class SceneManagerPage : Page
     private readonly SceneListMotionController _listMotion;
     private readonly WallpaperEngineImportService _wallpaperEngineImport;
     private readonly SemaphoreSlim _dialogGate = new(1, 1);
-    private readonly HashSet<ToastMessage> _pageToasts = [];
     private Window? _window;
     private bool _loaded;
     private bool _processingImportQueue;
@@ -134,7 +133,6 @@ public sealed partial class SceneManagerPage : Page
         _previewCancellation = null;
         _failedPreviews.Clear();
         _listMotion.Detach();
-        ClearPageToasts();
         _navigation!.BackRequested -= OnBackRequested;
         _navigation = null;
         WallpaperEngineDrawerHost.UnregisterPropertyChangedCallback(DrawerHost.IsDrawerOpenProperty, _drawerCallback);
@@ -487,9 +485,9 @@ public sealed partial class SceneManagerPage : Page
         {
             await OnViewAsync(() =>
             {
+                toast.Close();
                 if (_wallpaperEngineImportCancellation == cancellation)
                 {
-                    toast.Close();
                     ViewModel.IsBusy = false;
                     _wallpaperEngineImportCancellation = null;
                 }
@@ -508,7 +506,7 @@ public sealed partial class SceneManagerPage : Page
             var imported = items.Count - failures.Count;
             if (imported > 0)
             {
-                TrackToast(this.ShowSuccessToastRef($"已导入 {imported} 个 Wallpaper Engine 壁纸场景"));
+                this.ShowSuccessToast($"已导入 {imported} 个 Wallpaper Engine 壁纸场景");
             }
 
             if (failures.Count > 0)
@@ -550,7 +548,7 @@ public sealed partial class SceneManagerPage : Page
                 progressToast.Close();
                 if (_loaded)
                 {
-                    TrackToast(this.ShowSuccessToastRef($"已导入场景：{imported.Name}"));
+                    this.ShowSuccessToast($"已导入场景：{imported.Name}");
                 }
             }
             finally
@@ -806,11 +804,11 @@ public sealed partial class SceneManagerPage : Page
 
         if (imported.Count == 1)
         {
-            TrackToast(this.ShowSuccessToastRef($"已导入场景：{imported[0].Name}"));
+            this.ShowSuccessToast($"已导入场景：{imported[0].Name}");
         }
         else if (imported.Count > 1)
         {
-            TrackToast(this.ShowSuccessToastRef($"已导入 {imported.Count} 个场景"));
+            this.ShowSuccessToast($"已导入 {imported.Count} 个场景");
         }
 
         if (failures.Count == 1 && imported.Count == 0)
@@ -974,7 +972,7 @@ public sealed partial class SceneManagerPage : Page
             Content = discussionsLink
         };
         actionButton.Tag = new ExportedFileToastContext(file, toast);
-        TrackToast(this.ShowToastRef(toast));
+        this.ShowToast(toast);
     }
 
     private async void OnRevealExportedFileClick(object sender, RoutedEventArgs args)
@@ -1039,7 +1037,7 @@ public sealed partial class SceneManagerPage : Page
         TryAction(() =>
         {
             var copy = ViewModel.DuplicateScene(item.Id);
-            TrackToast(this.ShowSuccessToastRef($"已复制场景：{copy.Name}"));
+            this.ShowSuccessToast($"已复制场景：{copy.Name}");
         });
 
     private async void OnCardOpenFolderRequested(object? sender, SceneCardItem item)
@@ -1171,40 +1169,19 @@ public sealed partial class SceneManagerPage : Page
         }
     }
 
-    private void ShowError(Exception exception) => TrackToast(this.ShowErrorToastRef("操作未完成", exception));
+    private void ShowError(Exception exception) => this.ShowErrorToast("操作未完成", exception);
 
     private ToastMessage ShowProgressToast(string message) =>
-        TrackToast(this.ShowToastRef(new ToastMessage(message)
+        this.ShowToastRef(new ToastMessage(message)
         {
             AutoClose = false,
             CanUserClose = false
-        }));
+        });
 
     private ToastMessage ShowMessage(string title, string message, InfoBarSeverity severity = InfoBarSeverity.Error) =>
-        TrackToast(this.ShowToastRef(new ToastMessage(title, message)
+        this.ShowToastRef(new ToastMessage(title, message)
         {
             Severity = severity,
             AutoClose = false
-        }));
-
-    private ToastMessage TrackToast(ToastMessage message)
-    {
-        _pageToasts.RemoveWhere(toast => !toast.IsOpen);
-        _pageToasts.Add(message);
-        return message;
-    }
-
-    private void ClearPageToasts()
-    {
-        foreach (var message in _pageToasts)
-        {
-            message.Close();
-        }
-
-        _pageToasts.Clear();
-        if (_window?.Content is WindowToastHost host)
-        {
-            host.Clear();
-        }
-    }
+        });
 }

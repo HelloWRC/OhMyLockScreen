@@ -3,6 +3,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.UI.Xaml.Controls;
 using OhMyLockScreen.Controls;
 using OhMyLockScreen.Controls.Components;
 using OhMyLockScreen.Models;
@@ -17,6 +18,7 @@ using OhMyLockScreen.Shared.Abstractions.Services.FeatureHost;
 using OhMyLockScreen.Shared.Abstractions.Services.Scene;
 using OhMyLockScreen.Shared.Abstractions.Services.SystemStatus;
 using OhMyLockScreen.Shared.Controls.Scene;
+using OhMyLockScreen.Shared.Controls.UI;
 using OhMyLockScreen.Shared.Helpers;
 using OhMyLockScreen.Shared.Models.Scene;
 using OhMyLockScreen.Shared.Models.SystemStatus;
@@ -24,6 +26,7 @@ using OhMyLockScreen.Shared.Services.FeatureHost;
 using Windows.Devices.Input;
 using Windows.Storage;
 using Windows.UI.Xaml;
+using Windows.UI.Xaml.Controls;
 using Windows.UI.Xaml.Input;
 using Stretch = Windows.UI.Xaml.Media.Stretch;
 using VideoView = OhMyLockScreen.VideoSurface.VideoSurface;
@@ -258,6 +261,64 @@ internal static class VideoComponentTests
             finally
             {
                 capturePresenter.Unload();
+            }
+        });
+
+        run("Software rendering fallback shows a single persistent warning toast for video background and video components", () =>
+        {
+            using var fixture = new Fixture(withBackgroundVideo: true);
+            var host = new WindowToastHost(Window.Current, new Frame());
+            Window.Current.Content = host;
+            try
+            {
+                fixture.Presenter.VisualParent = host;
+
+                fixture.BackgroundView.SetSoftwareRendering(true);
+                fixture.DrainAll();
+                Check(host.Toasts.Messages.Count == 1,
+                    "Expected a warning toast when video background falls back to software rendering.");
+                var toast = host.Toasts.Messages[0];
+                Check(toast.Severity == InfoBarSeverity.Warning && !toast.AutoClose && toast.CanUserClose,
+                    "Software rendering toast must be a user-closable non-auto-closing warning.");
+
+                // 同一场景内视频组件也回退到软件渲染时不重复弹出第二条 toast
+                var component = fixture.MountComponent(new VideoComponentSettings { BlobId = fixture.ComponentBlobId });
+                component.Player.SetSoftwareRendering(true);
+                fixture.DrainAll();
+                Check(host.Toasts.Messages.Count == 1 && ReferenceEquals(host.Toasts.Messages[0], toast),
+                    "Duplicate software rendering warning toast was shown.");
+
+                // 关闭视频背景后，仍有视频组件处于软件渲染，警告应保持显示
+                fixture.Scene.Background.Mode = BackgroundMode.None;
+                fixture.DrainAll();
+                Check(host.Toasts.Messages.Count == 1 && toast.IsOpen,
+                    "Warning toast closed while a video component was still using software rendering.");
+
+                // 卸载视频组件后，场景不再有软件渲染视频，警告自动关闭
+                component.Unload();
+                fixture.DrainAll();
+                Check(!toast.IsOpen && host.Toasts.Messages.Count == 0,
+                    "Warning toast did not close after all software-rendering videos stopped.");
+
+                // 仅存在视频组件回退软件渲染时也应弹出不自动关闭的警告
+                var standalone = fixture.MountComponent(new VideoComponentSettings { BlobId = fixture.ComponentBlobId });
+                standalone.Player.SetSoftwareRendering(true);
+                fixture.DrainAll();
+                Check(host.Toasts.Messages.Count == 1
+                    && host.Toasts.Messages[0].Severity == InfoBarSeverity.Warning
+                    && !host.Toasts.Messages[0].AutoClose,
+                    "Expected a persistent warning toast when a video component falls back to software rendering.");
+
+                // 场景卸载时清理警告
+                fixture.Presenter.Unload();
+                fixture.DrainAll();
+                Check(host.Toasts.Messages.Count == 0,
+                    "Unloading ScenePresenter did not close the software rendering warning toast.");
+            }
+            finally
+            {
+                host.Clear();
+                Window.Current.Content = null;
             }
         });
     }

@@ -127,13 +127,26 @@ namespace OhMyLockScreen.VideoSurface
         public bool IsMuted { get; set; } = true;
         public Stretch Stretch { get; set; } = Stretch.UniformToFill;
         public TimeSpan Position => _clock.Position;
+        public bool IsSoftwareRendering { get; private set; }
 
         public event EventHandler? Opened;
         public event EventHandler<Exception>? Failed;
         public event EventHandler<VideoLoopEventArgs>? LoopBoundary;
         public event EventHandler? Ended;
+        public event EventHandler? SoftwareRenderingChanged;
 
         internal void RaiseOpened() => Opened?.Invoke(this, EventArgs.Empty);
+
+        internal void SetSoftwareRendering(bool active)
+        {
+            if (IsSoftwareRendering == active)
+            {
+                return;
+            }
+
+            IsSoftwareRendering = active;
+            SoftwareRenderingChanged?.Invoke(this, EventArgs.Empty);
+        }
 
         public void Play() => Session?.Play();
         public void Pause() => Session?.Pause();
@@ -146,6 +159,7 @@ namespace OhMyLockScreen.VideoSurface
             _source = null;
             _privateClock.Pause();
             _privateClock.Seek(TimeSpan.Zero);
+            SetSoftwareRendering(false);
         }
 
         private void OnClockChanged() => Session?.OnClockChanged(_clock.Revision);

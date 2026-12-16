@@ -1,6 +1,9 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using Microsoft.UI.Xaml.Controls;
+using OhMyLockScreen.Shared.Controls.UI;
 using OhMyLockScreen.Shared.Models.Scene;
+using OhMyLockScreen.Shared.Models.UI;
 using OhMyLockScreen.VideoSurface;
 using Windows.ApplicationModel;
 using Windows.Storage;
@@ -30,6 +33,8 @@ public sealed partial class ScenePresenter
     private int _backgroundLifetime;
     private long _backgroundRequest;
     private bool _backgroundVideoOpened;
+    private readonly HashSet<object> _softwareRenderingSources = [];
+    private ToastMessage? _softwareRenderingToast;
     private TaskCompletionSource _backgroundReady = CreateCompletedBackgroundReady();
 
     private static TaskCompletionSource CreateCompletedBackgroundReady()
@@ -66,6 +71,8 @@ public sealed partial class ScenePresenter
         BackgroundVideo.Failed += OnBackgroundFailed;
         BackgroundVideo.LoopBoundary += OnLoopBoundary;
         BackgroundVideo.Ended += OnBackgroundEnded;
+        BackgroundVideo.SoftwareRenderingChanged += OnBackgroundSoftwareRenderingChanged;
+        ReportSoftwareRendering(BackgroundVideo, BackgroundVideo.IsSoftwareRendering);
         UpdateBackgroundSubscriptions();
         UpdateBackground();
     }
@@ -85,9 +92,11 @@ public sealed partial class ScenePresenter
         BackgroundVideo.Failed -= OnBackgroundFailed;
         BackgroundVideo.LoopBoundary -= OnLoopBoundary;
         BackgroundVideo.Ended -= OnBackgroundEnded;
+        BackgroundVideo.SoftwareRenderingChanged -= OnBackgroundSoftwareRenderingChanged;
         UpdateBackgroundSubscriptions();
         DetachSystemBackground();
         ReleaseBackground();
+        ClearSoftwareRenderingWarning();
         CompleteBackgroundReady();
         StopVideoIdleMonitoring();
         _backgroundSuspended = false;
@@ -312,6 +321,79 @@ public sealed partial class ScenePresenter
         _backgroundEnded = true;
         _resumeBackground = false;
         UpdateBackgroundAudio();
+    }
+
+    private void OnBackgroundSoftwareRenderingChanged(object? sender, EventArgs args) =>
+        ReportSoftwareRendering(BackgroundVideo, BackgroundVideo.IsSoftwareRendering);
+
+    public void ReportSoftwareRendering(object source, bool isSoftwareRendering)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+
+        var dispatcher = TryGetBackgroundDispatcher();
+        if (dispatcher == null || !TryGetThreadAccess(dispatcher, out var hasThreadAccess))
+        {
+            return;
+        }
+
+        if (hasThreadAccess)
+        {
+            ApplySoftwareRenderingState(source, isSoftwareRendering);
+        }
+        else
+        {
+            DispatchBackground(() => ApplySoftwareRenderingState(source, isSoftwareRendering));
+        }
+    }
+
+    private void ApplySoftwareRenderingState(object source, bool isSoftwareRendering)
+    {
+        if (!IsActive)
+        {
+            return;
+        }
+
+        if (isSoftwareRendering)
+        {
+            var wasEmpty = _softwareRenderingSources.Count == 0;
+            _softwareRenderingSources.Add(source);
+            if (wasEmpty)
+            {
+                ShowSoftwareRenderingWarning();
+            }
+        }
+        else if (_softwareRenderingSources.Remove(source) && _softwareRenderingSources.Count == 0)
+        {
+            CloseSoftwareRenderingWarning();
+        }
+    }
+
+    private void ShowSoftwareRenderingWarning()
+    {
+        CloseSoftwareRenderingWarning();
+        var toast = new ToastMessage(
+            "视频硬件加速不可用",
+            "当前视频已回退到软件解码或软件渲染，可能会导致较高的 CPU 占用或播放卡顿。")
+        {
+            Severity = InfoBarSeverity.Warning,
+            AutoClose = false
+        };
+        if (WindowToastHost.TryFind(this)?.TryShow(toast) == true)
+        {
+            _softwareRenderingToast = toast;
+        }
+    }
+
+    private void CloseSoftwareRenderingWarning()
+    {
+        _softwareRenderingToast?.Close();
+        _softwareRenderingToast = null;
+    }
+
+    private void ClearSoftwareRenderingWarning()
+    {
+        _softwareRenderingSources.Clear();
+        CloseSoftwareRenderingWarning();
     }
 
     private void UpdateBackgroundAudio() =>

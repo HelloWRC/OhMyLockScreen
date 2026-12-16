@@ -14,4 +14,6 @@ public interface ISceneVideoHost
     event EventHandler? BackgroundVideoStateChanged;
     event EventHandler? VideoIdleChanged;
     event EventHandler? DismissalStarted;
+
+    void ReportSoftwareRendering(object source, bool isSoftwareRendering);
 }

@@ -616,7 +616,7 @@ public sealed partial class App : Application
             IAppHost.TryGetService<ILogger<App>>()?.LogInformation(
                 "OhMyLockScreen {Version} 启动，生命周期：{Lifetime}",
                 AppVersionLong, isLockScreen ? "锁屏" : showOobe ? "首次使用引导" : "场景管理器");
-            using (activation.DesktopUpdatePresenter?.BeginProgrammaticHostClear())
+            if (isLockScreen)
             {
                 toastHost.Clear();
             }

@@ -51,6 +51,7 @@ public sealed partial class VideoSurface : UserControl
     public event EventHandler? Ended;
     public event EventHandler<VideoLoopEventArgs>? LoopBoundary;
     public event EventHandler<Exception>? Failed;
+    public event EventHandler? SoftwareRenderingChanged;
 
     public string? Source
     {
@@ -187,6 +188,7 @@ public sealed partial class VideoSurface : UserControl
         }
     }
     public VideoPlaybackState State { get; private set; }
+    public bool IsSoftwareRendering { get; private set; }
     internal VideoAudio? Audio => _audio;
     public VideoPlaybackStatistics Statistics => new(_current?.Hardware == true, _presented, _queue?.Dropped ?? 0,
         _queue?.Count ?? 0, _current == null ? default : Clock.Position - TimeSpan.FromTicks(_current.Time));
@@ -294,6 +296,7 @@ public sealed partial class VideoSurface : UserControl
             _privateClock.Pause();
         }
         Release();
+        SetSoftwareRendering(false);
     }
 
     private void VisibilityChanged(object sender, VisibilityChangedEventArgs args)
@@ -367,6 +370,7 @@ public sealed partial class VideoSurface : UserControl
             _clockChanged = () => OnClockChanged(dispatcher);
             _clock.Changed += _clockChanged;
             Listen(true);
+            SetSoftwareRendering(_renderer.IsSoftwareRenderer || _renderer.DecoderDevice == 0);
         }
         catch (Exception error)
         {
@@ -486,6 +490,7 @@ public sealed partial class VideoSurface : UserControl
                 _presented++;
                 _hardwareRecoveryAttempts = 0;
                 _softwareRecoveryAttempts = 0;
+                SetSoftwareRendering(_renderer!.IsSoftwareRenderer || !next.Hardware);
                 if (_startOnReady)
                 {
                     _startOnReady = false;
@@ -552,7 +557,19 @@ public sealed partial class VideoSurface : UserControl
             return;
         }
         State = VideoPlaybackState.Failed;
+        SetSoftwareRendering(false);
         Failed?.Invoke(this, error);
+    }
+
+    private void SetSoftwareRendering(bool active)
+    {
+        if (IsSoftwareRendering == active)
+        {
+            return;
+        }
+
+        IsSoftwareRendering = active;
+        SoftwareRenderingChanged?.Invoke(this, EventArgs.Empty);
     }
 
     private void StopAudio()
@@ -620,5 +637,6 @@ public sealed partial class VideoSurface : UserControl
         _privateClock.Pause();
         _privateClock.Seek(TimeSpan.Zero);
         State = VideoPlaybackState.Closed;
+        SetSoftwareRendering(false);
     }
 }

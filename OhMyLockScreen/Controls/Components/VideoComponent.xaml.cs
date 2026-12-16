@@ -113,6 +113,8 @@ public sealed partial class VideoComponent : VideoComponentBase, IComponentLoadS
         Player.Failed += OnPlayerFailed;
         Player.LoopBoundary += OnPlayerLoopBoundary;
         Player.Ended += OnPlayerEnded;
+        Player.SoftwareRenderingChanged += OnPlayerSoftwareRenderingChanged;
+        _videoHost?.ReportSoftwareRendering(this, Player.IsSoftwareRendering);
 
         ObserveSettings(SettingsInternal as VideoComponentSettings);
         UpdateVideo();
@@ -157,6 +159,7 @@ public sealed partial class VideoComponent : VideoComponentBase, IComponentLoadS
 
         if (_videoHost != null)
         {
+            _videoHost.ReportSoftwareRendering(this, false);
             _videoHost.BackgroundVideoStateChanged -= OnBackgroundVideoStateChanged;
             _videoHost.VideoIdleChanged -= OnVideoIdleChanged;
             _videoHost.DismissalStarted -= OnDismissalStarted;
@@ -166,6 +169,7 @@ public sealed partial class VideoComponent : VideoComponentBase, IComponentLoadS
         Player.Failed -= OnPlayerFailed;
         Player.LoopBoundary -= OnPlayerLoopBoundary;
         Player.Ended -= OnPlayerEnded;
+        Player.SoftwareRenderingChanged -= OnPlayerSoftwareRenderingChanged;
 
         ReleaseVideo();
         _suspended = false;
@@ -612,6 +616,9 @@ public sealed partial class VideoComponent : VideoComponentBase, IComponentLoadS
         _resumeAfterSuspend = false;
         UpdateAudio();
     }
+
+    private void OnPlayerSoftwareRenderingChanged(object? sender, EventArgs args) =>
+        _videoHost?.ReportSoftwareRendering(this, Player.IsSoftwareRendering);
 
     private void UpdateAudio()
     {

@@ -26,6 +26,7 @@ internal sealed class VideoRenderer : IDisposable
     private bool _disposed;
     internal SwapChain1 Chain { get; }
     internal nint DecoderDevice { get; }
+    internal bool IsSoftwareRenderer { get; }
 
     private struct Parameters
     {
@@ -39,6 +40,7 @@ internal sealed class VideoRenderer : IDisposable
     {
         try
         {
+            bool usedWarp = false;
             try
             {
                 _device = new Device(DriverType.Hardware, DeviceCreationFlags.BgraSupport |
@@ -46,6 +48,7 @@ internal sealed class VideoRenderer : IDisposable
             }
             catch (SharpDXException)
             {
+                usedWarp = software;
                 _device = new Device(software ? DriverType.Warp : DriverType.Hardware, DeviceCreationFlags.BgraSupport);
                 software = true;
             }
@@ -58,6 +61,7 @@ internal sealed class VideoRenderer : IDisposable
             }
             using var factory = new Factory2();
             using var dxgi = _device.QueryInterface<SharpDX.DXGI.Device1>();
+            IsSoftwareRenderer = usedWarp || IsSoftwareAdapter(dxgi);
             dxgi.MaximumFrameLatency = 1;
             var description = new SwapChainDescription1
             {
@@ -89,6 +93,22 @@ internal sealed class VideoRenderer : IDisposable
         {
             Dispose();
             throw;
+        }
+    }
+
+    private static bool IsSoftwareAdapter(SharpDX.DXGI.Device1 dxgi)
+    {
+        try
+        {
+            using var adapter = dxgi.Adapter;
+            using var adapter1 = adapter.QueryInterface<Adapter1>();
+            var desc = adapter1.Description1;
+            return (desc.Flags & (AdapterFlags.Software | AdapterFlags.Remote)) != 0
+                || (desc.VendorId == 0x1414 && desc.DeviceId == 0x008C);
+        }
+        catch (SharpDXException)
+        {
+            return false;
         }
     }
 

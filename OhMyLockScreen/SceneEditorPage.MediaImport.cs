@@ -186,7 +186,7 @@ public sealed partial class SceneEditorPage
     {
         if (result.VideoName is { } video)
         {
-            TrackToast(this.ShowSuccessToastRef($"已设置视频背景：{video}"));
+            this.ShowSuccessToast($"已设置视频背景：{video}");
         }
 
         var messages = new List<string>();

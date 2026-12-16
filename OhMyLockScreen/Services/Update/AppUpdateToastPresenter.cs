@@ -398,12 +398,6 @@ public sealed class AppUpdateToastPresenter : IDisposable
         return button;
     }
 
-    internal IDisposable BeginProgrammaticHostClear()
-    {
-        _closingProgrammatically = true;
-        return new HostClearScope(this);
-    }
-
     private static int ToPercent(double progress) =>
         (int)Math.Clamp(Math.Round((double.IsFinite(progress) ? progress : 0d) * 100d, MidpointRounding.AwayFromZero), 0, 100);
 
@@ -420,18 +414,5 @@ public sealed class AppUpdateToastPresenter : IDisposable
         _rootFrame.Navigated -= OnFrameNavigated;
         CloseActiveToast(programmatic: true);
         CloseTransientToast();
-    }
-
-    private sealed class HostClearScope(AppUpdateToastPresenter owner) : IDisposable
-    {
-        private AppUpdateToastPresenter? _owner = owner;
-
-        public void Dispose()
-        {
-            if (Interlocked.Exchange(ref _owner, null) is { } target)
-            {
-                target._closingProgrammatically = false;
-            }
-        }
     }
 }

@@ -271,6 +271,31 @@ internal static class ToastTests
                 ]),
                 "ToastMessage did not emit PropertyChanged for updated properties.");
         });
+
+        run("Cross-page navigation to and from ScenePreviewPage preserves existing toasts", () =>
+        {
+            var host = CreateHost();
+            try
+            {
+                var existing = Window.Current.ShowWarningToastRef("跨页保留的警告");
+                Check(host.Frame.Navigate(typeof(OhMyLockScreen.Views.ScenePreviewPage)),
+                    "Could not navigate to ScenePreviewPage.");
+                var preview = (OhMyLockScreen.Views.ScenePreviewPage)host.Frame.Content!;
+                preview.Load();
+                Check(existing.IsOpen && host.Toasts.Messages.Count == 1 && ReferenceEquals(host.Toasts.Messages[0], existing),
+                    "Navigating into ScenePreviewPage unexpectedly cleared existing toasts.");
+
+                preview.Unload();
+                host.Frame.Navigate(typeof(Page));
+                Check(existing.IsOpen && host.Toasts.Messages.Count == 1 && ReferenceEquals(host.Toasts.Messages[0], existing),
+                    "Navigating away from ScenePreviewPage unexpectedly cleared existing toasts.");
+            }
+            finally
+            {
+                host.Clear();
+                Window.Current.Content = null;
+            }
+        });
     }
 
     private static WindowToastHost CreateHost()

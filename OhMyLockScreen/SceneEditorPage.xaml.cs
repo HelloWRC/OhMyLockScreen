@@ -105,7 +105,6 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
         {
             EndDrag();
             ClearHover();
-            ClearPageToasts();
             args.Handled = true;
             TryAction(() => DesktopNavigation.LeaveEditor(frame, _scenes));
         }
@@ -135,7 +134,6 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
     private IDisposable? _mcpEditorSession;
     private IDisposable? _backdropSubscription;
     private Uri? _loadedMetadataPreviewUri;
-    private readonly HashSet<ToastMessage> _pageToasts = [];
     private readonly SceneSaveToastTracker _saveToasts = new();
     private bool _updatingInspector;
     private bool _inspectorAgain;
@@ -339,7 +337,6 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
         ViewModel.PropertyChanged -= OnPanelViewModelPropertyChanged;
         ViewModel.PropertyChanged -= OnMetadataViewModelPropertyChanged;
         StopPanelAnimations();
-        ClearPageToasts();
         EditorDrawer.IsDrawerOpen = false;
         EditorDrawer.UnregisterPropertyChangedCallback(Shared.Controls.UI.DrawerHost.IsDrawerOpenProperty, _drawerToken);
 
@@ -672,7 +669,7 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
                 _mediaImportRevision++;
                 ViewModel.Scene.PreviewImageBlobId = blobId;
                 ViewModel.RefreshPreviewImageUri();
-                TrackToast(this.ShowSuccessToastRef("已截取 16:9 预览图"));
+                this.ShowSuccessToast("已截取 16:9 预览图");
             }
         }
         catch (OperationCanceledException)
@@ -1644,7 +1641,7 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
         {
             _mediaImportRevision++;
             scene.Background.Mode = BackgroundMode.Video;
-            TrackToast(this.ShowSuccessToastRef($"已设置视频背景：{fileName}"));
+            this.ShowSuccessToast($"已设置视频背景：{fileName}");
         }
     }
 
@@ -2988,7 +2985,6 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
 
         EndDrag();
         ClearHover();
-        ClearPageToasts();
         _scenes.FlushPending();
         TryAction(() => Frame.Navigate(typeof(ScenePreviewPage), scene.SceneId, new Windows.UI.Xaml.Media.Animation.SuppressNavigationTransitionInfo()));
     }
@@ -3005,37 +3001,15 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
         }
     }
 
-    private void ShowError(Exception exception) => TrackToast(this.ShowErrorToastRef("操作未完成", exception));
+    private void ShowError(Exception exception) => this.ShowErrorToast("操作未完成", exception);
 
     private ToastMessage ShowMessage(string title, string message, InfoBarSeverity severity = InfoBarSeverity.Error)
     {
-        return TrackToast(this.ShowToastRef(new ToastMessage(title, message)
+        return this.ShowToastRef(new ToastMessage(title, message)
         {
             Severity = severity,
             AutoClose = false
-        }));
-    }
-
-    private ToastMessage TrackToast(ToastMessage message)
-    {
-        _pageToasts.RemoveWhere(toast => !toast.IsOpen);
-        _pageToasts.Add(message);
-        return message;
-    }
-
-    private void ClearPageToasts()
-    {
-        foreach (var message in _pageToasts)
-        {
-            message.Close();
-        }
-
-        _pageToasts.Clear();
-        _saveToasts.Clear();
-        if (_window?.Content is WindowToastHost host)
-        {
-            host.Clear();
-        }
+        });
     }
 
     private enum CanvasDragMode

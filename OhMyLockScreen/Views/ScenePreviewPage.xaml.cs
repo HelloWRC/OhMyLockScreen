@@ -2,7 +2,6 @@ using System.Diagnostics;
 using OhMyLockScreen.Controls;
 using OhMyLockScreen.Shared;
 using OhMyLockScreen.Shared.Abstractions.Services.Scene;
-using OhMyLockScreen.Shared.Controls.UI;
 using Windows.UI.Core;
 using Windows.UI.ViewManagement;
 using Windows.UI.Xaml;
@@ -66,11 +65,6 @@ public sealed partial class ScenePreviewPage : Page
 
         _isLoaded = true;
         _exited = false;
-
-        if (Window.Current.Content is WindowToastHost toastHost)
-        {
-            toastHost.Clear();
-        }
 
         try
         {

@@ -42,6 +42,17 @@ public sealed class WindowToastHost : Grid
         Toasts.Show(message);
     }
 
+    internal bool TryShow(ToastMessage message)
+    {
+        if (!Dispatcher.HasThreadAccess || !_attached)
+        {
+            return false;
+        }
+
+        Toasts.Show(message);
+        return true;
+    }
+
     public void Clear()
     {
         VerifyAccess();
@@ -66,6 +77,17 @@ public sealed class WindowToastHost : Grid
             throw new InvalidOperationException("请在控件所属的 UI 线程显示 Toast。");
         }
 
+        return TryFind(source)
+            ?? throw new InvalidOperationException("控件尚未连接窗口 Toast 宿主。");
+    }
+
+    internal static WindowToastHost? TryFind(FrameworkElement source)
+    {
+        if (!source.Dispatcher.HasThreadAccess)
+        {
+            return null;
+        }
+
         for (DependencyObject? current = source; current != null; current = VisualTreeHelper.GetParent(current))
         {
             if (current is WindowToastHost host)
@@ -80,7 +102,7 @@ public sealed class WindowToastHost : Grid
             return root;
         }
 
-        throw new InvalidOperationException("控件尚未连接窗口 Toast 宿主。");
+        return null;
     }
 
     private void VerifyAccess()

@@ -23,7 +23,7 @@
 
 - 通过 `IStoreUpdateSource` / `WindowsStoreUpdateSource` 封装 Microsoft Store `StoreContext`（`CanSilentlyDownloadStorePackageUpdates`、`GetAppAndOptionalStorePackageUpdatesAsync`、`TrySilentDownloadStorePackageUpdatesAsync`、`TrySilentDownloadAndInstallStorePackageUpdatesAsync`）。
 - 由 `AppUpdateService` 编排，在「通用」设置页提供 `AutoCheckUpdates` / `AutoDownloadUpdates`（默认启用；系统不允许自动更新时置灰并跳转 `ms-windows-store://pdp/?ProductId=9PNH2X9K2V25`）。
-- 仅在桌面窗口激活时挂载 `AppUpdateToastPresenter`（复用 `ToastMessage` 可变文本/严重级别与 `Content` 原地刷新 `UpdateDownloadProgressContent`，并在 `ScenePreviewPage` 清空后按需重建），每窗口打开自动检查一次；锁屏视图完全隔离。
+- 仅在桌面窗口激活时挂载 `AppUpdateToastPresenter`（复用 `ToastMessage` 可变文本/严重级别与 `Content` 原地刷新 `UpdateDownloadProgressContent`，并在进入 `ScenePreviewPage` 时隐藏、返回后按需重建），每窗口打开自动检查一次；锁屏视图完全隔离。
 - 部署时机：
   - 强制更新（`Mandatory`）：自动下载后立即落盘并请求部署；
   - 已下载的普通更新：在用户确认重启，或编辑器关闭生命周期（`<rescap:Capability Name="confirmAppClose" />` + `CloseRequested` / `Consolidated` / `Closed` / `ExitAsync`，**不响应 `Suspending`**）时落盘并一次性请求部署。
