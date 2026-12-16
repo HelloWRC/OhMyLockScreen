@@ -19,6 +19,9 @@ internal sealed class BuiltinRules(IRulesetService rules, WeatherService weather
 
     public Task StartAsync(CancellationToken cancellationToken)
     {
+        using var _ = StartupTelemetry.IsActive
+            ? StartupTelemetry.BeginHostedServiceStart(nameof(BuiltinRules))
+            : default;
         rules.RegisterRuleHandler(WeatherId, value => value is CurrentWeatherRuleSettings settings && weather.IsWeatherRefreshed &&
             weather.LastWeatherInfo?.Summary.Condition is { } code && MatchesWeather(settings, code));
         rules.RegisterRuleHandler(RainId, value => value is RainTimeRuleSettings settings && MatchesRain(settings, weather.LastWeatherInfo?.RainMinutes ?? 0));

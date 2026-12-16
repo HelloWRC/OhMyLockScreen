@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Runtime;
 using System.Runtime.CompilerServices;
+using OhMyLockScreen.Services;
 using Windows.Storage;
 
 namespace OhMyLockScreen;
@@ -21,10 +22,26 @@ internal static class StartupProfileOptimization
     private static string? _profileRoot;
     private static string? _activeProfile;
     private static bool _hasSwitchedLifetime;
+    private static bool? _hasExistingLifetimeProfile;
+
+    internal static bool? HasExistingLifetimeProfile
+    {
+        get
+        {
+            lock (Sync)
+            {
+                return _hasExistingLifetimeProfile;
+            }
+        }
+    }
 
     // 在进入 Program.Main 与 XAML 初始化前尽早启用公共启动 Profile。
     [ModuleInitializer]
-    internal static void InitializeEarly() => StartCommonProfile();
+    internal static void InitializeEarly()
+    {
+        StartupTelemetry.MarkProcessModuleInitialized();
+        StartCommonProfile();
+    }
 
     internal static void StartCommonProfile()
     {
@@ -51,7 +68,8 @@ internal static class StartupProfileOptimization
             }
 
             _hasSwitchedLifetime = true;
-            StartProfileCore(profile);
+            _hasExistingLifetimeProfile = StartProfileCore(profile);
+            StartupTelemetry.SetJitProfileHit(_hasExistingLifetimeProfile);
         }
     }
 
@@ -104,17 +122,18 @@ internal static class StartupProfileOptimization
             _profileRoot = null;
             _activeProfile = null;
             _hasSwitchedLifetime = false;
+            _hasExistingLifetimeProfile = null;
         }
     }
 
-    private static void StartProfileCore(string profileName)
+    private static bool? StartProfileCore(string profileName)
     {
         try
         {
             var directory = _profileRoot ?? ResolveCacheDirectory();
             if (string.IsNullOrWhiteSpace(directory))
             {
-                return;
+                return null;
             }
 
             if (_profileRoot is null)
@@ -124,12 +143,15 @@ internal static class StartupProfileOptimization
                 _profileRoot = directory;
             }
 
+            var existed = File.Exists(Path.Combine(directory, profileName));
             _startProfile(profileName);
             _activeProfile = profileName;
+            return existed;
         }
         catch (Exception exception)
         {
             Debug.WriteLine($"启动 JIT Profile 缓存失败 ({profileName}): {exception}");
+            return null;
         }
     }
 }

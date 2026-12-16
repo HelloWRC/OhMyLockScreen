@@ -76,18 +76,24 @@ internal sealed class WeatherService : ObservableRecipient, IWeatherService, IHo
         LoadWeatherIconTemplate();
     }
 
-    public Task StartAsync(CancellationToken cancellationToken) => OnUiAsync(() =>
+    public async Task StartAsync(CancellationToken cancellationToken)
     {
-        if (_disposed || _started) return;
-        _started = true;
-        if (_updateTimer == null)
+        using var startupStage = StartupTelemetry.IsActive
+            ? StartupTelemetry.BeginHostedServiceStart(nameof(WeatherService))
+            : default;
+        await OnUiAsync(() =>
         {
-            _updateTimer = new DispatcherTimer { Interval = TimeSpan.FromMinutes(5) };
-            _updateTimer.Tick += OnUpdateTimerTick;
-        }
-        _updateTimer.Start();
-        _ = QueryWeatherAsync();
-    });
+            if (_disposed || _started) return;
+            _started = true;
+            if (_updateTimer == null)
+            {
+                _updateTimer = new DispatcherTimer { Interval = TimeSpan.FromMinutes(5) };
+                _updateTimer.Tick += OnUpdateTimerTick;
+            }
+            _updateTimer.Start();
+            _ = QueryWeatherAsync();
+        }).ConfigureAwait(false);
+    }
 
     public Task StopAsync(CancellationToken cancellationToken) => OnUiAsync(Stop);
 

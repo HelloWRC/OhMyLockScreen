@@ -82,6 +82,7 @@ public sealed partial class SceneManagerPage : Page
         }
 
         _loaded = true;
+        var trackColdStart = StartupTelemetry.TryMarkPageLoaded(nameof(SceneManagerPage));
         _window = Window.Current;
         _lastLockScreenEnabled = null;
         _navigation = SystemNavigationManager.GetForCurrentView();
@@ -100,7 +101,17 @@ public sealed partial class SceneManagerPage : Page
 
         try
         {
-            ViewModel.RefreshScenes();
+            using (trackColdStart ? StartupTelemetry.BeginStage(StartupTelemetry.StageEditorScenesRefresh, "Refresh scenes list") : default)
+            {
+                ViewModel.RefreshScenes();
+            }
+
+            if (trackColdStart)
+            {
+                StartupTelemetry.SetData("startup.editor.scene_count", ViewModel.FilteredScenes.Count);
+                StartupTelemetry.SetData("startup.editor.load_error_count", _scenes.LoadErrors.Count);
+            }
+
             _listMotion.QueueRealizedCardsEntrance();
             if (_scenes.LoadErrors.Count > 0)
             {
@@ -110,6 +121,16 @@ public sealed partial class SceneManagerPage : Page
         catch (Exception exception)
         {
             ShowError(exception);
+        }
+        finally
+        {
+            if (trackColdStart)
+            {
+                StartupTelemetry.Complete(
+                    StartupTelemetry.OutcomeOk,
+                    Sentry.SpanStatus.Ok,
+                    logger: IAppHost.TryGetService<ILogger<App>>());
+            }
         }
 
         _ = ProcessPendingImportsAsync();

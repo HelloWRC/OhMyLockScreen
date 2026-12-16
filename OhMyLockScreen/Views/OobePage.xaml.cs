@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using OhMyLockScreen.Models;
 using OhMyLockScreen.Services;
 using OhMyLockScreen.Services.Scene;
@@ -28,6 +29,18 @@ public sealed partial class OobePage : Page
 
     private async void OnLoaded(object sender, RoutedEventArgs args)
     {
+        if (StartupTelemetry.TryMarkPageLoaded(nameof(OobePage)))
+        {
+            using (StartupTelemetry.BeginStage(StartupTelemetry.StageOobeLoaded, "OOBE first frame loaded"))
+            {
+            }
+
+            StartupTelemetry.Complete(
+                StartupTelemetry.OutcomeOk,
+                Sentry.SpanStatus.Ok,
+                logger: IAppHost.TryGetService<ILogger<App>>());
+        }
+
         SystemNavigationManager.GetForCurrentView().AppViewBackButtonVisibility = AppViewBackButtonVisibility.Collapsed;
         if (!_uiSettings.AnimationsEnabled || Welcome.Visibility != Visibility.Visible)
         {

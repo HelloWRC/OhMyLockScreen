@@ -4,6 +4,7 @@ using OhMyLockScreen.Controls.Rules;
 using OhMyLockScreen.Models.Rules;
 using OhMyLockScreen.Shared.Abstractions.Services;
 using OhMyLockScreen.Services.Features.Visibility;
+using System.Diagnostics;
 using System.IO;
 using System.Net.Http;
 using Microsoft.Extensions.DependencyInjection;
@@ -58,8 +59,12 @@ public sealed partial class App
 
     private static IHost CreateHost()
     {
+        var hostCreateStart = Stopwatch.GetTimestamp();
+        var polyStart = Stopwatch.GetTimestamp();
         AutoJsonPolymorphicRegistrationHelper.DiscoverAndRegisterForAssembly(typeof(IAppHost).Assembly);
         AutoJsonPolymorphicRegistrationHelper.DiscoverAndRegisterForAssembly(typeof(App).Assembly);
+        StartupTelemetry.RecordPreHostStage(StartupTelemetry.StageHostCreateJsonPolymorphic, polyStart);
+
         var settingsPath = GetSettingsPath();
         var builder = new HostBuilder()
             .ConfigureLogging(logging =>
@@ -74,8 +79,16 @@ public sealed partial class App
                     Path.Combine(ApplicationData.Current.LocalFolder.Path, "Logs"), provider.GetRequiredService<TimeProvider>()));
             })
             .ConfigureServices(ConfigureServices);
+
+        var sentryPrecheckStart = Stopwatch.GetTimestamp();
         ConfigureSentryHost(builder, settingsPath);
-        return builder.Build();
+        StartupTelemetry.RecordPreHostStage(StartupTelemetry.StageHostCreateSentryPrecheck, sentryPrecheckStart);
+
+        var hostBuildStart = Stopwatch.GetTimestamp();
+        var host = builder.Build();
+        StartupTelemetry.RecordPreHostStage(StartupTelemetry.StageHostCreateBuild, hostBuildStart);
+        StartupTelemetry.RecordPreHostStage(StartupTelemetry.StageHostCreate, hostCreateStart);
+        return host;
     }
 
     private static void ConfigureServices(HostBuilderContext context, IServiceCollection services)

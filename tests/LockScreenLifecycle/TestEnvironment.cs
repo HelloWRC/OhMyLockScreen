@@ -30,6 +30,7 @@ internal sealed class TestEnvironment : IDisposable
         App.CurrentSentryLifetime = null;
         App.CurrentSentryUid = null;
         StartupProfileOptimization.ResetForTesting(static _ => { }, static _ => { });
+        OhMyLockScreen.Services.StartupTelemetry.ResetForTesting();
         OhMyLockScreen.Services.DiagnosticService.StartupDurationMs = -1;
         OhMyLockScreen.SceneEditorPage.OnNavigatedToHook = null;
         Application.Current = null;
@@ -72,6 +73,7 @@ internal sealed class TestEnvironment : IDisposable
         App.CurrentSentryLifetime = null;
         App.CurrentSentryUid = null;
         StartupProfileOptimization.ResetForTesting();
+        OhMyLockScreen.Services.StartupTelemetry.ResetForTesting();
         OhMyLockScreen.Services.DiagnosticService.StartupDurationMs = -1;
         OhMyLockScreen.SceneEditorPage.OnNavigatedToHook = null;
         var host = IAppHost.Host;

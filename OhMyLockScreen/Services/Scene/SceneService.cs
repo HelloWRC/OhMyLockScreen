@@ -34,6 +34,7 @@ public sealed partial class SceneService : ISceneService, IDisposable
     private bool _sceneListLoaded;
     private bool _disposed;
     private bool _saveScheduled;
+    internal bool WasSceneListScannedDuringInitialize { get; private set; }
     public SceneService(SettingsService settings, ILogger<SceneService> logger, string dataPath)
         : this(settings, logger, dataPath, replaceFile: null, deleteTemporaryFile: null, retryDelay: null, retryDelays: null)
     {
@@ -107,6 +108,7 @@ public sealed partial class SceneService : ISceneService, IDisposable
             Directory.CreateDirectory(ScenesPath);
             _initialized = true;
             EnsureActiveSceneAvailable();
+            WasSceneListScannedDuringInitialize = _sceneListLoaded;
         }
     }
 

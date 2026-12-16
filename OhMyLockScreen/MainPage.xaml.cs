@@ -1,9 +1,12 @@
+using Microsoft.Extensions.Logging;
 using OhMyLockScreen.Controls;
+using OhMyLockScreen.Services;
 using OhMyLockScreen.Services.LockScreenProvider;
 using OhMyLockScreen.Shared;
 using OhMyLockScreen.Shared.Abstractions.Services.Scene;
 using OhMyLockScreen.Shared.Controls.Scene;
 using OhMyLockScreen.Shared.Models.Scene;
+using Sentry;
 using System;
 using System.Diagnostics;
 using System.Threading;
@@ -40,6 +43,8 @@ public sealed partial class MainPage : Page
     private bool isHideLoadingScheduled;
     private bool _hasPlayedEntrance;
     private int _entranceRevealGeneration;
+    private bool _isTrackingColdStart;
+    private StartupTelemetry.StageScope? _revealDeferStage;
 
     internal bool IsDismissalStarted => _dismissal.IsDismissalStarted;
 
@@ -90,6 +95,7 @@ public sealed partial class MainPage : Page
         }
 
         isPageLoaded = true;
+        _isTrackingColdStart = StartupTelemetry.TryMarkPageLoaded(nameof(MainPage));
         viewDispatcher = Window.Current.CoreWindow.Dispatcher;
         if (_scenes != null)
         {
@@ -101,11 +107,11 @@ public sealed partial class MainPage : Page
             if (_skipInitialReload)
             {
                 _skipInitialReload = false;
-                LoadActiveScene();
+                LoadActiveScene(_isTrackingColdStart);
             }
             else
             {
-                RefreshActiveScene();
+                RefreshActiveScene(_isTrackingColdStart);
             }
 
             _scenes.SceneSaved += OnSceneSaved;
@@ -115,6 +121,7 @@ public sealed partial class MainPage : Page
         {
             RootScenePresenter.CancelEntranceAnimation();
             LoadingOverlay.HideImmediate();
+            CompleteColdStartIfTracking(StartupTelemetry.OutcomeOk, SpanStatus.Ok);
         }
 
         _dismissal.Attach(viewDispatcher);
@@ -126,6 +133,7 @@ public sealed partial class MainPage : Page
         isHideLoadingScheduled = false;
         _hasPlayedEntrance = false;
         ++_entranceRevealGeneration;
+        CompleteColdStartIfTracking(StartupTelemetry.OutcomeUnloaded, SpanStatus.Cancelled);
         RootScenePresenter.CancelEntranceAnimation();
         LoadingOverlay.HideImmediate();
         DetachSceneSubscriptions();
@@ -143,28 +151,47 @@ public sealed partial class MainPage : Page
         viewDispatcher = null;
     }
 
-    internal void RefreshActiveScene()
+    internal void RefreshActiveScene() => RefreshActiveScene(trackColdStart: false);
+
+    private void RefreshActiveScene(bool trackColdStart)
     {
-        try
+        using (trackColdStart ? StartupTelemetry.BeginStage(StartupTelemetry.StageLockScreenSceneReload, "Reload scene settings") : default)
         {
-            _scenes?.Reload();
-        }
-        catch (Exception exception)
-        {
-            Debug.WriteLine($"无法重新加载锁屏场景设置：{exception}");
+            try
+            {
+                _scenes?.Reload();
+            }
+            catch (Exception exception)
+            {
+                Debug.WriteLine($"无法重新加载锁屏场景设置：{exception}");
+            }
         }
 
-        LoadActiveScene();
+        LoadActiveScene(trackColdStart);
     }
 
-    private void LoadActiveScene()
+    private void LoadActiveScene(bool trackColdStart = false)
     {
         try
         {
             if (_scenes != null)
             {
-                RootScenePresenter.Scene = _scenes.Load(_scenes.ActiveSceneId);
-                RootScenePresenter.UpdateLayout();
+                SceneSettings scene;
+                using (trackColdStart ? StartupTelemetry.BeginStage(StartupTelemetry.StageLockScreenSceneLoad, "Deserialize active SceneSettings") : default)
+                {
+                    scene = _scenes.Load(_scenes.ActiveSceneId);
+                }
+
+                if (trackColdStart)
+                {
+                    RecordSceneComplexityMetadata(scene);
+                }
+
+                using (trackColdStart ? StartupTelemetry.BeginStage(StartupTelemetry.StageLockScreenSceneMountLayout, "Mount scene visual tree and initial layout") : default)
+                {
+                    RootScenePresenter.Scene = scene;
+                    RootScenePresenter.UpdateLayout();
+                }
             }
         }
         catch (Exception exception)
@@ -175,17 +202,41 @@ public sealed partial class MainPage : Page
         {
             if (RootScenePresenter.Scene != null && viewDispatcher != null)
             {
-                ScheduleHideLoadingOverlay();
+                ScheduleHideLoadingOverlay(trackColdStart);
             }
             else
             {
                 RootScenePresenter.CancelEntranceAnimation();
                 LoadingOverlay.HideImmediate();
+                if (trackColdStart)
+                {
+                    CompleteColdStartIfTracking(StartupTelemetry.OutcomeOk, SpanStatus.Ok);
+                }
             }
         }
     }
 
-    private void ScheduleHideLoadingOverlay()
+    private static void RecordSceneComplexityMetadata(SceneSettings scene)
+    {
+        var backgroundMode = scene.Background.Mode switch
+        {
+            BackgroundMode.Video => "video",
+            BackgroundMode.Image => string.IsNullOrWhiteSpace(scene.Background.ImageBlobId) ? "system_wallpaper" : "image",
+            _ => "none"
+        };
+        StartupTelemetry.SetBackgroundMode(backgroundMode);
+        var layerCount = scene.Layers.Count;
+        var componentCount = 0;
+        foreach (var layer in scene.Layers)
+        {
+            componentCount += layer.Children.Count;
+        }
+
+        StartupTelemetry.SetData("startup.scene.layer_count", layerCount);
+        StartupTelemetry.SetData("startup.scene.component_count", componentCount);
+    }
+
+    private void ScheduleHideLoadingOverlay(bool trackColdStart = false)
     {
         if (!LoadingOverlay.IsLoading && _hasPlayedEntrance)
         {
@@ -209,26 +260,51 @@ public sealed partial class MainPage : Page
         var backgroundReady = RootScenePresenter.WaitForBackgroundReadyAsync();
         if (backgroundReady.IsCompleted)
         {
-            DispatchLowPriorityReveal(dispatcher, generation);
+            if (trackColdStart)
+            {
+                using var bgStage = StartupTelemetry.BeginStage(StartupTelemetry.StageLockScreenBackgroundReady, "Initial background already ready");
+                bgStage.SetData("background_already_ready", true);
+                bgStage.SetData("background_timeout", false);
+                StartupTelemetry.SetTag("startup.background_timeout", "false");
+            }
+
+            DispatchLowPriorityReveal(dispatcher, generation, trackColdStart);
         }
         else
         {
-            _ = WaitForBackgroundAndRevealAsync(dispatcher, generation, backgroundReady);
+            _ = WaitForBackgroundAndRevealAsync(dispatcher, generation, backgroundReady, trackColdStart);
         }
     }
 
     private async Task WaitForBackgroundAndRevealAsync(
         CoreDispatcher dispatcher,
         int generation,
-        Task backgroundReady)
+        Task backgroundReady,
+        bool trackColdStart)
     {
+        var backgroundStage = trackColdStart
+            ? StartupTelemetry.BeginStage(StartupTelemetry.StageLockScreenBackgroundReady, "Wait for initial background media ready")
+            : (StartupTelemetry.StageScope?)null;
         try
         {
-            await Task.WhenAny(backgroundReady, Task.Delay(InitialBackgroundReadyTimeout)).ConfigureAwait(false);
+            var completed = await Task.WhenAny(backgroundReady, Task.Delay(InitialBackgroundReadyTimeout)).ConfigureAwait(false);
+            if (backgroundStage is { } stage)
+            {
+                var timedOut = !ReferenceEquals(completed, backgroundReady);
+                stage.SetData("background_already_ready", false);
+                stage.SetData("background_timeout", timedOut);
+                StartupTelemetry.SetTag("startup.background_timeout", timedOut ? "true" : "false");
+            }
         }
         catch (Exception exception)
         {
             Debug.WriteLine($"等待锁屏初始背景就绪失败：{exception}");
+            backgroundStage?.Fail(exception);
+            backgroundStage = null;
+        }
+        finally
+        {
+            backgroundStage?.Dispose();
         }
 
         try
@@ -240,7 +316,7 @@ public sealed partial class MainPage : Page
                     return;
                 }
 
-                DispatchLowPriorityReveal(dispatcher, generation);
+                DispatchLowPriorityReveal(dispatcher, generation, trackColdStart);
             });
         }
         catch (Exception exception)
@@ -249,17 +325,24 @@ public sealed partial class MainPage : Page
         }
     }
 
-    private void DispatchLowPriorityReveal(CoreDispatcher dispatcher, int generation)
+    private void DispatchLowPriorityReveal(CoreDispatcher dispatcher, int generation, bool trackColdStart)
     {
+        if (trackColdStart && _isTrackingColdStart)
+        {
+            _revealDeferStage = StartupTelemetry.BeginStage(StartupTelemetry.StageLockScreenRevealDefer, "Defer reveal to low-priority render pass");
+        }
+
         // Defer hiding until normal-priority XAML layout/rendering for the assigned scene completes.
         _ = dispatcher.RunAsync(CoreDispatcherPriority.Low, () =>
         {
             if (generation != _entranceRevealGeneration)
             {
+                DisposeRevealDeferStage();
                 return;
             }
 
             isHideLoadingScheduled = false;
+            DisposeRevealDeferStage();
             RevealSceneEntrance();
         });
     }
@@ -272,6 +355,29 @@ public sealed partial class MainPage : Page
             _hasPlayedEntrance = true;
             RootScenePresenter.PlayEntranceAnimation();
         }
+
+        CompleteColdStartIfTracking(StartupTelemetry.OutcomeOk, SpanStatus.Ok);
+    }
+
+    private void DisposeRevealDeferStage()
+    {
+        if (_revealDeferStage is { } stage)
+        {
+            _revealDeferStage = null;
+            stage.Dispose();
+        }
+    }
+
+    private void CompleteColdStartIfTracking(string outcome, SpanStatus status)
+    {
+        DisposeRevealDeferStage();
+        if (!_isTrackingColdStart)
+        {
+            return;
+        }
+
+        _isTrackingColdStart = false;
+        StartupTelemetry.Complete(outcome, status, logger: IAppHost.TryGetService<ILogger<App>>());
     }
 
     private async void OnSceneSaved(object? sender, SceneChangedEventArgs args)
@@ -301,6 +407,7 @@ public sealed partial class MainPage : Page
     private void OnPreparingDismissal()
     {
         ++_entranceRevealGeneration;
+        CompleteColdStartIfTracking(StartupTelemetry.OutcomeDismissed, SpanStatus.Cancelled);
         RootScenePresenter.CancelEntranceAnimation();
         LoadingOverlay.HideImmediate();
         dismissalApp = Application.Current as App;

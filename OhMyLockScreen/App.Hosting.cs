@@ -7,6 +7,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using OhMyLockScreen.Abstractions.Services.Update;
 using OhMyLockScreen.Services;
+using OhMyLockScreen.Services.Scene;
 using Sentry;
 using Windows.ApplicationModel.Core;
 using OhMyLockScreen.Shared;
@@ -27,7 +28,7 @@ public sealed partial class App
         var startupStopwatch = Stopwatch.StartNew();
         _host = hostFactory();
         IAppHost.Host = _host;
-        var startupTransaction = SentrySdk.StartTransaction("app.host.start", "app.lifecycle");
+        StartupTelemetry.BeginHostStartTransaction(_host.Services);
         try
         {
             lock (_earlyUnhandledExceptions)
@@ -40,18 +41,80 @@ public sealed partial class App
                 }
             }
             var settingsService = _host.Services.GetRequiredService<SettingsService>();
-            await settingsService.LoadSettingsAsync();
-            SyncSentryUidWithSettings(settingsService);
-            _host.Services.GetService<ISceneService>()?.Initialize();
-            await _host.StartAsync();
+            using (var settingsStage = StartupTelemetry.BeginStage(StartupTelemetry.StageHostSettingsLoad, "Load Settings.json"))
+            {
+                try
+                {
+                    await settingsService.LoadSettingsAsync();
+                }
+                catch (Exception ex)
+                {
+                    settingsStage.Fail(ex);
+                    throw;
+                }
+            }
+
+            using (var uidStage = StartupTelemetry.BeginStage(StartupTelemetry.StageHostSentryUidSync, "Sync Sentry UID"))
+            {
+                try
+                {
+                    SyncSentryUidWithSettings(settingsService);
+                }
+                catch (Exception ex)
+                {
+                    uidStage.Fail(ex);
+                    throw;
+                }
+            }
+
+            using (var sceneStage = StartupTelemetry.BeginStage(StartupTelemetry.StageHostSceneServiceInit, "Initialize SceneService"))
+            {
+                try
+                {
+                    var sceneService = _host.Services.GetService<ISceneService>();
+                    sceneService?.Initialize();
+                    if (sceneService is SceneService concreteSceneService)
+                    {
+                        var scanned = concreteSceneService.WasSceneListScannedDuringInitialize;
+                        sceneStage.SetData("scene_list_scanned", scanned);
+                        StartupTelemetry.SetTag("startup.scene_list_scanned", scanned ? "true" : "false");
+                    }
+                }
+                catch (Exception ex)
+                {
+                    sceneStage.Fail(ex);
+                    throw;
+                }
+            }
+
+            using (var hostedServicesStage = StartupTelemetry.BeginStage(
+                StartupTelemetry.StageHostServicesStart,
+                "Start IHostedService instances",
+                isHostedServicesParent: true))
+            {
+                try
+                {
+                    await _host.StartAsync();
+                }
+                catch (Exception ex)
+                {
+                    hostedServicesStage.Fail(ex);
+                    throw;
+                }
+            }
+
             startupStopwatch.Stop();
             DiagnosticService.StartupDurationMs = startupStopwatch.ElapsedMilliseconds;
-            startupTransaction.Finish(SpanStatus.Ok);
+            StartupTelemetry.MarkHostStartCompleted(startupStopwatch.ElapsedMilliseconds);
         }
         catch (Exception ex)
         {
             LogLifecycleError(ex, "应用主机启动失败");
-            startupTransaction.Finish(ex);
+            StartupTelemetry.Complete(
+                StartupTelemetry.OutcomeError,
+                SpanStatus.InternalError,
+                ex,
+                _host?.Services.GetService<ILogger<App>>());
             DisposeHost();
             throw;
         }
@@ -78,6 +141,7 @@ public sealed partial class App
 
             SaveSettingsSafely("应用退出");
             StartupProfileOptimization.FlushProfile();
+            StartupTelemetry.CompleteIfActive(StartupTelemetry.OutcomeAppExit);
             if (_desktopActivated &&
                 _host?.Services.GetService<IAppUpdateService>() is { HasPendingDeploy: true } updateService)
             {

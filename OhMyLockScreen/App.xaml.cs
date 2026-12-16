@@ -86,19 +86,25 @@ public sealed partial class App : Application
         /// </summary>
     public App()
     {
+        StartupTelemetry.MarkAppConstructorStarted();
         UnhandledException += OnUnhandledException;
         _deferStartupUntilLoadingOverlayRendered = true;
         _initializeHost = new Lazy<Task>(() => StartHostAsync(CreateHost));
+        var initComponentStart = Stopwatch.GetTimestamp();
         InitializeComponent();
+        StartupTelemetry.MarkAppInitializeComponentCompleted(initComponentStart);
         Suspending += OnSuspending;
     }
 
     internal App(Func<IHost> hostFactory, bool deferStartupUntilLoadingOverlayRendered = false)
     {
+        StartupTelemetry.MarkAppConstructorStarted();
         UnhandledException += OnUnhandledException;
         _deferStartupUntilLoadingOverlayRendered = deferStartupUntilLoadingOverlayRendered;
         _initializeHost = new Lazy<Task>(() => StartHostAsync(hostFactory));
+        var initComponentStart = Stopwatch.GetTimestamp();
         InitializeComponent();
+        StartupTelemetry.MarkAppInitializeComponentCompleted(initComponentStart);
         Suspending += OnSuspending;
     }
 
@@ -291,6 +297,7 @@ public sealed partial class App : Application
             currentWindow.Closed += (_, _) =>
             {
                 state.IsClosed = true;
+                StartupTelemetry.CompleteIfPrimaryWindow(currentWindow, StartupTelemetry.OutcomeWindowClosed);
                 state.StartupLoadingOverlay?.HideImmediate();
                 state.StartupLoadingOverlay = null;
                 state.PendingFileImports.Clear();
@@ -326,6 +333,7 @@ public sealed partial class App : Application
         });
         activation.Kind = activationKind;
         var isLockScreenActivation = IsLockScreenActivation(activationKind);
+        StartupTelemetry.MarkFirstActivation(window, isLockScreenActivation, FormatActivationKind(activationKind));
         if (!isLockScreenActivation)
         {
             Volatile.Write(ref _lockScreenColdStartInitialLoadPending, 0);
@@ -342,7 +350,12 @@ public sealed partial class App : Application
         if (!(_initializeHost.IsValueCreated && _initializeHost.Value.IsCompleted) &&
             !_isExiting && !activation.IsClosed)
         {
+            var overlayShowStart = Stopwatch.GetTimestamp();
             shownStartupOverlay = UpdateStartupLoadingOverlay(window, activation, isLockScreenActivation);
+            if (shownStartupOverlay)
+            {
+                StartupTelemetry.RecordPreHostStage(StartupTelemetry.StageLoadingOverlayShow, overlayShowStart);
+            }
         }
 
         try
@@ -389,6 +402,7 @@ public sealed partial class App : Application
 
         void ShowOnView()
         {
+            StartupTelemetry.MarkViewDispatchArrived(window);
             if (_isExiting || activation.IsClosed)
             {
                 if (!activation.IsClosed)
@@ -396,6 +410,9 @@ public sealed partial class App : Application
                     ClearStartupLoadingOverlay(window, activation);
                 }
 
+                StartupTelemetry.CompleteIfPrimaryWindow(
+                    window,
+                    _isExiting ? StartupTelemetry.OutcomeAppExit : StartupTelemetry.OutcomeWindowClosed);
                 return;
             }
 
@@ -406,16 +423,35 @@ public sealed partial class App : Application
             catch (Exception exception)
             {
                 LogLifecycleError(exception, "显示应用页面失败");
+                if (StartupTelemetry.IsPrimaryWindow(window))
+                {
+                    StartupTelemetry.Complete(
+                        StartupTelemetry.OutcomeError,
+                        SpanStatus.InternalError,
+                        exception,
+                        IAppHost.TryGetService<ILogger<App>>());
+                }
             }
         }
     }
 
+    private static string FormatActivationKind(ActivationKind? activationKind) => activationKind switch
+    {
+        null or ActivationKind.Launch => "launch",
+        ActivationKind.LockScreen => "lock_screen",
+        ActivationKind.LockScreenComponent => "lock_screen_component",
+        ActivationKind.File => "file",
+        _ => "other"
+    };
+
     private async Task StartHostAfterLoadingOverlayRenderAsync(CoreDispatcher dispatcher, ViewActivation activation)
     {
         // Let XAML measure, fire Loaded, and present the loading overlay before synchronous host creation runs on the UI thread.
+        var deferStart = Stopwatch.GetTimestamp();
         var hostStartup = new TaskCompletionSource<Task>(TaskCreationOptions.RunContinuationsAsynchronously);
         await dispatcher.RunAsync(CoreDispatcherPriority.Low, () =>
         {
+            StartupTelemetry.RecordPreHostStage(StartupTelemetry.StageLoadingOverlayDefer, deferStart);
             if (_isExiting || activation.IsClosed)
             {
                 hostStartup.TrySetResult(Task.CompletedTask);
@@ -530,164 +566,188 @@ public sealed partial class App : Application
 
     private void ShowMainPage(Window window, ViewActivation activation)
     {
+        var trackColdStart = StartupTelemetry.IsPrimaryWindow(window);
         var isLockScreen = IsLockScreenActivation(activation.Kind);
         UpdateSentryLifetimeTag(isLockScreen);
         activation.IsDesktop = !isLockScreen;
-        if (isLockScreen)
-        {
-            activation.PendingFileImports.Clear();
-            activation.DesktopMcpWindowRegistration?.Dispose();
-            activation.DesktopMcpWindowRegistration = null;
-            _ = NotifyMcpIfLastDesktopWindowClosed(window);
-            activation.DesktopUpdatePresenter?.Dispose();
-            activation.DesktopUpdatePresenter = null;
-            activation.DesktopCloseHooks?.Dispose();
-            activation.DesktopCloseHooks = null;
-            StopEditorWindowProbe(activation);
-            WindowTransparency.Enable(window);
-        }
-        else
-        {
-            // UWP persists this setting across launches, including builds that used a custom title bar.
-            CoreApplication.GetCurrentView().TitleBar.ExtendViewIntoTitleBar = false;
-        }
 
-        // Window.Current belongs to the view activated by the system host.
-        var startupOverlay = activation.StartupLoadingOverlay;
-        activation.StartupLoadingOverlay = null;
         WindowToastHost toastHost;
         var attachToastHost = false;
-        if (window.Content is WindowToastHost existingToastHost)
-        {
-            toastHost = existingToastHost;
-        }
-        else
-        {
-            var frame = window.Content as Frame ?? new Frame();
-            if (ReferenceEquals(window.Content, frame))
-            {
-                window.Content = null;
-            }
+        var startupOverlay = activation.StartupLoadingOverlay;
+        activation.StartupLoadingOverlay = null;
+        Frame rootFrame;
+        bool showOobe;
+        Type pageType;
+        bool hasPendingFileImports;
+        bool pageChanged;
+        bool fileImportRequiresNavigation;
 
-            frame.NavigationFailed += OnNavigationFailed;
-            toastHost = new WindowToastHost(window, frame);
-            attachToastHost = true;
-        }
-
-        var rootFrame = toastHost.Frame;
-        if (isLockScreen)
+        using (trackColdStart ? StartupTelemetry.BeginStage(StartupTelemetry.StageViewWindowPrepare, "Prepare window, Frame, and backdrop") : default)
         {
-            activation.DesktopBackdropSubscription?.Dispose();
-            activation.DesktopBackdropSubscription = null;
-            rootFrame.ClearValue(FrameworkElement.StyleProperty);
-            rootFrame.ContentTransitions = null;
-            DesktopBackdrop.DisableForLockScreen(rootFrame);
-        }
-        else
-        {
-            DesktopBackdrop.ApplyRootFrameStyle(rootFrame);
-            if (IAppHost.TryGetService<SettingsService>() is { } settingsService)
+            if (isLockScreen)
             {
-                activation.DesktopBackdropSubscription ??= DesktopBackdrop.Attach(rootFrame, settingsService);
+                activation.PendingFileImports.Clear();
+                activation.DesktopMcpWindowRegistration?.Dispose();
+                activation.DesktopMcpWindowRegistration = null;
+                _ = NotifyMcpIfLastDesktopWindowClosed(window);
+                activation.DesktopUpdatePresenter?.Dispose();
+                activation.DesktopUpdatePresenter = null;
+                activation.DesktopCloseHooks?.Dispose();
+                activation.DesktopCloseHooks = null;
+                StopEditorWindowProbe(activation);
+                WindowTransparency.Enable(window);
             }
             else
             {
-                DesktopBackdrop.Apply(rootFrame, enableMica: false);
+                // UWP persists this setting across launches, including builds that used a custom title bar.
+                CoreApplication.GetCurrentView().TitleBar.ExtendViewIntoTitleBar = false;
             }
+
+            // Window.Current belongs to the view activated by the system host.
+            if (window.Content is WindowToastHost existingToastHost)
+            {
+                toastHost = existingToastHost;
+            }
+            else
+            {
+                var frame = window.Content as Frame ?? new Frame();
+                if (ReferenceEquals(window.Content, frame))
+                {
+                    window.Content = null;
+                }
+
+                frame.NavigationFailed += OnNavigationFailed;
+                toastHost = new WindowToastHost(window, frame);
+                attachToastHost = true;
+            }
+
+            rootFrame = toastHost.Frame;
+            if (isLockScreen)
+            {
+                activation.DesktopBackdropSubscription?.Dispose();
+                activation.DesktopBackdropSubscription = null;
+                rootFrame.ClearValue(FrameworkElement.StyleProperty);
+                rootFrame.ContentTransitions = null;
+                DesktopBackdrop.DisableForLockScreen(rootFrame);
+            }
+            else
+            {
+                DesktopBackdrop.ApplyRootFrameStyle(rootFrame);
+                if (IAppHost.TryGetService<SettingsService>() is { } settingsService)
+                {
+                    activation.DesktopBackdropSubscription ??= DesktopBackdrop.Attach(rootFrame, settingsService);
+                }
+                else
+                {
+                    DesktopBackdrop.Apply(rootFrame, enableMica: false);
+                }
+            }
+            showOobe = !isLockScreen && (rootFrame.Content is OobePage ||
+                !IAppHost.GetRequiredService<SettingsService>().Settings.IsOobeCompleted);
+            pageType = isLockScreen ? typeof(MainPage) : showOobe ? typeof(OobePage) : typeof(SceneManagerPage);
+            // A retained lock view cannot re-enter after its dismissal animation completed.
+            var lockScreenRequiresFreshPage = isLockScreen &&
+                rootFrame.Content is MainPage { IsDismissalStarted: true };
+            hasPendingFileImports = !isLockScreen && activation.PendingFileImports.Count > 0;
+            fileImportRequiresNavigation = hasPendingFileImports && rootFrame.Content?.GetType() != pageType;
+            pageChanged = isLockScreen
+                ? rootFrame.Content is not MainPage || lockScreenRequiresFreshPage
+                : fileImportRequiresNavigation || rootFrame.Content is not (OobePage or SceneManagerPage or SceneEditorPage or ScenePreviewPage or ApplicationSettingsPage or EasterPage);
         }
-        var showOobe = !isLockScreen && (rootFrame.Content is OobePage ||
-            !IAppHost.GetRequiredService<SettingsService>().Settings.IsOobeCompleted);
-        var pageType = isLockScreen ? typeof(MainPage) : showOobe ? typeof(OobePage) : typeof(SceneManagerPage);
-        // A retained lock view cannot re-enter after its dismissal animation completed.
-        var lockScreenRequiresFreshPage = isLockScreen &&
-            rootFrame.Content is MainPage { IsDismissalStarted: true };
-        var hasPendingFileImports = !isLockScreen && activation.PendingFileImports.Count > 0;
-        var fileImportRequiresNavigation = hasPendingFileImports && rootFrame.Content?.GetType() != pageType;
-        var pageChanged = isLockScreen
-            ? rootFrame.Content is not MainPage || lockScreenRequiresFreshPage
-            : fileImportRequiresNavigation || rootFrame.Content is not (OobePage or SceneManagerPage or SceneEditorPage or ScenePreviewPage or ApplicationSettingsPage or EasterPage);
+
         if (pageChanged)
         {
-            if (fileImportRequiresNavigation && rootFrame.Content is SceneEditorPage)
+            using (trackColdStart ? StartupTelemetry.BeginStage(StartupTelemetry.StageViewNavigate, $"Navigate to {pageType.Name}") : default)
             {
-                IAppHost.TryGetService<ISceneService>()?.FlushPending();
-            }
-
-            IAppHost.TryGetService<ILogger<App>>()?.LogInformation(
-                "OhMyLockScreen {Version} 启动，生命周期：{Lifetime}",
-                AppVersionLong, isLockScreen ? "锁屏" : showOobe ? "首次使用引导" : "场景管理器");
-            if (isLockScreen)
-            {
-                toastHost.Clear();
-            }
-            activation.HasShownNativeHostWarning = false;
-            var skipInitialReload = isLockScreen &&
-                Interlocked.Exchange(ref _lockScreenColdStartInitialLoadPending, 0) == 1;
-            object? navigationParameter = isLockScreen
-                ? new LockScreenNavigationArgs(
-                    startupOverlay is not null ? startupOverlay.CurrentOpacity : null,
-                    skipInitialReload)
-                : null;
-            if (isLockScreen)
-            {
-                rootFrame.Navigate(pageType, navigationParameter, new Windows.UI.Xaml.Media.Animation.SuppressNavigationTransitionInfo());
-            }
-            else
-            {
-                rootFrame.Navigate(pageType, navigationParameter);
-            }
-            rootFrame.BackStack.Clear();
-        }
-
-        if (attachToastHost)
-        {
-            // Swap Window.Content directly after navigating MainPage so the startup overlay never flashes blank.
-            window.Content = toastHost;
-        }
-
-        startupOverlay?.HideImmediate();
-
-        if (rootFrame.Content is MainPage mainPage)
-        {
-            // A retained lock-screen view does not run Loaded again. Refresh it
-            // on each activation so edits from another app process are visible.
-            if (!pageChanged)
-            {
-                mainPage.RefreshActiveScene();
-            }
-        }
-
-        ShowPendingUnhandledException(window);
-        window.Activate();
-        AttachNativeHostLaunchWarning(window, activation);
-        if (hasPendingFileImports && IAppHost.TryGetService<ScenePackageImportQueue>() is { } importQueue)
-        {
-            while (activation.PendingFileImports.TryDequeue(out var batch))
-            {
-                importQueue.Enqueue(window, batch);
-            }
-        }
-        if (!isLockScreen && !_isExiting && !activation.IsClosed)
-        {
-            _desktopActivated = true;
-            MarkDesktopWindowActive(window);
-            activation.DesktopMcpWindowRegistration ??=
-                IAppHost.TryGetService<ISceneEditorSessionService>()?.RegisterDesktopWindow(window, rootFrame);
-            activation.DesktopCloseHooks ??= AttachDesktopCloseLifecycle(window, activation);
-            var updateService = IAppHost.TryGetService<IAppUpdateService>();
-            if (updateService is not null)
-            {
-                activation.DesktopUpdatePresenter ??= new AppUpdateToastPresenter(window, rootFrame, updateService);
-                if (!activation.HasCheckedUpdateOnOpen)
+                if (fileImportRequiresNavigation && rootFrame.Content is SceneEditorPage)
                 {
-                    activation.HasCheckedUpdateOnOpen = true;
-                    _ = updateService.NotifyEditorOpenedAsync();
+                    IAppHost.TryGetService<ISceneService>()?.FlushPending();
+                }
+
+                IAppHost.TryGetService<ILogger<App>>()?.LogInformation(
+                    "OhMyLockScreen {Version} 启动，生命周期：{Lifetime}",
+                    AppVersionLong, isLockScreen ? "锁屏" : showOobe ? "首次使用引导" : "场景管理器");
+                if (isLockScreen)
+                {
+                    toastHost.Clear();
+                }
+                activation.HasShownNativeHostWarning = false;
+                var skipInitialReload = isLockScreen &&
+                    Interlocked.Exchange(ref _lockScreenColdStartInitialLoadPending, 0) == 1;
+                object? navigationParameter = isLockScreen
+                    ? new LockScreenNavigationArgs(
+                        startupOverlay is not null ? startupOverlay.CurrentOpacity : null,
+                        skipInitialReload)
+                    : null;
+                if (isLockScreen)
+                {
+                    rootFrame.Navigate(pageType, navigationParameter, new Windows.UI.Xaml.Media.Animation.SuppressNavigationTransitionInfo());
+                }
+                else
+                {
+                    rootFrame.Navigate(pageType, navigationParameter);
+                }
+                rootFrame.BackStack.Clear();
+            }
+        }
+
+        using (trackColdStart ? StartupTelemetry.BeginStage(StartupTelemetry.StageViewWindowActivate, "Attach content and activate window") : default)
+        {
+            if (attachToastHost)
+            {
+                // Swap Window.Content directly after navigating MainPage so the startup overlay never flashes blank.
+                window.Content = toastHost;
+            }
+
+            startupOverlay?.HideImmediate();
+
+            if (rootFrame.Content is MainPage mainPage)
+            {
+                // A retained lock-screen view does not run Loaded again. Refresh it
+                // on each activation so edits from another app process are visible.
+                if (!pageChanged)
+                {
+                    mainPage.RefreshActiveScene();
                 }
             }
 
-            StartEditorWindowProbe(window, activation);
-            StartDesktopWeatherLocation(window, activation);
-            IAppHost.TryGetService<McpServerService>()?.NotifyDesktopActivated();
+            ShowPendingUnhandledException(window);
+            window.Activate();
+            AttachNativeHostLaunchWarning(window, activation);
+            if (hasPendingFileImports && IAppHost.TryGetService<ScenePackageImportQueue>() is { } importQueue)
+            {
+                while (activation.PendingFileImports.TryDequeue(out var batch))
+                {
+                    importQueue.Enqueue(window, batch);
+                }
+            }
+            if (!isLockScreen && !_isExiting && !activation.IsClosed)
+            {
+                _desktopActivated = true;
+                MarkDesktopWindowActive(window);
+                activation.DesktopMcpWindowRegistration ??=
+                    IAppHost.TryGetService<ISceneEditorSessionService>()?.RegisterDesktopWindow(window, rootFrame);
+                activation.DesktopCloseHooks ??= AttachDesktopCloseLifecycle(window, activation);
+                var updateService = IAppHost.TryGetService<IAppUpdateService>();
+                if (updateService is not null)
+                {
+                    activation.DesktopUpdatePresenter ??= new AppUpdateToastPresenter(window, rootFrame, updateService);
+                    if (!activation.HasCheckedUpdateOnOpen)
+                    {
+                        activation.HasCheckedUpdateOnOpen = true;
+                        _ = updateService.NotifyEditorOpenedAsync();
+                    }
+                }
+
+                StartEditorWindowProbe(window, activation);
+                StartDesktopWeatherLocation(window, activation);
+                IAppHost.TryGetService<McpServerService>()?.NotifyDesktopActivated();
+            }
+        }
+
+        if (trackColdStart)
+        {
+            StartupTelemetry.MarkShowMainPageCompleted(window, pageType.Name);
         }
     }
 
@@ -894,6 +954,7 @@ public sealed partial class App : Application
             {
                 SaveSettingsSafely("应用挂起");
                 StartupProfileOptimization.FlushProfile();
+                StartupTelemetry.CompleteIfActive(StartupTelemetry.OutcomeSuspended);
                 if (SentrySdk.IsEnabled)
                 {
                     SentrySdk.Flush(TimeSpan.FromSeconds(1));

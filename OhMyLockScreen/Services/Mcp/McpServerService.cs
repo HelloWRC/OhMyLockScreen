@@ -117,6 +117,9 @@ public sealed class McpServerService : IMcpServerService, IHostedService, IDispo
 
     public Task StartAsync(CancellationToken cancellationToken)
     {
+        using var _ = StartupTelemetry.IsActive
+            ? StartupTelemetry.BeginHostedServiceStart(nameof(McpServerService))
+            : default;
         lock (_sync)
         {
             if (_disposed || _isStopped)

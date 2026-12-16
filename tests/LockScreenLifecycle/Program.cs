@@ -104,6 +104,13 @@ if (args.Contains("--mcp-only"))
     return;
 }
 
+if (args.Contains("--startup-telemetry-only"))
+{
+    await StartupTelemetryTests.RunAsync(RunAsync);
+    Console.WriteLine($"All {passed} startup telemetry checks passed.");
+    return;
+}
+
 if (args.Contains("--activation-only"))
 {
     await InfrastructureTests.RunOobeAsync(RunAsync);
@@ -285,6 +292,7 @@ await InfrastructureTests.RunEditorRecoveryExitAsync(RunAsync);
 await InfrastructureTests.RunEditorRelaunchAsync(RunAsync);
 await InfrastructureTests.RunShellExperienceRecoveryAsync(RunAsync);
 await InfrastructureTests.RunAsync(Run, RunAsync);
+await StartupTelemetryTests.RunAsync(RunAsync);
 LockScreenReplacementTests.Run(Run);
 await LockScreenReplacementTests.RunAsync(RunAsync);
 AudioSpectrumTests.Run(Run);

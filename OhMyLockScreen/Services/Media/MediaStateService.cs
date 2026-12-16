@@ -47,6 +47,9 @@ public sealed class MediaStateService : IMediaStateService, IHostedService, IDis
 
     public async Task StartAsync(CancellationToken cancellationToken)
     {
+        using var _ = StartupTelemetry.IsActive
+            ? StartupTelemetry.BeginHostedServiceStart(nameof(MediaStateService))
+            : default;
         _source.Changed += OnSourceChanged;
         try
         {
