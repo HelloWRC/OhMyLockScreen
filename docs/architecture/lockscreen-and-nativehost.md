@@ -21,15 +21,18 @@
 - 解锁耗时观测：使用跨进程性能计数器测量主应用提交请求至 `NativeHost` 解析请求的耗时，发送系统事件后将传输方式和耗时追加写入 `LocalState/LockScreenProvider/unlock-latency.log`。
 - **视图不可复用约束**：事件解锁后 UWP 进程会保留已退场的 `MainPage`，锁屏再次激活时必须替换该页面，禁止复用已开始退场的视图。
 
-## 锁屏启用检测
+## 锁屏提供方切换
 
-- `NativeHost` 只读查询当前用户注册表的 `LockAppAumId` 以检测本应用是否为当前启用的锁屏。
-- 切换系统锁屏不在应用内直接修改系统配置，由用户按首页链接中的指南在应用外完成。
+- 首次引导和通用设置共用锁屏提供方控件，场景管理页引导用户前往通用设置。实际状态以当前用户的 `LockAppAumId` 为准，不在应用配置中保存开关副本。
+- 应用最低支持 Windows 10 1903。主包使用 `unvirtualizedResources` 和 `desktop6:RegistryWriteVirtualization` 禁用注册表写入虚拟化，文件系统虚拟化保持默认。
+- `NativeHost` 在查询和启用时检查 UAC、内置 Administrator 的令牌筛选策略及当前会话的提升令牌。不满足条件时显示具体原因，仍可关闭已启用的替换。
+- 启用写入本包 AUMID。禁用仅将仍指向本包的注册表视图恢复为 Windows 默认锁屏。兼容 64 位与 32 位视图，写入后逐一验证，失败时仅回滚仍保留本次写入值的视图。
+- 切换后仅清理本应用的 `CShellExperienceDispatcher` 残留路由。未注册视为无需清理。修复失败时保留已保存的设置，用户确认后另发一次请求重启当前会话的 Explorer。切换流程保留当前应用窗口，不执行编辑器恢复中的终止和重新拉起步骤。
 
 ## NativeHost 参数组与生命周期
 
 - `NativeHost` 由同一个 `full-trust` 扩展按不同参数组启动，按职责各自管理进程生命周期：
-  - 一次性锁屏命令（解锁事件、状态查询）；
+  - 一次性锁屏命令（解锁事件、状态查询、切换提供方、经确认的 Explorer 重启）；
   - 音频频谱 loopback 采集（按租约运行，无客户端后释放采集并自动退出）；
   - 桌面编辑器恢复（优先自动清理 `CShellExperienceDispatcher` 残留注册并重新拉起，失败时再提示重启 Explorer）；
   - 本地 MCP HTTP.sys Controller 队列（按包内管道租约运行）；

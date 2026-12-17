@@ -4,6 +4,7 @@ namespace OhMyLockScreen.Shared.Models.LockScreenProvider;
 
 public static class LockScreenProviderProtocol
 {
+    public const string DefaultLockAppAumId = "Microsoft.LockApp_cw5n1h2txyewy!WindowsDefaultLockScreen";
     public const string RequestDirectoryName = "LockScreenProvider";
     public const string RequestFileName = "request.json";
     public const string ResponseFileName = "response.json";
@@ -21,8 +22,10 @@ public static class LockScreenProviderProtocol
 public enum LockScreenProviderOperation
 {
     Query = 0,
-    // Keep the wire value so requests from older versions can still be recognized.
-    Unlock = 3
+    Enable = 1,
+    Disable = 2,
+    Unlock = 3,
+    RestartExplorer = 4
 }
 
 public sealed record LockScreenProviderRequest(string RequestId, LockScreenProviderOperation Operation)
@@ -36,7 +39,14 @@ public sealed record LockScreenProviderResponse(
     bool Success,
     bool IsEnabled,
     string? Value,
-    string? Error);
+    string? Error)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? EnableWarning { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool NeedsExplorerRestart { get; init; }
+}
 
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
 [JsonSerializable(typeof(LockScreenProviderRequest))]

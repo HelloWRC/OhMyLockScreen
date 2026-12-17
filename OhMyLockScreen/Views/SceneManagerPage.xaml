@@ -303,11 +303,11 @@
             IsOpen="False"
             Severity="Warning"
             Title="未启用替换系统锁屏"
-            Message="请按指南将 OhMyLockScreen 设为锁屏提供方，以应用当前锁屏场景。">
+            Message="请在通用设置中打开“替换系统锁屏”，让当前场景显示在锁屏上。">
             <muxc:InfoBar.ActionButton>
                 <HyperlinkButton
-                    Content="查看启用指南"
-                    NavigateUri="https://github.com/HelloWRC/OhMyLockScreen/blob/master/docs/activating-lockscreen.md" />
+                    Content="前往设置"
+                    Click="OnSettingsClick" />
             </muxc:InfoBar.ActionButton>
         </muxc:InfoBar>
 

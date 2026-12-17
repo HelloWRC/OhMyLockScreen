@@ -24,6 +24,8 @@
     <Compile Include="../../OhMyLockScreen/ViewModels/**/*.cs" Link="ViewModels/%(RecursiveDir)%(Filename)%(Extension)" />
     <Compile Include="../../OhMyLockScreen/Services/**/*.cs" Link="Services/%(RecursiveDir)%(Filename)%(Extension)" />
     <Compile Include="../../OhMyLockScreen.NativeHost/LockScreenRegistryAccess.cs" Link="NativeHost/LockScreenRegistryAccess.cs" />
+    <Compile Include="../../OhMyLockScreen.NativeHost/LockScreenEnvironment.cs" Link="NativeHost/LockScreenEnvironment.cs" />
+    <Compile Include="../../OhMyLockScreen.NativeHost/LockScreenProviderCommand.cs" Link="NativeHost/LockScreenProviderCommand.cs" />
     <Compile Include="../../OhMyLockScreen.NativeHost/LockAppHostGlobalUnlockSignal.cs" Link="NativeHost/LockAppHostGlobalUnlockSignal.cs" />
     <Compile Include="../../OhMyLockScreen.NativeHost/LockScreenUnlockCommand.cs" Link="NativeHost/LockScreenUnlockCommand.cs" />
     <Compile Include="../../OhMyLockScreen.NativeHost/WallpaperEngineLibraryHost.cs" Link="NativeHost/WallpaperEngineLibraryHost.cs" />

@@ -128,6 +128,7 @@ namespace Windows.UI.Xaml.Controls
     public sealed class ToggleSwitch : FrameworkElement
     {
         private bool _isOn;
+        public bool IsEnabled { get; set; } = true;
 
         public bool IsOn
         {
@@ -155,6 +156,32 @@ namespace Windows.UI.Xaml.Controls
 
 namespace OhMyLockScreen.Controls.Settings
 {
+    public sealed partial class LockScreenProviderControl
+    {
+        internal Grid ProviderCard { get; } = new();
+        internal ToggleSwitch ProviderToggle { get; } = new() { IsEnabled = false };
+        internal StackPanel SetupActions { get; } = new();
+        internal Button EnableButton { get; } = new() { IsEnabled = false };
+        internal Button RetryButton { get; } = new() { Visibility = Visibility.Collapsed };
+        internal Button NotNowButton { get; } = new();
+        internal ContentDialog RestartExplorerDialog { get; } = new();
+        internal WarningBar EnvironmentWarning { get; } = new();
+
+        internal sealed class WarningBar
+        {
+            public bool IsOpen { get; set; }
+            public string Message { get; set; } = "";
+        }
+
+        private void InitializeComponent()
+        {
+            ProviderToggle.Toggled += OnProviderToggled;
+            EnableButton.Click += OnEnableClick;
+            RetryButton.Click += OnRetryClick;
+            NotNowButton.Click += OnNotNowClick;
+        }
+    }
+
     public sealed class ThirdPartyLibrariesDrawer : FrameworkElement
     {
         public IReadOnlyList<OhMyLockScreen.Models.NuGetLicenseInfo> Libraries { get; private set; } = [];

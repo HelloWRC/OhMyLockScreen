@@ -9,6 +9,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.UI.Xaml.Controls;
 using OhMyLockScreen;
+using OhMyLockScreen.Controls.Settings;
 using OhMyLockScreen.Hosting;
 using OhMyLockScreen.NativeHost;
 using OhMyLockScreen.Models;
@@ -44,7 +45,11 @@ internal static class LockScreenReplacementTests
                 LockScreenProviderJsonContext.Default.LockScreenProviderRequest);
             Check(parsedRequest == request, "Protocol request did not round trip.");
 
-            var response = new LockScreenProviderResponse("abc", true, true, "value", null);
+            var response = new LockScreenProviderResponse("abc", true, true, "value", null)
+            {
+                EnableWarning = "warning",
+                NeedsExplorerRestart = true
+            };
             var responseJson = JsonSerializer.Serialize(
                 response,
                 LockScreenProviderJsonContext.Default.LockScreenProviderResponse);
@@ -75,6 +80,241 @@ internal static class LockScreenReplacementTests
             view32.Value = null;
             view64.Value = expectedAumId;
             Check(registry.Read(expectedAumId).IsEnabled, "64-bit provider was not detected.");
+        });
+
+        run("Provider eligibility matches the UAC policy and current token", () =>
+        {
+            Check(LockScreenEnvironment.Evaluate(true, false, false, false) == null &&
+                  LockScreenEnvironment.Evaluate(true, true, true, false) == null, "Filtered users were blocked.");
+            Check(LockScreenEnvironment.Evaluate(false, false, false, false)!.Contains("UAC") &&
+                  LockScreenEnvironment.Evaluate(true, true, false, false)!.Contains("Administrator"),
+                "UAC or Administrator policy was ignored.");
+            var both = LockScreenEnvironment.Evaluate(false, true, false, true)!;
+            Check(both.Contains("UAC") && both.Contains("，且") && both.Contains("Administrator") &&
+                  !both.Contains("重启") && LockScreenEnvironment.Evaluate(true, false, true, true)!.Contains("重启"),
+                "Policy reasons and unfiltered token lost their precedence.");
+            if (OperatingSystem.IsWindows())
+            {
+                Check(LockScreenEnvironment.IsBuiltInAdministrator(new("S-1-5-21-1-2-3-500")) &&
+                      !LockScreenEnvironment.IsBuiltInAdministrator(new("S-1-5-21-1-2-3-1001")),
+                    "Built-in Administrator was not identified by SID.");
+            }
+        });
+
+        run("Provider changes verify both views and preserve external selections on disable", () =>
+        {
+            var first = new FakeRegistryView();
+            var second = new FakeRegistryView("other");
+            var registry = new LockScreenRegistryAccess([first, second], "key", "name");
+            Check(registry.SetEnabled("omls", true).IsEnabled && first.Value == "omls" && second.Value == "omls",
+                "Enable did not write both views.");
+            first.Value = "external";
+            Check(!registry.SetEnabled("omls", false).IsEnabled && first.Value == "external" &&
+                  second.Value == LockScreenProviderProtocol.DefaultLockAppAumId, "Disable replaced an external choice.");
+            registry.SetEnabled("omls", false);
+            Check(first.Writes == 1 && second.Writes == 2, "Stale disable wrote to the registry.");
+        });
+
+        run("Failed registry verification restores missing and existing values without undoing concurrent writes", () =>
+        {
+            foreach (var original in new string?[] { null, "previous", "concurrent" })
+            {
+                var first = new FakeRegistryView(original);
+                var second = new FakeRegistryView("other")
+                {
+                    IgnoreWrites = true,
+                    BeforeWrite = () =>
+                    {
+                        if (original == "concurrent")
+                        {
+                            first.Value = "external";
+                        }
+                    }
+                };
+                var registry = new LockScreenRegistryAccess([first, second], "key", "name");
+                try
+                {
+                    registry.SetEnabled("omls", true);
+                    throw new Exception("Partial registration was reported as successful.");
+                }
+                catch (InvalidOperationException)
+                {
+                    Check(first.Value == (original == "concurrent" ? "external" : original) && second.Value == "other",
+                        "Failed write did not restore the original registry state.");
+                }
+            }
+        });
+
+        run("NativeHost rechecks eligibility and recovers only our activation after writes", () =>
+        {
+            var view = new FakeRegistryView();
+            string? warning = null;
+            var recovered = new List<string>();
+            var restarts = 0;
+            ShellExperienceRecoveryResult result = new(false, 0, false, false, [], "clean");
+            LockScreenProviderResponse Execute(LockScreenProviderOperation operation) =>
+                LockScreenProviderCommand.Execute(new("id", operation), "omls",
+                    new([view], "key", "name"), () => warning, target =>
+                    {
+                        recovered.Add(target);
+                        return result;
+                    }, () => ++restarts == 1);
+
+            Check(Execute(LockScreenProviderOperation.Query).EnableWarning == null, "Initial query failed.");
+            warning = "blocked";
+            Check(Execute(LockScreenProviderOperation.Enable) is { Success: false, EnableWarning: "blocked" } &&
+                  view.Writes == 0 && recovered.Count == 0, "A stale eligibility result allowed enable.");
+            warning = null;
+            Check(Execute(LockScreenProviderOperation.Enable) is { IsEnabled: true, NeedsExplorerRestart: false },
+                "A clean route unnecessarily requested Explorer restart.");
+            warning = "blocked";
+            result = new(false, -1, false, false, [], "failed");
+            Check(Execute(LockScreenProviderOperation.Disable) is
+                  { Success: true, IsEnabled: false, EnableWarning: "blocked", NeedsExplorerRestart: true } &&
+                  view.Value == LockScreenProviderProtocol.DefaultLockAppAumId && restarts == 0,
+                "Recovery failure rolled back disable or restarted Explorer without consent.");
+            Check(Execute(LockScreenProviderOperation.RestartExplorer).Success && restarts == 1,
+                "Confirmed restart was not routed independently.");
+            warning = null;
+            result = new(true, 0, true, false, [1], "recovered");
+            Check(!Execute(LockScreenProviderOperation.Enable).NeedsExplorerRestart &&
+                  recovered.SequenceEqual(["omls", "omls", "omls"]), "Wrong recovery target or redundant restart.");
+        });
+
+        run("Provider settings allow disable even while the environment blocks enable", () =>
+        {
+            var enabled = false;
+            string? warning = null;
+            var client = new FakeClient(operation =>
+            {
+                if (operation == LockScreenProviderOperation.Disable)
+                {
+                    enabled = false;
+                }
+
+                return Task.FromResult(Response(enabled, true) with { EnableWarning = warning });
+            });
+            var control = new LockScreenProviderControl(new LockScreenReplacementService(client));
+            control.Load();
+            Check(control.ProviderToggle.IsEnabled && !control.ProviderToggle.IsOn && !control.EnvironmentWarning.IsOpen,
+                "Supported environment did not allow enable.");
+            enabled = true;
+            Window.Current.Activate();
+            Check(control.ProviderToggle.IsEnabled && control.ProviderToggle.IsOn && !control.EnvironmentWarning.IsOpen,
+                "External enable was not reflected.");
+            warning = "blocked";
+            Window.Current.Activate();
+            Check(control.ProviderToggle.IsEnabled && control.ProviderToggle.IsOn &&
+                  control.EnvironmentWarning is { IsOpen: true, Message: "blocked" }, "Disable was blocked.");
+            control.ProviderToggle.IsOn = false;
+            Check(!control.ProviderToggle.IsEnabled && !control.ProviderToggle.IsOn && control.EnvironmentWarning.IsOpen &&
+                  client.Operations.Last() == LockScreenProviderOperation.Disable, "Re-enable was not blocked.");
+            control.Unload();
+            Check(Window.Current.ActivationSubscribers == 0 && Window.Current.ClosedSubscribers == 0,
+                "Settings leaked a window subscription.");
+        });
+
+        run("Failed changes requery the provider and unreadable state offers a retry", () =>
+        {
+            var host = new WindowToastHost(Window.Current, new Windows.UI.Xaml.Controls.Frame());
+            Window.Current.Content = host;
+            var readable = true;
+            var client = new FakeClient(operation =>
+                Task.FromResult(Response(true, readable && operation == LockScreenProviderOperation.Query)));
+            var control = new LockScreenProviderControl(new LockScreenReplacementService(client)) { VisualParent = host.Frame };
+            control.Load();
+            control.ProviderToggle.IsOn = false;
+            Check(control.ProviderToggle.IsOn && control.ProviderToggle.IsEnabled && host.Toasts.Messages.Count == 1 &&
+                  client.Operations.SequenceEqual([LockScreenProviderOperation.Query, LockScreenProviderOperation.Disable,
+                      LockScreenProviderOperation.Query]), "Failed disable lost the confirmed state.");
+            readable = false;
+            Window.Current.Activate();
+            Check(control.ProviderToggle.Visibility == Visibility.Collapsed && control.EnvironmentWarning.IsOpen &&
+                  control.RetryButton.Visibility == Visibility.Visible, "Unknown state was shown as disabled.");
+            readable = true;
+            control.RetryButton.RaiseClick();
+            Check(control.ProviderToggle.Visibility == Visibility.Visible && control.ProviderToggle.IsOn &&
+                  !control.EnvironmentWarning.IsOpen, "Retry did not restore the actual state.");
+            control.Unload();
+        });
+
+        run("OOBE checks only on entry, skips existing providers and allows skipping warnings", () =>
+        {
+            foreach (var enabled in new[] { true, false })
+            {
+                var completed = 0;
+                var client = new FakeClient(_ => Task.FromResult(Response(enabled, true) with { EnableWarning = "blocked" }));
+                var control = new LockScreenProviderControl(new LockScreenReplacementService(client)) { IsSetup = true };
+                control.SetupCompleted += (_, _) => completed++;
+                control.Load();
+                Check(client.Operations.IsEmpty, "Hidden setup started a provider query.");
+                control.BeginSetup();
+                if (!enabled)
+                {
+                    Check(completed == 0 && control.EnvironmentWarning.IsOpen && !control.EnableButton.IsEnabled &&
+                          control.NotNowButton.IsEnabled, "Blocked setup cannot be skipped.");
+                    control.NotNowButton.RaiseClick();
+                }
+
+                Check(completed == 1 && client.Operations.SequenceEqual([LockScreenProviderOperation.Query]),
+                    "OOBE did not complete without writes.");
+                control.Unload();
+            }
+        });
+
+        run("OOBE enable preserves the selection across Explorer confirmation, cancellation and failure", () =>
+        {
+            foreach (var confirm in new[] { false, true })
+            {
+                var host = new WindowToastHost(Window.Current, new Windows.UI.Xaml.Controls.Frame());
+                Window.Current.Content = host;
+                var client = new FakeClient(operation => Task.FromResult(operation switch
+                {
+                    LockScreenProviderOperation.Query => Response(false, true),
+                    LockScreenProviderOperation.Enable => Response(true, true) with { NeedsExplorerRestart = true },
+                    LockScreenProviderOperation.RestartExplorer => Response(false, false),
+                    _ => throw new Exception("Unexpected operation.")
+                }));
+                var control = new LockScreenProviderControl(new LockScreenReplacementService(client))
+                {
+                    IsSetup = true,
+                    VisualParent = host.Frame
+                };
+                var completed = 0;
+                control.SetupCompleted += (_, _) => completed++;
+                control.RestartExplorerDialog.DeferShow = true;
+                control.Load();
+                control.BeginSetup();
+                control.EnableButton.RaiseClick();
+                Window.Current.Activate();
+                Check(completed == 0 && !control.NotNowButton.IsEnabled && !control.EnableButton.IsEnabled &&
+                      client.Operations.Count == 2 && control.RestartExplorerDialog.ShowCalls == 1,
+                    "OOBE completed before confirmation or activation interrupted a change.");
+                control.RestartExplorerDialog.Complete(confirm
+                    ? Windows.UI.Xaml.Controls.ContentDialogResult.Primary
+                    : Windows.UI.Xaml.Controls.ContentDialogResult.None);
+                Check(completed == 1 && control.ProviderToggle.IsOn &&
+                      client.Operations.Contains(LockScreenProviderOperation.RestartExplorer) == confirm &&
+                      host.Toasts.Messages.Count == (confirm ? 1 : 0), "Explorer fallback lost the saved selection.");
+                control.Unload();
+            }
+        });
+
+        run("Late provider checks cannot overwrite a newer query or update an unloaded view", () =>
+        {
+            var pending = new TaskCompletionSource<LockScreenProviderResponse>();
+            var latest = new TaskCompletionSource<LockScreenProviderResponse>();
+            var queries = new Queue<Task<LockScreenProviderResponse>>(
+                [pending.Task, Task.FromResult(Response(true, true)), latest.Task]);
+            var control = new LockScreenProviderControl(new LockScreenReplacementService(new FakeClient(_ => queries.Dequeue())));
+            control.Load();
+            Window.Current.Activate();
+            pending.SetResult(Response(false, true));
+            Check(control.ProviderToggle.IsOn, "An older query overwrote the current state.");
+            Window.Current.Activate();
+            control.Unload();
+            latest.SetResult(Response(false, true));
+            Check(control.ProviderToggle.IsOn, "A late query updated the unloaded view.");
         });
 
         run("Compatibility unlock mode defaults off and persists", () =>
@@ -518,7 +758,22 @@ internal static class LockScreenReplacementTests
     {
         internal string? Value { get; set; } = value;
 
-        public string? ReadValue(string keyPath, string valueName) => Value;
+        internal bool IgnoreWrites { get; init; }
+        internal Action? BeforeWrite { get; init; }
+        internal int Writes { get; private set; }
+
+        public LockScreenRegistryValue ReadValue(string keyPath, string valueName) =>
+            Value == null ? default : new(Value);
+
+        public void WriteValue(string keyPath, string valueName, LockScreenRegistryValue requested)
+        {
+            Writes++;
+            BeforeWrite?.Invoke();
+            if (!IgnoreWrites)
+            {
+                Value = (string?)requested.Value;
+            }
+        }
     }
 
     private static SettingsService CreateSettingsService()

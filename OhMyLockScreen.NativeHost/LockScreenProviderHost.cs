@@ -58,13 +58,15 @@ internal static partial class LockScreenProviderHost
                 response = LockScreenUnlockCommand.Execute(request, new LockAppHostGlobalUnlockSignal());
                 await LockScreenUnlockCommand.TryAppendReceiveLatencyAsync(directory, request, receivedTimestamp, "File");
             }
-            else if (request.Operation == LockScreenProviderOperation.Query)
-            {
-                response = QueryProvider(request.RequestId);
-            }
             else
             {
-                throw new InvalidOperationException("未知的锁屏提供程序操作。");
+                response = LockScreenProviderCommand.Execute(
+                    request,
+                    GetPackageFamilyName() + "!App",
+                    CreateRegistryAccess(),
+                    LockScreenEnvironment.Check,
+                    ShellExperienceDispatcherRecovery.TryRecover,
+                    LockScreenProcessRefresher.RestartExplorer);
             }
 
             await TryWriteDiagnosticAsync(directory, request, response);
@@ -91,21 +93,9 @@ internal static partial class LockScreenProviderHost
         }
         finally
         {
+            // The client may already have submitted its next request after reading our response.
             TryDelete(processingPath);
-            TryDelete(requestPath);
         }
-    }
-
-    private static LockScreenProviderResponse QueryProvider(string requestId)
-    {
-        var expectedAumId = GetPackageFamilyName() + "!App";
-        var state = CreateRegistryAccess().Read(expectedAumId);
-        return new LockScreenProviderResponse(
-            requestId,
-            true,
-            state.IsEnabled,
-            state.Value,
-            null);
     }
 
     private static LockScreenRegistryAccess CreateRegistryAccess()
@@ -136,6 +126,7 @@ internal static partial class LockScreenProviderHost
                 $"Operation={request.Operation}",
                 $"Success={response.Success}",
                 $"IsEnabled={response.IsEnabled}",
+                $"NeedsExplorerRestart={response.NeedsExplorerRestart}",
                 $"Value={response.Value ?? "<null>"}",
                 $"Error={response.Error ?? "<null>"}");
             await WriteAtomicAsync(

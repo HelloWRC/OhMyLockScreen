@@ -6,7 +6,6 @@ using OhMyLockScreen.Shared;
 using OhMyLockScreen.Shared.Abstractions.Services.Scene;
 using OhMyLockScreen.Shared.Helpers.UI;
 using Windows.Foundation;
-using Windows.System;
 using Windows.UI.Core;
 using Windows.UI.ViewManagement;
 using Windows.UI.Xaml;
@@ -16,7 +15,6 @@ namespace OhMyLockScreen.Views;
 
 public sealed partial class OobePage : Page
 {
-    private static readonly Uri GuideUri = new("https://github.com/HelloWRC/OhMyLockScreen/blob/master/docs/activating-lockscreen.md");
     private readonly UISettings _uiSettings = new();
     private bool _completing;
 
@@ -108,46 +106,12 @@ public sealed partial class OobePage : Page
     {
         if (Agreement.IsChecked == true)
         {
-            ShowStep(Provider, GuideButton);
+            ShowStep(Provider, ProviderControl);
+            ProviderControl.BeginSetup();
         }
     }
 
-    private async void OnOpenGuideClick(object sender, RoutedEventArgs args)
-    {
-        var dispatcher = Dispatcher;
-        GuideButton.IsEnabled = false;
-        NotNowButton.IsEnabled = false;
-        bool opened = false;
-        try
-        {
-            opened = await Launcher.LaunchUriAsync(GuideUri);
-        }
-        catch (Exception exception)
-        {
-            System.Diagnostics.Debug.WriteLine($"无法打开启用指南：{exception}");
-        }
-
-        await dispatcher.RunAsync(CoreDispatcherPriority.Normal, () =>
-        {
-            if (!IsLoaded)
-            {
-                return;
-            }
-
-            GuideButton.IsEnabled = true;
-            NotNowButton.IsEnabled = true;
-            if (opened)
-            {
-                ShowStep(Finish, CreateCard);
-            }
-            else
-            {
-                this.ShowErrorToast("无法打开启用指南，请重试或选择“暂时不用”。");
-            }
-        });
-    }
-
-    private void OnNotNowClick(object sender, RoutedEventArgs args) => ShowStep(Finish, CreateCard);
+    private void OnProviderSetupCompleted(object? sender, EventArgs args) => ShowStep(Finish, CreateCard);
 
     private void ShowStep(StackPanel step, Control focusTarget)
     {
