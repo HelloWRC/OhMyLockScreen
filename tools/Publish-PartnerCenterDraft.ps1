@@ -11,11 +11,66 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
-if (-not (Test-Path -LiteralPath $PackagePath)) {
+function Get-PartnerCenterDraft {
+    $submissionRaw = (& msstore submission get $AppId) | Out-String
+    if ($LASTEXITCODE -ne 0) {
+        throw "msstore submission get failed with exit code $LASTEXITCODE."
+    }
+
+    # The CLI can fall back to the last published submission when there is no draft.
+    $draft = $submissionRaw | ConvertFrom-Json
+    if (-not $draft.Id -or $draft.Status -ne 'PendingCommit') {
+        throw "Expected a pending Partner Center draft, got '$($draft.Status)'."
+    }
+
+    return $draft
+}
+
+function Get-StagedPackageHash {
+    param(
+        [uri]$UploadUrl,
+        [string]$FileName
+    )
+
+    if ($UploadUrl.Scheme -ne 'https' -or $UploadUrl.Host -notlike '*.blob.core.windows.net') {
+        throw 'Expected an Azure Blob Storage URL for the draft.'
+    }
+
+    $archive = $null
+    $stream = $null
+    $archivePath = [IO.Path]::GetTempFileName()
+    try {
+        try {
+            Invoke-WebRequest -Uri $UploadUrl -OutFile $archivePath -MaximumRedirection 0 -Verbose:$false
+        }
+        catch {
+            # The request URL contains the draft's SAS token.
+            throw "Could not download the staged ZIP for verification ($($_.Exception.GetType().Name))."
+        }
+
+        $archive = [IO.Compression.ZipFile]::OpenRead($archivePath)
+        $entries = @($archive.Entries | Where-Object FullName -CEQ $FileName)
+        if ($entries.Count -ne 1) {
+            throw "Expected exactly one '$FileName' in the staged ZIP, found $($entries.Count)."
+        }
+
+        $stream = $entries[0].Open()
+        return (Get-FileHash -InputStream $stream -Algorithm SHA256).Hash
+    }
+    finally {
+        ${stream}?.Dispose()
+        ${archive}?.Dispose()
+        Remove-Item -LiteralPath $archivePath -Force
+    }
+}
+
+if (-not (Test-Path -LiteralPath $PackagePath -PathType Leaf)) {
     throw "Store package not found at '$PackagePath'."
 }
 
 $resolvedPackagePath = (Resolve-Path -LiteralPath $PackagePath).Path
+$packageName = [IO.Path]::GetFileName($resolvedPackagePath)
+$packageHash = (Get-FileHash -LiteralPath $resolvedPackagePath -Algorithm SHA256).Hash
 
 $releaseNotes = ''
 if (-not [string]::IsNullOrWhiteSpace($ChangelogPath) -and (Test-Path -LiteralPath $ChangelogPath)) {
@@ -33,12 +88,7 @@ if ($LASTEXITCODE -ne 0) {
 }
 
 Write-Host 'Fetching current Partner Center draft submission to update release notes...'
-$submissionRaw = (& msstore submission get $AppId) | Out-String
-if ($LASTEXITCODE -ne 0) {
-    throw "msstore submission get failed with exit code $LASTEXITCODE."
-}
-
-$submission = $submissionRaw | ConvertFrom-Json
+$submission = Get-PartnerCenterDraft
 
 # Locate listings dictionary across Partner Center submission schema variants.
 $listings = $null
@@ -72,14 +122,55 @@ foreach ($localeProp in $listings.PSObject.Properties) {
 
 if ($updatedLocales.Count -eq 0) {
     Write-Warning 'No baseListing entries found in submission; skipping releaseNotes update.'
-    exit 0
+}
+else {
+    $updatedJson = $submission | ConvertTo-Json -Depth 100 -Compress
+    Write-Host "Updating draft submission releaseNotes for locales: $($updatedLocales -join ', ')..."
+    & msstore submission update $AppId $updatedJson | Out-Null
+    if ($LASTEXITCODE -ne 0) {
+        throw "msstore submission update failed with exit code $LASTEXITCODE."
+    }
+
+    $draftId = $submission.Id
+    $submission = Get-PartnerCenterDraft
+    if ($submission.Id -ne $draftId) {
+        throw 'The Partner Center draft changed during the release notes update.'
+    }
 }
 
-$updatedJson = $submission | ConvertTo-Json -Depth 100 -Compress
-Write-Host "Updating draft submission releaseNotes for locales: $($updatedLocales -join ', ')..."
-& msstore submission update $AppId $updatedJson
-if ($LASTEXITCODE -ne 0) {
-    throw "msstore submission update failed with exit code $LASTEXITCODE."
-}
+Write-Host "Verifying '$packageName' in Partner Center draft $($submission.Id)..."
+$verificationResult = '**上传校验失败**，请查看步骤日志。'
+try {
+    $matchesInDraft = @($submission.ApplicationPackages | Where-Object FileName -CEQ $packageName)
+    if ($matchesInDraft.Count -ne 1 -or $matchesInDraft[0].FileStatus -ne 'PendingUpload') {
+        throw "Expected one PendingUpload entry for '$packageName' in the draft."
+    }
 
-Write-Host 'Partner Center draft submission updated successfully (not committed).'
+    $stagedHash = Get-StagedPackageHash -UploadUrl $submission.FileUploadUrl -FileName $packageName
+    if ($stagedHash -ne $packageHash) {
+        throw "SHA-256 mismatch for '$packageName' in the staged ZIP."
+    }
+
+    $verificationResult = "**上传校验通过**，暂存包与构建包的 SHA-256 一致 ``$packageHash``"
+    Write-Host "Verified '$packageName' (SHA-256: $packageHash). Draft has not been submitted for certification."
+}
+finally {
+    if ($env:GITHUB_STEP_SUMMARY) {
+        $summary = @(
+            '## Microsoft Store 草稿'
+            ''
+            "草稿 $($submission.Id) 尚未送审。送审前，Partner Center 网页不会显示通过 API 暂存的新包。"
+            ''
+            "本次构建包 ``$packageName``"
+            ''
+            $verificationResult
+            ''
+            '| 应用包 | 商店 API 状态 |'
+            '| --- | --- |'
+            foreach ($package in $submission.ApplicationPackages) {
+                "| ``$($package.FileName)`` | $($package.FileStatus) |"
+            }
+        )
+        Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value $summary -Encoding utf8
+    }
+}
