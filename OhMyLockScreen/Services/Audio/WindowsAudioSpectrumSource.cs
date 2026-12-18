@@ -1,7 +1,8 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
-using OhMyLockScreen.Shared.Abstractions.Services.Audio;
-using OhMyLockScreen.Shared.Models.Audio;
+using OhMyLockScreen.Core.Models.Audio;
+using OhMyLockScreen.Core.Services.Audio;
+using OhMyLockScreen.Core.Abstractions.Services.Audio;
 using Windows.ApplicationModel;
 using Windows.ApplicationModel.Core;
 using Windows.Media.Devices;

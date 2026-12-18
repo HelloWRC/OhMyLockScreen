@@ -1,10 +1,10 @@
+using OhMyLockScreen.Core.Models.Audio;
 using OhMyLockScreen.Models.Scene;
 using OhMyLockScreen.Shared.Abstractions.Controls;
 using OhMyLockScreen.Shared.Abstractions.Controls.Scene;
-using OhMyLockScreen.Shared.Abstractions.Services.Audio;
+using OhMyLockScreen.Core.Abstractions.Services.Audio;
 using OhMyLockScreen.Shared.Abstractions.Services.Media;
 using OhMyLockScreen.Shared.Attributes.Scene;
-using OhMyLockScreen.Shared.Models.Audio;
 
 // Real composition rendering and platform interop run in ComponentBackgroundPreview.
 namespace OhMyLockScreen.Controls.Components

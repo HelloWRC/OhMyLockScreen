@@ -3,13 +3,13 @@ using System.Reflection;
 using Microsoft.Extensions.DependencyInjection;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
+using OhMyLockScreen.Core.Helpers.Serialization;
 using OhMyLockScreen.Models.Mcp;
 using OhMyLockScreen.Shared.Abstractions.Models.FeatureHost;
 using OhMyLockScreen.Shared.Abstractions.Models.Ruleset;
 using OhMyLockScreen.Shared.Abstractions.Models.Scene;
 using OhMyLockScreen.Shared.Abstractions.Services;
-using OhMyLockScreen.Shared.Attributes.Serialization;
-using OhMyLockScreen.Shared.Helpers.Serialization;
+using OhMyLockScreen.Core.Attributes.Serialization;
 using OhMyLockScreen.Shared.Services.FeatureHost;
 using OhMyLockScreen.Shared.Services.Scene;
 

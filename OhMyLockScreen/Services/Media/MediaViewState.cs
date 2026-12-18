@@ -1,6 +1,6 @@
 using System.ComponentModel;
 using Microsoft.Extensions.Logging;
-using OhMyLockScreen.Shared;
+using OhMyLockScreen.Core;
 using OhMyLockScreen.Shared.Abstractions.Services.Media;
 using OhMyLockScreen.Shared.Models.Media;
 using Windows.UI.Core;

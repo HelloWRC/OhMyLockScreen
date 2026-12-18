@@ -18,6 +18,7 @@
     <AppxBundle>Never</AppxBundle>
   </PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="../../OhMyLockScreen.Core/OhMyLockScreen.Core.csproj" />
     <ProjectReference Include="../../OhMyLockScreen.Shared/OhMyLockScreen.Shared.csproj" />
     <Content Include="../../OhMyLockScreen/Assets/*.png" Link="Assets/%(Filename)%(Extension)" />
   </ItemGroup>

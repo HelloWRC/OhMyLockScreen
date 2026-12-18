@@ -4,22 +4,22 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using OhMyLockScreen.Core.Helpers;
+using OhMyLockScreen.Core.Helpers.Serialization;
 using OhMyLockScreen.Controls.Components;
 using OhMyLockScreen.Models.Features.Layout;
 using OhMyLockScreen.Models.Scene;
 using OhMyLockScreen.Services.FeatureHost;
 using OhMyLockScreen.Services.Scene;
-using OhMyLockScreen.Shared;
+using OhMyLockScreen.Core;
 using OhMyLockScreen.Shared.Abstractions.Controls.Scene;
 using OhMyLockScreen.Shared.Abstractions.Models.Scene;
 using OhMyLockScreen.Shared.Abstractions.Services.Scene;
 using OhMyLockScreen.Shared.Abstractions.Services.FeatureHost;
 using OhMyLockScreen.Shared.Attributes.Scene;
-using OhMyLockScreen.Shared.Attributes.Serialization;
+using OhMyLockScreen.Core.Attributes.Serialization;
 using OhMyLockScreen.Shared.Controls.Scene;
 using OhMyLockScreen.Shared.Extensions.Scene;
-using OhMyLockScreen.Shared.Helpers;
-using OhMyLockScreen.Shared.Helpers.Serialization;
 using OhMyLockScreen.Shared.Models.Scene;
 using OhMyLockScreen.Shared.Services.Scene;
 using OhMyLockScreen.Shared.Services.FeatureHost;
@@ -720,7 +720,7 @@ internal static class ComponentTests
         run("Container contracts and nested polymorphic settings round trip through configuration helpers", () =>
         {
             var factory = CreateHost().Services.GetRequiredService<IComponentsService>();
-            AutoJsonPolymorphicRegistrationHelper.DiscoverAndRegisterForAssembly(typeof(IAppHost).Assembly);
+            AutoJsonPolymorphicRegistrationHelper.DiscoverAndRegisterForAssembly(typeof(SceneSettings).Assembly);
             AutoJsonPolymorphicRegistrationHelper.DiscoverAndRegisterForAssembly(typeof(ComponentTests).Assembly);
             AutoJsonPolymorphicRegistrationHelper.DiscoverAndRegisterForCurrentAssembly();
             var root = new ComponentSettings

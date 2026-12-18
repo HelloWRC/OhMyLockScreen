@@ -5,7 +5,7 @@ using Microsoft.Graphics.Canvas.Geometry;
 using OhMyLockScreen.Models.Scene;
 using OhMyLockScreen.Services.Audio;
 using OhMyLockScreen.Shared.Abstractions.Controls.Scene;
-using OhMyLockScreen.Shared.Abstractions.Services.Audio;
+using OhMyLockScreen.Core.Abstractions.Services.Audio;
 using OhMyLockScreen.Shared.Abstractions.Services.Media;
 using OhMyLockScreen.Shared.Attributes.Scene;
 using OhMyLockScreen.Shared.Models.Audio;

@@ -3,6 +3,7 @@ using System.Runtime.InteropServices.WindowsRuntime;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using OhMyLockScreen.Shared.Helpers.Serialization;
 using OhMyLockScreen.Controls.Editor;
 using OhMyLockScreen.Controls.Components;
 using OhMyLockScreen.Models.Features.Appearance;
@@ -13,7 +14,7 @@ using OhMyLockScreen.Services.SystemStatus;
 using OhMyLockScreen.Services.FeatureHost;
 using OhMyLockScreen.Services.Features.Appearance;
 using OhMyLockScreen.Services.Features.Layout;
-using OhMyLockScreen.Shared;
+using OhMyLockScreen.Core;
 using OhMyLockScreen.Shared.Abstractions.Services.FeatureHost;
 using OhMyLockScreen.Shared.Abstractions.Services.Media;
 using OhMyLockScreen.Shared.Abstractions.Services.Scene;
@@ -49,6 +50,7 @@ public sealed partial class App : Application
 
     public App()
     {
+        UwpConfiguration.Initialize();
         var lightFlag = Path.Combine(ApplicationData.Current.LocalFolder.Path, "force-light-theme.flag");
         if (File.Exists(lightFlag))
         {

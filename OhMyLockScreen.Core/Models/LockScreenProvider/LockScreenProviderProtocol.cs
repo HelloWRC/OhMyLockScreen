@@ -1,6 +1,6 @@
 using System.Text.Json.Serialization;
 
-namespace OhMyLockScreen.Shared.Models.LockScreenProvider;
+namespace OhMyLockScreen.Core.Models.LockScreenProvider;
 
 public static class LockScreenProviderProtocol
 {

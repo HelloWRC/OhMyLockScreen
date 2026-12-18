@@ -3,7 +3,7 @@ using System.Text.Json.Serialization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using OhMyLockScreen.Shared.Abstractions.Models.Scene;
 using OhMyLockScreen.Shared.Attributes.Schema;
-using OhMyLockScreen.Shared.Attributes.Serialization;
+using OhMyLockScreen.Core.Attributes.Serialization;
 using Windows.UI.Xaml.Media;
 
 namespace OhMyLockScreen.Models.Scene;

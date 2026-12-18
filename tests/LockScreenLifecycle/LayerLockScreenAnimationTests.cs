@@ -2,15 +2,15 @@ using System.Numerics;
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using OhMyLockScreen.Core.Helpers.Serialization;
 using OhMyLockScreen.Controls.Editor;
 using OhMyLockScreen.Models.Features.Animation;
 using OhMyLockScreen.Services.FeatureHost;
 using OhMyLockScreen.Services.Features.Animation;
-using OhMyLockScreen.Shared;
+using OhMyLockScreen.Core;
 using OhMyLockScreen.Shared.Abstractions.Services.FeatureHost;
 using OhMyLockScreen.Shared.Controls.Scene;
 using OhMyLockScreen.Shared.Extensions.FeatureHost;
-using OhMyLockScreen.Shared.Helpers.Serialization;
 using OhMyLockScreen.Shared.Models.FeatureHost;
 using OhMyLockScreen.Shared.Models.Scene;
 using OhMyLockScreen.Shared.Services.FeatureHost;
@@ -54,7 +54,7 @@ internal static class LayerLockScreenAnimationTests
 
         run("LockScreenAnimationFeatureSettings sanitizes values and round-trips through polymorphic JSON", () =>
         {
-            AutoJsonPolymorphicRegistrationHelper.DiscoverAndRegisterForAssembly(typeof(IAppHost).Assembly);
+            AutoJsonPolymorphicRegistrationHelper.DiscoverAndRegisterForAssembly(typeof(SceneSettings).Assembly);
             AutoJsonPolymorphicRegistrationHelper.DiscoverAndRegisterForAssembly(typeof(LockScreenAnimationFeature).Assembly);
 
             var settings = new LockScreenAnimationFeatureSettings

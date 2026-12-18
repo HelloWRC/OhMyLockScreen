@@ -1,3 +1,5 @@
+using OhMyLockScreen.Core.Helpers.Serialization;
+using OhMyLockScreen.Shared.Models.Scene;
 using OhMyLockScreen.Services.Logging;
 using OhMyLockScreen.Services.Rules;
 using OhMyLockScreen.Controls.Rules;
@@ -16,11 +18,9 @@ using OhMyLockScreen.ViewModels;
 using OhMyLockScreen.Hosting;
 using OhMyLockScreen.Services.FeatureHost;
 using OhMyLockScreen.Services;
-using OhMyLockScreen.Shared;
 using OhMyLockScreen.Shared.Abstractions.Services.FeatureHost;
 using OhMyLockScreen.Shared.Abstractions.Services.Scene;
 using OhMyLockScreen.Shared.Extensions.Scene;
-using OhMyLockScreen.Shared.Helpers.Serialization;
 using OhMyLockScreen.Shared.Services.FeatureHost;
 using OhMyLockScreen.Shared.Services.Scene;
 using Windows.Storage;
@@ -42,7 +42,7 @@ using OhMyLockScreen.Services.Update;
 using OhMyLockScreen.Services.WebView;
 using OhMyLockScreen.Abstractions.Services.Mcp;
 using OhMyLockScreen.Abstractions.Services.Update;
-using OhMyLockScreen.Shared.Abstractions.Services.Audio;
+using OhMyLockScreen.Core.Abstractions.Services.Audio;
 using OhMyLockScreen.Shared.Abstractions.Services.Scripting;
 using OhMyLockScreen.Shared.Extensions.Registry;
 using OhMyLockScreen.Shared.Abstractions.Services.Weather;
@@ -61,7 +61,7 @@ public sealed partial class App
     {
         var hostCreateStart = Stopwatch.GetTimestamp();
         var polyStart = Stopwatch.GetTimestamp();
-        AutoJsonPolymorphicRegistrationHelper.DiscoverAndRegisterForAssembly(typeof(IAppHost).Assembly);
+        AutoJsonPolymorphicRegistrationHelper.DiscoverAndRegisterForAssembly(typeof(SceneSettings).Assembly);
         AutoJsonPolymorphicRegistrationHelper.DiscoverAndRegisterForAssembly(typeof(App).Assembly);
         StartupTelemetry.RecordPreHostStage(StartupTelemetry.StageHostCreateJsonPolymorphic, polyStart);
 

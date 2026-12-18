@@ -9,7 +9,7 @@ using OhMyLockScreen.Helpers.UI;
 using OhMyLockScreen.Models.Scene;
 using OhMyLockScreen.Services.WebView;
 using OhMyLockScreen.Shared.Abstractions.Controls.Scene;
-using OhMyLockScreen.Shared.Abstractions.Services.Audio;
+using OhMyLockScreen.Core.Abstractions.Services.Audio;
 using OhMyLockScreen.Shared.Abstractions.Services.Media;
 using OhMyLockScreen.Shared.Attributes.Scene;
 using OhMyLockScreen.Shared.Controls.Scene;

@@ -1,13 +1,12 @@
 using FluentIcons.Common;
 using Microsoft.Extensions.Logging.Abstractions;
+using OhMyLockScreen.Core.Helpers;
+using OhMyLockScreen.Core.Helpers.Serialization;
 using OhMyLockScreen.Controls.Components;
 using OhMyLockScreen.Models.Scene;
 using OhMyLockScreen.Services.SystemStatus;
-using OhMyLockScreen.Shared;
 using OhMyLockScreen.Shared.Abstractions.Services.SystemStatus;
 using OhMyLockScreen.Shared.Enums.SettingsPages;
-using OhMyLockScreen.Shared.Helpers;
-using OhMyLockScreen.Shared.Helpers.Serialization;
 using OhMyLockScreen.Shared.Models.Scene;
 using OhMyLockScreen.Shared.Models.SystemStatus;
 using OhMyLockScreen.Shared.Services.Registry;
@@ -81,7 +80,7 @@ internal static class SystemStatusTests
             Check(first.Settings is OhMyLockScreen.Models.Features.Appearance.TextFeatureSettings { FontSize: 16 }, "Default text size is not 16 logical pixels.");
             Check(System.Text.Json.JsonSerializer.Deserialize<SystemStatusComponentSettings>("{}")!.IconSize == 24,
                 "Older settings without IconSize lost the default icon size.");
-            AutoJsonPolymorphicRegistrationHelper.DiscoverAndRegisterForAssembly(typeof(IAppHost).Assembly);
+            AutoJsonPolymorphicRegistrationHelper.DiscoverAndRegisterForAssembly(typeof(SceneSettings).Assembly);
             AutoJsonPolymorphicRegistrationHelper.DiscoverAndRegisterForCurrentAssembly();
             settings.Kind = SystemStatusKind.Bluetooth;
             settings.ShowIcon = false;

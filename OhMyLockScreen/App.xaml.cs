@@ -12,12 +12,13 @@ using Windows.UI.Xaml.Controls;
 using Windows.UI.Xaml.Navigation;
 using Windows.UI.Xaml.Media;
 using Windows.UI.Core;
+using OhMyLockScreen.Shared.Helpers.Serialization;
 using OhMyLockScreen.Controls.UI;
 using OhMyLockScreen.Helpers.UI;
 using OhMyLockScreen.Shared.Controls.UI;
 using OhMyLockScreen.Shared.Helpers.UI;
 using OhMyLockScreen.Shared.Models.UI;
-using OhMyLockScreen.Shared;
+using OhMyLockScreen.Core;
 using Microsoft.UI.Xaml.Controls;
 using OhMyLockScreen.Abstractions.Services.Mcp;
 using OhMyLockScreen.Abstractions.Services.Update;
@@ -87,6 +88,7 @@ public sealed partial class App : Application
     public App()
     {
         StartupTelemetry.MarkAppConstructorStarted();
+        UwpConfiguration.Initialize();
         UnhandledException += OnUnhandledException;
         _deferStartupUntilLoadingOverlayRendered = true;
         _initializeHost = new Lazy<Task>(() => StartHostAsync(CreateHost));
@@ -99,6 +101,7 @@ public sealed partial class App : Application
     internal App(Func<IHost> hostFactory, bool deferStartupUntilLoadingOverlayRendered = false)
     {
         StartupTelemetry.MarkAppConstructorStarted();
+        UwpConfiguration.Initialize();
         UnhandledException += OnUnhandledException;
         _deferStartupUntilLoadingOverlayRendered = deferStartupUntilLoadingOverlayRendered;
         _initializeHost = new Lazy<Task>(() => StartHostAsync(hostFactory));

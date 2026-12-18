@@ -1,3 +1,4 @@
+using OhMyLockScreen.Core.Models.Audio;
 using OhMyLockScreen.Shared.Models.Audio;
 
 namespace OhMyLockScreen.Services.Audio;

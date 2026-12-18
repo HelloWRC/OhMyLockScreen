@@ -159,11 +159,13 @@ finally {
         $summary = @(
             '## Microsoft Store 草稿'
             ''
-            "草稿 $($submission.Id) 尚未送审。送审前，Partner Center 网页不会显示通过 API 暂存的新包。"
+            "草稿 $($submission.Id) 尚未通过 API 提交。以下包列表来自草稿 API。"
             ''
             "本次构建包 ``$packageName``"
             ''
             $verificationResult
+            ''
+            '校验仅覆盖暂存文件，无法确认在 Partner Center 网页送审时是否会包含新包。'
             ''
             '| 应用包 | 商店 API 状态 |'
             '| --- | --- |'

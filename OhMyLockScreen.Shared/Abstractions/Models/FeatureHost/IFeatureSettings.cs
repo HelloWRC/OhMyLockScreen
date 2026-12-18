@@ -1,5 +1,5 @@
 ﻿using System.Collections.ObjectModel;
-using OhMyLockScreen.Shared.Attributes.Serialization;
+using OhMyLockScreen.Core.Attributes.Serialization;
 using OhMyLockScreen.Shared.Models.FeatureHost;
 
 namespace OhMyLockScreen.Shared.Abstractions.Models.FeatureHost;

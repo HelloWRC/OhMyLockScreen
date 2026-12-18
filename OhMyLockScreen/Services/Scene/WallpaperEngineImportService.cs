@@ -5,7 +5,7 @@ using OhMyLockScreen.Services.WebView;
 using OhMyLockScreen.Shared.Abstractions.Models.Scene;
 using OhMyLockScreen.Shared.Models.FeatureHost;
 using OhMyLockScreen.Shared.Models.Scene;
-using OhMyLockScreen.Shared.Models.WallpaperEngine;
+using OhMyLockScreen.Core.Models.WallpaperEngine;
 using Windows.UI.Core;
 using Windows.UI.Xaml;
 

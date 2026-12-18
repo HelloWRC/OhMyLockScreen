@@ -2,12 +2,13 @@ using System.Text;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.Hosting;
 using OhMyLockScreen;
+using OhMyLockScreen.Core.Helpers;
+using OhMyLockScreen.Core.Helpers.Serialization;
 using OhMyLockScreen.Controls.Components;
 using OhMyLockScreen.Models.Features.Layout;
 using OhMyLockScreen.Models.Scene;
-using OhMyLockScreen.Shared;
+using OhMyLockScreen.Core;
 using OhMyLockScreen.Shared.Abstractions.Models.Scene;
-using OhMyLockScreen.Shared.Helpers;
 using OhMyLockScreen.Shared.Helpers.Serialization;
 using OhMyLockScreen.Shared.Models.FeatureHost;
 using OhMyLockScreen.Shared.Models.Scene;
@@ -100,6 +101,7 @@ internal sealed class TestEnvironment : IDisposable
 
     private static string BuildDefaultSceneJson()
     {
+        UwpConfiguration.Initialize();
         AutoJsonPolymorphicRegistrationHelper.DiscoverAndRegisterForAssembly(typeof(SceneSettings).Assembly);
         AutoJsonPolymorphicRegistrationHelper.DiscoverAndRegisterForAssembly(typeof(LayoutFeatureSettings).Assembly);
 

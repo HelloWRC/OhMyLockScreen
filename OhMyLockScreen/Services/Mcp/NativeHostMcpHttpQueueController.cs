@@ -4,7 +4,7 @@ using System.Text;
 using System.Text.Json;
 using OhMyLockScreen.Abstractions.Services.Mcp;
 using OhMyLockScreen.Models.Mcp;
-using OhMyLockScreen.Shared.Models.Mcp;
+using OhMyLockScreen.Core.Models.Mcp;
 using Windows.ApplicationModel;
 using Windows.Storage;
 

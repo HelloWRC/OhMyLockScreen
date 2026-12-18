@@ -6,11 +6,6 @@ namespace OhMyLockScreen.Shared.Models.Ruleset;
 
 public enum RulesetLogicalMode { Or, And }
 
-public interface IRuleState
-{
-    int State { get; }
-}
-
 public sealed class RuleRegistryInfo
 {
     public RuleRegistryInfo(string id, string name, string glyph, Type? settingsType, Type? controlType)

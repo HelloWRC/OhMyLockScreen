@@ -1,7 +1,7 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using OhMyLockScreen.Services.WebView;
-using OhMyLockScreen.Shared;
-using OhMyLockScreen.Shared.Models.WallpaperEngine;
+using OhMyLockScreen.Core;
+using OhMyLockScreen.Core.Models.WallpaperEngine;
 using Windows.Storage;
 using Windows.Storage.Pickers;
 using Windows.UI.Core;

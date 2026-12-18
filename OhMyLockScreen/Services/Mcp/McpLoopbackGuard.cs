@@ -2,7 +2,7 @@ using System.Globalization;
 using System.Net;
 using Microsoft.Extensions.Logging;
 using OhMyLockScreen.Models.Mcp;
-using OhMyLockScreen.Shared.Models.Mcp;
+using OhMyLockScreen.Core.Models.Mcp;
 
 namespace OhMyLockScreen.Services.Mcp;
 

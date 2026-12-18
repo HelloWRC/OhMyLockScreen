@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using Microsoft.Extensions.Logging;
+using OhMyLockScreen.Core;
 using OhMyLockScreen.Shared.Abstractions.Controls;
 using OhMyLockScreen.Shared.Abstractions.Controls.Scene;
 using OhMyLockScreen.Shared.Abstractions.Services.Scene;

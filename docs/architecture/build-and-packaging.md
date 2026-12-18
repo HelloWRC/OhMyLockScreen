@@ -18,11 +18,13 @@
 
 ## Microsoft Store 草稿
 
-- CI 仅暂存应用包，不送审。[Microsoft Store CLI 维护者确认](https://github.com/microsoft/msstore-cli/issues/129#issuecomment-5788582823)，送审前 Partner Center 网页不会显示通过 API 暂存的新包。草稿中的新包仍可显示为 `PendingUpload`。
+- CI 仅暂存应用包，不送审。[Microsoft Store CLI 维护者确认](https://github.com/microsoft/msstore-cli/issues/129#issuecomment-5788582823)，通过 API 暂存的新包在草稿中可显示为 `PendingUpload`，此时 Partner Center 网页看不到新包。
+- [微软文档](https://learn.microsoft.com/en-us/windows/uwp/monetize/commit-an-app-submission)说明 API `commit` 成功后，Partner Center 才会显示提交的更改。不能据此推断在网页点击送审也会包含 API 暂存的新包。
 - 在 GitHub Actions 运行摘要中核对草稿包列表和校验结果。校验通过表示暂存 ZIP 内的同名应用包与本次构建产物的 SHA-256 一致。
 
 ## 依赖、预编译与视频打包
 
+- 主应用与 NativeHost 共用同一份普通 IL 的 `OhMyLockScreen.Core.dll`。合并发布文件时，同一相对路径的文件必须来自同一源路径。单独对 Core 预编译会改变源路径并触发冲突检查。
 - Release 构建为自有程序集（`OhMyLockScreen.dll`、`OhMyLockScreen.Shared.dll`、`OhMyLockScreen.VideoSurface.dll`、`OhMyLockScreen.NativeHost.dll`）启用 ReadyToRun（`PublishReadyToRun=true`、`PublishReadyToRunEmitSymbols=false`），并通过 `ExcludeNonOwnAssembliesFromReadyToRun` 排除第三方依赖与运行时程序集，避免包体膨胀以及与 `PackageNativeHost.targets` 共享依赖路径校验冲突。
 - 构建默认剥离 `System.Reactive` 传递引入的 `Microsoft.WindowsDesktop.App` 框架引用，主应用与 `NativeHost` 均不得依赖 WPF/WinForms 调度器。
 - 视频库使用 Windows SDK 的 `fxc.exe` 编译并嵌入 HLSL。通过 NuGet 按 RID 引入 FFmpeg UWP 动态库与许可文件，并默认裁掉未使用的 `avfilter` 与 `avdevice` 动态库。包中应只含当前架构的原生 DLL，无需系统安装 FFmpeg。

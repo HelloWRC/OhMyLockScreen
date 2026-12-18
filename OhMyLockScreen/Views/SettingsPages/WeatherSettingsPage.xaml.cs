@@ -2,7 +2,7 @@ using System.Globalization;
 using System.ComponentModel;
 using FluentIcons.Common;
 using OhMyLockScreen.Services;
-using OhMyLockScreen.Shared;
+using OhMyLockScreen.Core;
 using OhMyLockScreen.Shared.Abstractions.Controls;
 using OhMyLockScreen.Shared.Abstractions.Services.Weather;
 using OhMyLockScreen.Shared.Attributes;

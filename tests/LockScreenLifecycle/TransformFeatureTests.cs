@@ -2,6 +2,7 @@ using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
+using OhMyLockScreen.Core.Helpers.Serialization;
 using OhMyLockScreen.Controls.Components;
 using OhMyLockScreen.Controls.Editor;
 using OhMyLockScreen.Models.Features.Layout;
@@ -9,13 +10,11 @@ using OhMyLockScreen.Services;
 using OhMyLockScreen.Services.FeatureHost;
 using OhMyLockScreen.Services.Features.Layout;
 using OhMyLockScreen.Services.Scene;
-using OhMyLockScreen.Shared;
 using OhMyLockScreen.Shared.Abstractions.Services.FeatureHost;
 using OhMyLockScreen.Shared.Controls.Scene;
 using OhMyLockScreen.Shared.Extensions.FeatureHost;
 using OhMyLockScreen.Shared.Extensions.Scene;
 using OhMyLockScreen.Shared.FeatureHost;
-using OhMyLockScreen.Shared.Helpers.Serialization;
 using OhMyLockScreen.Shared.Helpers.UI;
 using OhMyLockScreen.Shared.Models.FeatureHost;
 using OhMyLockScreen.Shared.Models.Scene;
@@ -248,7 +247,7 @@ internal static class TransformFeatureTests
 
         run("TransformFeatureSettings round-trips through polymorphic FeatureInfo JSON serialization", () =>
         {
-            AutoJsonPolymorphicRegistrationHelper.DiscoverAndRegisterForAssembly(typeof(IAppHost).Assembly);
+            AutoJsonPolymorphicRegistrationHelper.DiscoverAndRegisterForAssembly(typeof(SceneSettings).Assembly);
             AutoJsonPolymorphicRegistrationHelper.DiscoverAndRegisterForAssembly(typeof(TransformFeature).Assembly);
 
             var options = new JsonSerializerOptions

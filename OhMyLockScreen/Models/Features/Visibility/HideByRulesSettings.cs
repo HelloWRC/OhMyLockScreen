@@ -1,6 +1,6 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using OhMyLockScreen.Shared.Abstractions.Models.FeatureHost;
-using OhMyLockScreen.Shared.Attributes.Serialization;
+using OhMyLockScreen.Core.Attributes.Serialization;
 using OhMyLockScreen.Shared.Models.Ruleset;
 
 namespace OhMyLockScreen.Models.Features.Visibility;

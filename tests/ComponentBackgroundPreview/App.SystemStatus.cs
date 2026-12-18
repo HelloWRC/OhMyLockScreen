@@ -8,7 +8,7 @@ using OhMyLockScreen.Services.SystemStatus;
 using OhMyLockScreen.Services.FeatureHost;
 using OhMyLockScreen.Services.Features.Appearance;
 using OhMyLockScreen.Models.Features.Appearance;
-using OhMyLockScreen.Shared;
+using OhMyLockScreen.Core;
 using OhMyLockScreen.Shared.Abstractions.Services.Scene;
 using OhMyLockScreen.Shared.Abstractions.Services.SystemStatus;
 using OhMyLockScreen.Shared.Abstractions.Services.FeatureHost;

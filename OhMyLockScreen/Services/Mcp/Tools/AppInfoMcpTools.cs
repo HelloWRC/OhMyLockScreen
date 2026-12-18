@@ -1,7 +1,7 @@
 using System.ComponentModel;
 using ModelContextProtocol.Server;
 using OhMyLockScreen.Models.Mcp;
-using OhMyLockScreen.Shared;
+using OhMyLockScreen.Core;
 
 namespace OhMyLockScreen.Services.Mcp.Tools;
 

@@ -1,4 +1,4 @@
-﻿namespace OhMyLockScreen.Shared.Attributes.Serialization;
+﻿namespace OhMyLockScreen.Core.Attributes.Serialization;
 
 [AttributeUsage(AttributeTargets.Class)]
 public class AutoJsonTypeNameAttribute(string name): Attribute

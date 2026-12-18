@@ -3,6 +3,8 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using OhMyLockScreen;
+using OhMyLockScreen.Core.Helpers;
+using OhMyLockScreen.Core.Helpers.Serialization;
 using OhMyLockScreen.Controls.Components;
 using OhMyLockScreen.Controls.Editor;
 using OhMyLockScreen.Models.Features.Appearance;
@@ -13,7 +15,7 @@ using OhMyLockScreen.Services.FeatureHost;
 using OhMyLockScreen.Services.Features.Appearance;
 using OhMyLockScreen.Services.Features.Layout;
 using OhMyLockScreen.Services.Scene;
-using OhMyLockScreen.Shared;
+using OhMyLockScreen.Core;
 using OhMyLockScreen.Shared.Abstractions.Controls;
 using OhMyLockScreen.Shared.Abstractions.Services.FeatureHost;
 using OhMyLockScreen.Shared.Abstractions.Services.Scene;
@@ -22,8 +24,6 @@ using OhMyLockScreen.Shared.Controls.UI;
 using OhMyLockScreen.Shared.Extensions.FeatureHost;
 using OhMyLockScreen.Shared.Extensions.Scene;
 using OhMyLockScreen.Shared.FeatureHost;
-using OhMyLockScreen.Shared.Helpers;
-using OhMyLockScreen.Shared.Helpers.Serialization;
 using OhMyLockScreen.Shared.Models.FeatureHost;
 using OhMyLockScreen.Shared.Models.Scene;
 using OhMyLockScreen.Shared.Services.FeatureHost;
@@ -60,7 +60,7 @@ internal static class OpacityFeatureTests
 
         run("OpacityFeatureSettings and OpacityEffectHelper sanitize values and round-trip JSON", () =>
         {
-            AutoJsonPolymorphicRegistrationHelper.DiscoverAndRegisterForAssembly(typeof(IAppHost).Assembly);
+            AutoJsonPolymorphicRegistrationHelper.DiscoverAndRegisterForAssembly(typeof(SceneSettings).Assembly);
             AutoJsonPolymorphicRegistrationHelper.DiscoverAndRegisterForAssembly(typeof(OpacityFeature).Assembly);
 
             var defaults = new OpacityFeatureSettings();
@@ -356,7 +356,7 @@ internal static class OpacityFeatureTests
 
         run("Adding and editing opacity features triggers scene auto-save and survives reload", () =>
         {
-            AutoJsonPolymorphicRegistrationHelper.DiscoverAndRegisterForAssembly(typeof(IAppHost).Assembly);
+            AutoJsonPolymorphicRegistrationHelper.DiscoverAndRegisterForAssembly(typeof(SceneSettings).Assembly);
             AutoJsonPolymorphicRegistrationHelper.DiscoverAndRegisterForAssembly(typeof(OpacityFeature).Assembly);
 
             var dataFolder = ApplicationData.Current.LocalFolder.Path;

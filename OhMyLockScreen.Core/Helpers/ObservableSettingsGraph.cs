@@ -4,7 +4,7 @@ using System.ComponentModel;
 using System.Reflection;
 using System.Reactive.Disposables;
 
-namespace OhMyLockScreen.Shared.Helpers;
+namespace OhMyLockScreen.Core.Helpers;
 /// <summary>跟踪设置树的属性、集合及可替换子模型；释放时解除整棵树的订阅。</summary>
 public sealed class ObservableSettingsGraph : IDisposable
 {

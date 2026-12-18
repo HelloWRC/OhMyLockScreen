@@ -6,7 +6,7 @@ using OhMyLockScreen;
 using OhMyLockScreen.Services;
 using OhMyLockScreen.Services.LockScreenProvider;
 using OhMyLockScreen.Services.Scene;
-using OhMyLockScreen.Shared;
+using OhMyLockScreen.Core;
 using OhMyLockScreen.Shared.Abstractions.Services.Scene;
 using OhMyLockScreen.Shared.Controls.Scene;
 using OhMyLockScreen.Shared.Models;

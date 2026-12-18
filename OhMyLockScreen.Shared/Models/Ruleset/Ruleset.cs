@@ -1,6 +1,7 @@
 // Adapted from ClassIsland.Core, GPL-3.0.
 using System.Collections.ObjectModel;
 using System.Text.Json.Serialization;
+using OhMyLockScreen.Core.Models.Ruleset;
 using OhMyLockScreen.Shared.Abstractions.Services;
 
 using CommunityToolkit.Mvvm.ComponentModel;

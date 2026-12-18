@@ -1,6 +1,6 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using OhMyLockScreen.Shared.Abstractions.Models.Scene;
-using OhMyLockScreen.Shared.Attributes.Serialization;
+using OhMyLockScreen.Core.Attributes.Serialization;
 
 namespace OhMyLockScreen.Models.Scene;
 

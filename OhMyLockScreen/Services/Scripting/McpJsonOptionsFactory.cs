@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using OhMyLockScreen.Core.Helpers.Serialization;
 using OhMyLockScreen.Shared.Helpers.Serialization;
 
 namespace OhMyLockScreen.Services.Scripting;

@@ -1,7 +1,7 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using OhMyLockScreen.Shared.Abstractions.Models.Ruleset;
 using OhMyLockScreen.Shared.Attributes.Schema;
-using OhMyLockScreen.Shared.Attributes.Serialization;
+using OhMyLockScreen.Core.Attributes.Serialization;
 
 namespace OhMyLockScreen.Models.Rules;
 

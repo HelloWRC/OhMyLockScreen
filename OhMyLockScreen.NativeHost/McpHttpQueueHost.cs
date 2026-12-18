@@ -2,7 +2,7 @@ using System.ComponentModel;
 using System.IO.Pipes;
 using System.Security.Principal;
 using System.Text.Json;
-using OhMyLockScreen.Shared.Models.Mcp;
+using OhMyLockScreen.Core.Models.Mcp;
 using Windows.ApplicationModel;
 using Windows.Storage;
 

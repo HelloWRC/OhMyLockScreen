@@ -1,9 +1,9 @@
 using System.IO.Compression;
 using System.Text.Json;
 using System.Text.RegularExpressions;
-using OhMyLockScreen.Shared.Models.WallpaperEngine;
+using OhMyLockScreen.Core.Models.WallpaperEngine;
 
-namespace OhMyLockScreen.Services.WebView;
+namespace OhMyLockScreen.Core.Helpers.WallpaperEngine;
 
 internal static class WallpaperEngineLibraryScanner
 {
@@ -14,7 +14,7 @@ internal static class WallpaperEngineLibraryScanner
         "poster.jpg", "poster.png", "poster.webp"
     ];
 
-    internal static IEnumerable<string> DiscoverRoots(string? additionalDirectory)
+    internal static IEnumerable<string> DiscoverRoots(string? additionalDirectory, string? steamPath = null)
     {
         if (!string.IsNullOrWhiteSpace(additionalDirectory))
         {
@@ -31,13 +31,11 @@ internal static class WallpaperEngineLibraryScanner
         yield return Path.Combine(local, "WallpaperEngine", "projects", "defaultprojects");
 
         var steamPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-#if NATIVE_HOST
-        if (Microsoft.Win32.Registry.GetValue(@"HKEY_CURRENT_USER\Software\Valve\Steam", "SteamPath", null)
-            is string steamPath && !string.IsNullOrWhiteSpace(steamPath))
+        if (!string.IsNullOrWhiteSpace(steamPath))
         {
             steamPaths.Add(Path.GetFullPath(steamPath));
         }
-#endif
+
         steamPaths.Add(Path.Combine(local, "Steam"));
         steamPaths.Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Steam"));
         steamPaths.Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), "Steam"));

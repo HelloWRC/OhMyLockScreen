@@ -1,7 +1,7 @@
 using System.Reflection;
 using Microsoft.Extensions.Hosting;
 
-namespace OhMyLockScreen.Shared;
+namespace OhMyLockScreen.Core;
 
 /// <summary>应用主机和服务访问入口。</summary>
 public interface IAppHost

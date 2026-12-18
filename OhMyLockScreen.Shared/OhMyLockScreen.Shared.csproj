@@ -24,6 +24,7 @@
     </ItemGroup>
     
     <ItemGroup>
+        <ProjectReference Include="..\OhMyLockScreen.Core\OhMyLockScreen.Core.csproj" />
         <ProjectReference Include="..\OhMyLockScreen.VideoSurface\OhMyLockScreen.VideoSurface.csproj" />
         <PackageReference Include="Microsoft.Extensions.Hosting" Version="10.0.15" />
         <PackageReference Include="CommunityToolkit.Mvvm" Version="8.2.1" />

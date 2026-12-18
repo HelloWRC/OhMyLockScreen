@@ -1,4 +1,4 @@
-﻿using OhMyLockScreen.Shared.Attributes.Serialization;
+﻿using OhMyLockScreen.Core.Attributes.Serialization;
 
 namespace OhMyLockScreen.Shared.Abstractions.Models.Scene;
 

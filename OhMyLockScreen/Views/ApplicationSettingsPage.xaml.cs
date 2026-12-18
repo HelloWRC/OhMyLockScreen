@@ -3,7 +3,7 @@ using FluentIcons.Common;
 using FluentIcons.Uwp;
 using OhMyLockScreen.Models;
 using OhMyLockScreen.Services;
-using OhMyLockScreen.Shared;
+using OhMyLockScreen.Core;
 using OhMyLockScreen.Shared.Abstractions.Controls;
 using OhMyLockScreen.Shared.Controls.UI;
 using OhMyLockScreen.Shared.Enums.SettingsPages;

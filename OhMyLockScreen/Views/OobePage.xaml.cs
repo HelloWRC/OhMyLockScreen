@@ -2,7 +2,7 @@ using Microsoft.Extensions.Logging;
 using OhMyLockScreen.Models;
 using OhMyLockScreen.Services;
 using OhMyLockScreen.Services.Scene;
-using OhMyLockScreen.Shared;
+using OhMyLockScreen.Core;
 using OhMyLockScreen.Shared.Abstractions.Services.Scene;
 using OhMyLockScreen.Shared.Helpers.UI;
 using Windows.Foundation;

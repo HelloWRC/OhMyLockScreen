@@ -3,7 +3,7 @@ using OhMyLockScreen.Controls.Settings;
 using OhMyLockScreen.Helpers;
 using OhMyLockScreen.Models;
 using OhMyLockScreen.Services;
-using OhMyLockScreen.Shared;
+using OhMyLockScreen.Core;
 using OhMyLockScreen.Shared.Abstractions.Controls;
 using OhMyLockScreen.Shared.Attributes;
 using OhMyLockScreen.Shared.Controls.UI;

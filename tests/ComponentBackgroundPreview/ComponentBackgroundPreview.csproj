@@ -18,7 +18,7 @@
     <AppxBundle>Never</AppxBundle>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="MathNet.Numerics" Version="5.0.0" />
+    <ProjectReference Include="../../OhMyLockScreen.Core/OhMyLockScreen.Core.csproj" />
     <ProjectReference Include="../../OhMyLockScreen.Shared/OhMyLockScreen.Shared.csproj" />
     <Content Include="../../OhMyLockScreen/Assets/*.png" Link="Assets/%(Filename)%(Extension)" />
     <Content Include="../../OhMyLockScreen/Assets/DefaultScene.json" Link="Assets/DefaultScene.json" />
@@ -75,6 +75,8 @@
     <Compile Include="../../OhMyLockScreen/Services/NativeHostLaunchMonitor.cs" Link="Services/NativeHostLaunchMonitor.cs" />
     <Compile Include="../../OhMyLockScreen/Services/Audio/*.cs" Link="Services/Audio/%(Filename)%(Extension)" />
     <Compile Include="../../OhMyLockScreen/Controls/Components/AudioSpectrum*.cs" Link="Controls/Components/%(Filename)%(Extension)" />
+    <Compile Include="../../OhMyLockScreen/Controls/Components/DisplayTimeZoneResolver.cs" Link="Controls/Components/DisplayTimeZoneResolver.cs" />
+    <Compile Include="../../OhMyLockScreen/Controls/Components/VideoComponentDefaults.cs" Link="Controls/Components/VideoComponentDefaults.cs" />
     <Compile Include="../../OhMyLockScreen/Controls/Components/WebView2*.cs" Link="Controls/Components/%(Filename)%(Extension)" />
     <Compile Include="../../OhMyLockScreen/Services/WebView/*.cs" Exclude="../../OhMyLockScreen/Services/WebView/WallpaperEngineLibrary*.cs" Link="Services/WebView/%(Filename)%(Extension)" />
     <Compile Include="../../OhMyLockScreen/ViewModels/WallpaperEngineSettingsViewModel.cs" Link="ViewModels/WallpaperEngineSettingsViewModel.cs" />
@@ -121,6 +123,8 @@
     <Compile Include="../../OhMyLockScreen/Controls/SceneManager/PreviewCardSurface.xaml.cs" Link="Controls/SceneManager/PreviewCardSurface.xaml.cs" />
     <Page Include="../../OhMyLockScreen/Controls/SceneManager/PreviewCardSurface.xaml" Link="Controls/SceneManager/PreviewCardSurface.xaml" />
     <Compile Include="../../OhMyLockScreen/Controls/SceneManager/ScenePreviewCard.xaml.cs" Link="Controls/SceneManager/ScenePreviewCard.xaml.cs" />
+    <Compile Include="../../OhMyLockScreen/Controls/SceneManager/SceneCardSkeleton.xaml.cs" Link="Controls/SceneManager/SceneCardSkeleton.xaml.cs" />
+    <Page Include="../../OhMyLockScreen/Controls/SceneManager/SceneCardSkeleton.xaml" Link="Controls/SceneManager/SceneCardSkeleton.xaml" />
     <Page Include="../../OhMyLockScreen/Controls/SceneManager/ScenePreviewCard.xaml" Link="Controls/SceneManager/ScenePreviewCard.xaml" />
   </ItemGroup>
   <Import Project="../../OhMyLockScreen.NativeHost/PackageNativeHost.targets" />

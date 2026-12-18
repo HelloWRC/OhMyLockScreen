@@ -1,6 +1,6 @@
 using System.Buffers.Binary;
 
-namespace OhMyLockScreen.Services.Audio;
+namespace OhMyLockScreen.Core.Models.Audio;
 
 /// <summary>已验证的交错 PCM 格式；扩展 PCM 的有效位左对齐在容器内。</summary>
 public readonly record struct AudioSampleFormat(int SampleRate, int Channels, int Bits, int BlockAlign, bool IsFloat)

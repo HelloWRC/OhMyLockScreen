@@ -1,6 +1,6 @@
 using System.Diagnostics;
 using OhMyLockScreen.Controls;
-using OhMyLockScreen.Shared;
+using OhMyLockScreen.Core;
 using OhMyLockScreen.Shared.Abstractions.Services.Scene;
 using Windows.UI.Core;
 using Windows.UI.ViewManagement;

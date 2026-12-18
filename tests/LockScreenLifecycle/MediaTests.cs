@@ -4,6 +4,8 @@ using System.Reflection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.DependencyInjection;
+using OhMyLockScreen.Core.Helpers;
+using OhMyLockScreen.Core.Helpers.Serialization;
 using OhMyLockScreen.Shared.Abstractions.Services.FeatureHost;
 using OhMyLockScreen.Shared.Abstractions.Services.Scene;
 using OhMyLockScreen.Shared.Services.FeatureHost;
@@ -19,14 +21,12 @@ using OhMyLockScreen.Shared.Extensions.Scene;
 using OhMyLockScreen.Services.Rules;
 using OhMyLockScreen.Models.Scene;
 using OhMyLockScreen.Services.Media;
-using OhMyLockScreen.Shared;
+using OhMyLockScreen.Core;
 using OhMyLockScreen.Shared.Abstractions.Services.Media;
 using FluentIcons.Common;
 using OhMyLockScreen.Shared.Controls.Scene;
 using OhMyLockScreen.Shared.Controls.UI;
 using Windows.UI.Xaml.Media;
-using OhMyLockScreen.Shared.Helpers;
-using OhMyLockScreen.Shared.Helpers.Serialization;
 using OhMyLockScreen.Shared.Helpers.UI;
 using OhMyLockScreen.Shared.Models.Media;
 using OhMyLockScreen.Shared.Models.Ruleset;
@@ -338,7 +338,7 @@ internal static class MediaTests
 
         run("Media settings round trip with independent part options and default hiding", () =>
         {
-            AutoJsonPolymorphicRegistrationHelper.DiscoverAndRegisterForAssembly(typeof(IAppHost).Assembly);
+            AutoJsonPolymorphicRegistrationHelper.DiscoverAndRegisterForAssembly(typeof(SceneSettings).Assembly);
             AutoJsonPolymorphicRegistrationHelper.DiscoverAndRegisterForCurrentAssembly();
             var root = new ComponentSettings
             {

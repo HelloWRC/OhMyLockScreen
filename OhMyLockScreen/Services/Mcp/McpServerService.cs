@@ -9,7 +9,7 @@ using ModelContextProtocol.Server;
 using OhMyLockScreen.Abstractions.Services.Mcp;
 using OhMyLockScreen.Models;
 using OhMyLockScreen.Models.Mcp;
-using OhMyLockScreen.Shared;
+using OhMyLockScreen.Core;
 
 namespace OhMyLockScreen.Services.Mcp;
 

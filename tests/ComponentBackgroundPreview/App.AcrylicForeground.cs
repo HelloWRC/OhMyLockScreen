@@ -4,6 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using OhMyLockScreen;
+using OhMyLockScreen.Core.Helpers.Serialization;
 using OhMyLockScreen.Controls.Components;
 using OhMyLockScreen.Models.Features.Appearance;
 using OhMyLockScreen.Models.Scene;
@@ -15,9 +16,9 @@ using OhMyLockScreen.Services.Features.Layout;
 using OhMyLockScreen.Services.Media;
 using OhMyLockScreen.Services.Scene;
 using OhMyLockScreen.Services.SystemStatus;
-using OhMyLockScreen.Shared;
+using OhMyLockScreen.Core;
 using OhMyLockScreen.Shared.Abstractions.Models.Scene;
-using OhMyLockScreen.Shared.Abstractions.Services.Audio;
+using OhMyLockScreen.Core.Abstractions.Services.Audio;
 using OhMyLockScreen.Shared.Abstractions.Services.FeatureHost;
 using OhMyLockScreen.Shared.Abstractions.Services.Media;
 using OhMyLockScreen.Shared.Abstractions.Services.Scene;
@@ -27,7 +28,6 @@ using OhMyLockScreen.Shared.Controls.Scene;
 using OhMyLockScreen.Shared.Extensions.FeatureHost;
 using OhMyLockScreen.Shared.Extensions.Registry;
 using OhMyLockScreen.Shared.Extensions.Scene;
-using OhMyLockScreen.Shared.Helpers.Serialization;
 using OhMyLockScreen.Shared.Models.FeatureHost;
 using OhMyLockScreen.Shared.Models.Scene;
 using OhMyLockScreen.Shared.Models.SystemStatus;
@@ -47,7 +47,7 @@ public sealed partial class App
     {
         try
         {
-            AutoJsonPolymorphicRegistrationHelper.DiscoverAndRegisterForAssembly(typeof(IAppHost).Assembly);
+            AutoJsonPolymorphicRegistrationHelper.DiscoverAndRegisterForAssembly(typeof(SceneSettings).Assembly);
             AutoJsonPolymorphicRegistrationHelper.DiscoverAndRegisterForAssembly(typeof(App).Assembly);
             var settingsPath = Path.Combine(ApplicationData.Current.LocalFolder.Path, "acrylic-test-settings.json");
             if (File.Exists(settingsPath)) File.Delete(settingsPath);

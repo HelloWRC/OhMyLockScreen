@@ -1,7 +1,7 @@
+using OhMyLockScreen.Core.Models.EditorWindow;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
-using OhMyLockScreen.Shared.Models;
 using Windows.ApplicationModel;
 using Windows.Storage;
 

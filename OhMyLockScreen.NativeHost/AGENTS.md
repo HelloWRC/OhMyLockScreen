@@ -9,6 +9,7 @@
 
 ## 依赖与诊断隔离
 
+- 使用 Core 中的共享模型与协议，不依赖 UWP 的 Shared 或已初始化的 `IAppHost.Host`。注册表访问、系统互操作和管道授权留在宿主内。
 - 不接入 Sentry，不依赖 WPF/WinForms 调度器（构建默认剥离 `Microsoft.WindowsDesktop.App`）。
 - 诊断日志写入各自的专用路径（如 `LocalState/LockScreenProvider/unlock-latency.log`、`LocalState/McpHttpQueue/host.log`），与主应用 `LocalState/Logs` 归档相互隔离。
 

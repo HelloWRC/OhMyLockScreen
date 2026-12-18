@@ -1,10 +1,10 @@
 using Microsoft.Extensions.DependencyInjection;
+using OhMyLockScreen.Core.Helpers;
+using OhMyLockScreen.Core.Helpers.Serialization;
 using OhMyLockScreen.Controls.Components;
 using OhMyLockScreen.Models.Features.Appearance;
 using OhMyLockScreen.Models.Scene;
 using OhMyLockScreen.Shared.Extensions.Scene;
-using OhMyLockScreen.Shared.Helpers;
-using OhMyLockScreen.Shared.Helpers.Serialization;
 using OhMyLockScreen.Shared.Helpers.UI;
 using OhMyLockScreen.Shared.Models.Scene;
 using OhMyLockScreen.Shared.Services.Scene;

@@ -1,8 +1,8 @@
 using System.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using OhMyLockScreen.Core.Models.EditorWindow;
 using OhMyLockScreen.Services;
-using OhMyLockScreen.Shared.Models;
 using Windows.ApplicationModel;
 using Windows.Storage;
 using Windows.UI.Xaml;

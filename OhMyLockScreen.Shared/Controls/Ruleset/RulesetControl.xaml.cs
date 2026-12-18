@@ -1,4 +1,5 @@
-using OhMyLockScreen.Shared.Helpers;
+using OhMyLockScreen.Core;
+using OhMyLockScreen.Core.Helpers;
 using OhMyLockScreen.Shared.Abstractions.Services;
 using OhMyLockScreen.Shared.Models.Ruleset;
 using OhMyLockScreen.Shared.Services;

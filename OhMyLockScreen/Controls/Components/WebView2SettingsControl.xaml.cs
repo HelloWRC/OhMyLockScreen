@@ -1,7 +1,7 @@
 using System.ComponentModel;
 using OhMyLockScreen.Models.Scene;
 using OhMyLockScreen.Services.WebView;
-using OhMyLockScreen.Shared;
+using OhMyLockScreen.Core;
 using OhMyLockScreen.Shared.Controls.UI;
 using OhMyLockScreen.ViewModels;
 using Windows.UI.Xaml;

@@ -2,7 +2,7 @@ using System.IO.Compression;
 using Microsoft.Extensions.Logging;
 using OhMyLockScreen;
 using OhMyLockScreen.Services.Logging;
-using OhMyLockScreen.Shared;
+using OhMyLockScreen.Core;
 using Windows.ApplicationModel.Activation;
 using Windows.Storage;
 

@@ -1,6 +1,7 @@
+using OhMyLockScreen.Core.Models.Audio;
+using OhMyLockScreen.Core.Services.Audio;
 using System.IO;
 using System.IO.Pipes;
-using OhMyLockScreen.Shared.Models.Audio;
 using Windows.ApplicationModel;
 using Windows.Storage;
 

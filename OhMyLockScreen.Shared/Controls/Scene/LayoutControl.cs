@@ -4,6 +4,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using CommunityToolkit.WinUI.Controls;
 using Microsoft.Extensions.Logging;
+using OhMyLockScreen.Core;
 using OhMyLockScreen.Shared.Abstractions.Models.Scene;
 using OhMyLockScreen.Shared.Models.Scene;
 using Windows.UI.Core;

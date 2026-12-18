@@ -1,7 +1,7 @@
 using OhMyLockScreen.Services.LockScreenProvider;
-using OhMyLockScreen.Shared;
+using OhMyLockScreen.Core;
 using OhMyLockScreen.Shared.Helpers.UI;
-using OhMyLockScreen.Shared.Models.LockScreenProvider;
+using OhMyLockScreen.Core.Models.LockScreenProvider;
 using Windows.UI.Core;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;

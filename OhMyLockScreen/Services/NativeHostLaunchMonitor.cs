@@ -1,6 +1,6 @@
 using Microsoft.Extensions.Logging;
 using Microsoft.UI.Xaml.Controls;
-using OhMyLockScreen.Shared;
+using OhMyLockScreen.Core;
 using OhMyLockScreen.Shared.Models.UI;
 using Windows.ApplicationModel;
 

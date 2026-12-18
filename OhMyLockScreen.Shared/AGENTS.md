@@ -4,6 +4,7 @@
 
 ## 依赖边界
 
+- 通过 Core 复用配置和多态发现。UWP 入口在首次读写配置前调用 `UwpConfiguration.Initialize()`，画刷相关操作在所属 UI 线程执行。
 - 不得引入 Jint 依赖；脚本托管扩展点仅保留抽象定义（`IScriptHostContributor`、`ScriptRegistryExtensions`）。
 
 ## 场景树、特性与规则模型

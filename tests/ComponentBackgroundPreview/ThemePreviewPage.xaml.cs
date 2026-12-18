@@ -6,7 +6,7 @@ using OhMyLockScreen.Models.Scene;
 using OhMyLockScreen.Services;
 using OhMyLockScreen.Services.Features.Appearance;
 using OhMyLockScreen.Services.Media;
-using OhMyLockScreen.Shared;
+using OhMyLockScreen.Core;
 using OhMyLockScreen.Shared.Abstractions.Models.Scene;
 using OhMyLockScreen.Shared.Abstractions.Services.FeatureHost;
 using OhMyLockScreen.Shared.Controls.MediaControls;

@@ -1,6 +1,6 @@
 using System.Text.Json;
 
-namespace OhMyLockScreen.Shared.Models.WallpaperEngine;
+namespace OhMyLockScreen.Core.Models.WallpaperEngine;
 
 public static class WallpaperEngineLibraryProtocol
 {

@@ -1,4 +1,4 @@
-namespace OhMyLockScreen.Shared.Models;
+namespace OhMyLockScreen.Core.Models.EditorWindow;
 
 internal static class EditorWindowRecoveryProtocol
 {

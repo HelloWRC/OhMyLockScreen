@@ -1,6 +1,6 @@
-using OhMyLockScreen.Shared.Models.Audio;
+using OhMyLockScreen.Core.Models.Audio;
 
-namespace OhMyLockScreen.Shared.Abstractions.Services.Audio;
+namespace OhMyLockScreen.Core.Abstractions.Services.Audio;
 
 public interface IAudioSpectrumService
 {

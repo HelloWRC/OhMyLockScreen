@@ -7,6 +7,7 @@ using System.Text.Json.Serialization;
 using Jint;
 using Jint.Native;
 using Jint.Runtime.Interop;
+using OhMyLockScreen.Core.Helpers.Serialization;
 using OhMyLockScreen.Shared.Abstractions.Models.FeatureHost;
 using OhMyLockScreen.Shared.Abstractions.Models.Ruleset;
 using OhMyLockScreen.Shared.Abstractions.Models.Scene;

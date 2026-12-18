@@ -1,4 +1,4 @@
-using OhMyLockScreen.Shared.Helpers;
+using OhMyLockScreen.Core.Helpers;
 using OhMyLockScreen.Shared.Extensions.Scene;
 using OhMyLockScreen.Shared.Models.Scene;
 using Windows.ApplicationModel;

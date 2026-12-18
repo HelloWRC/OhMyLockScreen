@@ -1,8 +1,9 @@
 using System.Text;
 using System.Text.Json;
+using OhMyLockScreen.Core.Helpers;
+using OhMyLockScreen.Core.Helpers.Serialization;
 using OhMyLockScreen.Shared.Helpers.UI;
 using CommunityToolkit.Mvvm.ComponentModel;
-using OhMyLockScreen.Shared.Helpers;
 using OhMyLockScreen.Shared.Helpers.Serialization;
 using Windows.Foundation;
 using Windows.Foundation.Metadata;

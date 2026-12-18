@@ -1,5 +1,5 @@
-using OhMyLockScreen.Shared.Models.Mcp;
-using OhMyLockScreen.Shared.Models.WallpaperEngine;
+using OhMyLockScreen.Core.Models.Mcp;
+using OhMyLockScreen.Core.Models.WallpaperEngine;
 
 namespace OhMyLockScreen.NativeHost;
 

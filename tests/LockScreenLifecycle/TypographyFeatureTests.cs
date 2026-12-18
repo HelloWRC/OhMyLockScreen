@@ -1,18 +1,18 @@
 using Microsoft.Extensions.DependencyInjection;
+using OhMyLockScreen.Core.Helpers;
+using OhMyLockScreen.Core.Helpers.Serialization;
 using OhMyLockScreen.Controls.Components;
 using OhMyLockScreen.Controls.Editor;
 using OhMyLockScreen.Models.Features.Appearance;
 using OhMyLockScreen.Services.FeatureHost;
 using OhMyLockScreen.Services.Features.Appearance;
 using OhMyLockScreen.Services.Scene;
-using OhMyLockScreen.Shared;
 using OhMyLockScreen.Shared.Abstractions.Controls;
 using OhMyLockScreen.Shared.Abstractions.Services.FeatureHost;
 using OhMyLockScreen.Shared.Extensions.FeatureHost;
 using OhMyLockScreen.Shared.Extensions.Scene;
 using OhMyLockScreen.Shared.FeatureHost;
 using OhMyLockScreen.Shared.Helpers;
-using OhMyLockScreen.Shared.Helpers.Serialization;
 using OhMyLockScreen.Shared.Models.FeatureHost;
 using OhMyLockScreen.Shared.Models.Scene;
 using OhMyLockScreen.Shared.Services.FeatureHost;
@@ -157,7 +157,7 @@ internal static class TypographyFeatureTests
         run("Typography registration shares settings with the matching editor and round trips values", () =>
         {
             using var provider = CreateProvider();
-            AutoJsonPolymorphicRegistrationHelper.DiscoverAndRegisterForAssembly(typeof(IAppHost).Assembly);
+            AutoJsonPolymorphicRegistrationHelper.DiscoverAndRegisterForAssembly(typeof(SceneSettings).Assembly);
             AutoJsonPolymorphicRegistrationHelper.DiscoverAndRegisterForCurrentAssembly();
             var service = provider.GetRequiredService<IFeatureService>();
             var info = new FeatureInfo { Id = TextFeature.Id };

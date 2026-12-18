@@ -1,6 +1,6 @@
 using System.IO.Pipes;
 using System.Text.Json;
-using OhMyLockScreen.Shared.Models.LockScreenProvider;
+using OhMyLockScreen.Core.Models.LockScreenProvider;
 
 namespace OhMyLockScreen.NativeHost;
 

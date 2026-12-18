@@ -1,4 +1,5 @@
 using FluentIcons.Common;
+using OhMyLockScreen.Core;
 using OhMyLockScreen.Shared.Abstractions.Controls;
 using OhMyLockScreen.Shared.Attributes;
 using Windows.UI.Xaml;
@@ -199,7 +200,7 @@ namespace OhMyLockScreen.Views
     public sealed partial class SceneManagerPage : Page
     {
         private Shared.Abstractions.Services.Scene.ISceneService _scenes =>
-            Shared.IAppHost.GetRequiredService<Shared.Abstractions.Services.Scene.ISceneService>();
+            IAppHost.GetRequiredService<Shared.Abstractions.Services.Scene.ISceneService>();
 
         public int WallpaperRequests { get; private set; }
         public int ShowcaseRequests { get; private set; }

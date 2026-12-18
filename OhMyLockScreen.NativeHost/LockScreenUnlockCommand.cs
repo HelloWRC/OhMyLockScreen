@@ -1,7 +1,7 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Text.Json;
-using OhMyLockScreen.Shared.Models.LockScreenProvider;
+using OhMyLockScreen.Core.Models.LockScreenProvider;
 
 namespace OhMyLockScreen.NativeHost;
 

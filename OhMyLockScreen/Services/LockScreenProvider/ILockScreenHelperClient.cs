@@ -1,4 +1,4 @@
-using OhMyLockScreen.Shared.Models.LockScreenProvider;
+using OhMyLockScreen.Core.Models.LockScreenProvider;
 
 namespace OhMyLockScreen.Services.LockScreenProvider;
 

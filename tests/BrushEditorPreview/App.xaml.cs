@@ -32,6 +32,7 @@ public sealed partial class App : Application
 
     public App()
     {
+        UwpConfiguration.Initialize();
         InitializeComponent();
         UnhandledException += async (_, args) =>
         {

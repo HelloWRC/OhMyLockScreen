@@ -10,7 +10,7 @@ using OhMyLockScreen.Services;
 using OhMyLockScreen.Services.Scene;
 using Sentry;
 using Windows.ApplicationModel.Core;
-using OhMyLockScreen.Shared;
+using OhMyLockScreen.Core;
 using OhMyLockScreen.Shared.Abstractions.Services.Scene;
 
 namespace OhMyLockScreen;

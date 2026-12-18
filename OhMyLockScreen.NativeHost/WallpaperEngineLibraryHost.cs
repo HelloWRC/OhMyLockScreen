@@ -1,8 +1,8 @@
 using System.Text.Json;
-using OhMyLockScreen.Services.WebView;
-using OhMyLockScreen.Shared.Models.WallpaperEngine;
+using OhMyLockScreen.Core.Helpers.WallpaperEngine;
+using OhMyLockScreen.Core.Models.WallpaperEngine;
 using Windows.Storage;
-using static OhMyLockScreen.Shared.Models.WallpaperEngine.WallpaperEngineLibraryProtocol;
+using static OhMyLockScreen.Core.Models.WallpaperEngine.WallpaperEngineLibraryProtocol;
 
 namespace OhMyLockScreen.NativeHost;
 
@@ -45,7 +45,7 @@ internal static class WallpaperEngineLibraryHost
 
             try
             {
-                var response = await ProcessAsync(directory, id, discover ?? WallpaperEngineLibraryScanner.DiscoverRoots, cancellation.Token);
+                var response = await ProcessAsync(directory, id, discover ?? DiscoverRoots, cancellation.Token);
                 var path = Path.Combine(directory, ResponseFile);
                 await File.WriteAllTextAsync(path + ".tmp", JsonSerializer.Serialize(response, JsonOptions), cancellation.Token);
                 File.Move(path + ".tmp", path);
@@ -71,6 +71,14 @@ internal static class WallpaperEngineLibraryHost
         }
 
         return 2;
+    }
+
+    private static IEnumerable<string> DiscoverRoots(string? additionalDirectory)
+    {
+        var steamPath = OperatingSystem.IsWindows()
+            ? Microsoft.Win32.Registry.GetValue(@"HKEY_CURRENT_USER\Software\Valve\Steam", "SteamPath", null) as string
+            : null;
+        return WallpaperEngineLibraryScanner.DiscoverRoots(additionalDirectory, steamPath);
     }
 
     private static async Task<WallpaperEngineLibraryResponse> ProcessAsync(

@@ -1,6 +1,7 @@
 using System.IO.Compression;
 using System.Security.Cryptography;
 using Microsoft.Extensions.Logging.Abstractions;
+using OhMyLockScreen.Core.Helpers.WallpaperEngine;
 using OhMyLockScreen.Models.Features.Layout;
 using OhMyLockScreen.Models.Scene;
 using OhMyLockScreen.NativeHost;
@@ -9,7 +10,7 @@ using OhMyLockScreen.Services.Scene;
 using OhMyLockScreen.Services.WebView;
 using OhMyLockScreen.Shared.Abstractions.Models.Scene;
 using OhMyLockScreen.Shared.Models.Scene;
-using OhMyLockScreen.Shared.Models.WallpaperEngine;
+using OhMyLockScreen.Core.Models.WallpaperEngine;
 using Windows.ApplicationModel;
 using Windows.Storage;
 using Windows.UI.Core;
@@ -29,6 +30,9 @@ internal static class WallpaperEngineImportTests
                 "\"path\"\t\"" + library.Replace(@"\", @"\\") + "\"");
             Check(WallpaperEngineLibraryScanner.GetSteamLibraries(Root).SequenceEqual([Root, library]),
                 "Additional library path was lost.");
+            var roots = WallpaperEngineLibraryScanner.DiscoverRoots(null, Root);
+            Check(roots.Contains(Path.Combine(library, "steamapps", "workshop", "content", "431960")),
+                "Steam root supplied by the native host was ignored.");
 
             Project("broken", "{");
             Project("scene", """{"type":"scene","file":"scene.pkg"}""", "scene.pkg");

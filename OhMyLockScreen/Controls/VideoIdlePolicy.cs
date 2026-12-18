@@ -2,7 +2,7 @@ using System.Reactive.Linq;
 using DynamicData.Binding;
 using OhMyLockScreen.Models;
 using OhMyLockScreen.Services;
-using OhMyLockScreen.Shared;
+using OhMyLockScreen.Core;
 using OhMyLockScreen.Shared.Abstractions.Services.SystemStatus;
 using OhMyLockScreen.Shared.Models.SystemStatus;
 

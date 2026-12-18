@@ -1,7 +1,7 @@
 using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
-using OhMyLockScreen.Shared.Models.LockScreenProvider;
+using OhMyLockScreen.Core.Models.LockScreenProvider;
 using Windows.ApplicationModel;
 using Windows.Storage;
 

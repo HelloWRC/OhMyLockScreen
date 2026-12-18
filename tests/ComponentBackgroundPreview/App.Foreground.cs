@@ -4,7 +4,7 @@ using OhMyLockScreen.Controls.Editor;
 using OhMyLockScreen.Models.Features.Appearance;
 using OhMyLockScreen.Models.Scene;
 using OhMyLockScreen.Shared.Controls.Scene;
-using OhMyLockScreen.Shared;
+using OhMyLockScreen.Core;
 using OhMyLockScreen.Shared.Abstractions.Services.FeatureHost;
 using OhMyLockScreen.Shared.Models.FeatureHost;
 using OhMyLockScreen.Shared.Models.Scene;

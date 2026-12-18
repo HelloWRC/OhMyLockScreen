@@ -1,4 +1,4 @@
-using OhMyLockScreen.Shared.Models.Mcp;
+using OhMyLockScreen.Core.Models.Mcp;
 
 namespace OhMyLockScreen.Models.Mcp;
 

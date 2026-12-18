@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.IO.Pipes;
 using Microsoft.Extensions.Logging.Abstractions;
+using OhMyLockScreen.Core.Services.Audio;
 using OhMyLockScreen.Services.Audio;
 using Windows.Storage;
 

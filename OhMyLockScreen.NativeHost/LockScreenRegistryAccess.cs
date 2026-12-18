@@ -1,5 +1,5 @@
 using Microsoft.Win32;
-using OhMyLockScreen.Shared.Models.LockScreenProvider;
+using OhMyLockScreen.Core.Models.LockScreenProvider;
 
 namespace OhMyLockScreen.NativeHost;
 

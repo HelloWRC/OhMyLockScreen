@@ -1,9 +1,9 @@
 using System.Runtime.InteropServices.WindowsRuntime;
 using CommunityToolkit.WinUI;
+using OhMyLockScreen.Core.Helpers;
 using OhMyLockScreen.Shared.Abstractions.Controls.Scene;
 using OhMyLockScreen.Shared.Abstractions.Services.Scene;
 using OhMyLockScreen.Shared.Controls.Scene;
-using OhMyLockScreen.Shared.Helpers;
 using OhMyLockScreen.Shared.Models.Scene;
 using Windows.Graphics.Imaging;
 using Windows.Storage;

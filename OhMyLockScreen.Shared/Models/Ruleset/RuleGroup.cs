@@ -3,6 +3,7 @@ using System.Collections.ObjectModel;
 using System.Text.Json.Serialization;
 
 using CommunityToolkit.Mvvm.ComponentModel;
+using OhMyLockScreen.Core.Models.Ruleset;
 using OhMyLockScreen.Shared.Attributes.Schema;
 
 namespace OhMyLockScreen.Shared.Models.Ruleset;

@@ -1,7 +1,7 @@
 using System.Buffers.Binary;
-using OhMyLockScreen.Shared.Models.Audio;
+using OhMyLockScreen.Core.Models.Audio;
 
-namespace OhMyLockScreen.Services.Audio;
+namespace OhMyLockScreen.Core.Services.Audio;
 
 /// <summary>管道只传幅度平方谱；固定窗口限制帧大小，不传原始音频。</summary>
 public static class AudioSpectrumProtocol
@@ -9,9 +9,10 @@ public static class AudioSpectrumProtocol
     public const string PipeNamePrefix = "OhMyLockScreen.Spectrum.";
     public const string PipePrefix = @"LOCAL\" + PipeNamePrefix;
     public const string RequestDirectory = "AudioSpectrumRequests";
+    public const int WindowSize = 4096;
     private const int Magic = 0x31534D4F;
     private const int HeaderSize = 20;
-    private const int BinCount = SpectrumAnalyzer.WindowSize / 2 + 1;
+    private const int BinCount = WindowSize / 2 + 1;
 
     public static async Task WriteAsync(Stream stream, AudioSpectrumSnapshot state, CancellationToken cancellationToken)
     {

@@ -9,6 +9,7 @@ using Microsoft.Extensions.Logging;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 using OhMyLockScreen;
+using OhMyLockScreen.Core.Helpers.Serialization;
 using OhMyLockScreen.Abstractions.Services.Mcp;
 using OhMyLockScreen.Controls.Components;
 using OhMyLockScreen.Controls.Editor;
@@ -27,7 +28,7 @@ using OhMyLockScreen.Services.Mcp.Tools;
 using OhMyLockScreen.Services.Rules;
 using OhMyLockScreen.Services.Scene;
 using OhMyLockScreen.Services.Scripting;
-using OhMyLockScreen.Shared;
+using OhMyLockScreen.Core;
 using OhMyLockScreen.Shared.Abstractions.Controls.Scene;
 using OhMyLockScreen.Shared.Abstractions.Models.FeatureHost;
 using OhMyLockScreen.Shared.Abstractions.Models.Scene;
@@ -39,8 +40,7 @@ using OhMyLockScreen.Shared.Extensions.FeatureHost;
 using OhMyLockScreen.Shared.Extensions.Registry;
 using OhMyLockScreen.Shared.Extensions.Scene;
 using OhMyLockScreen.Shared.Extensions.Scripting;
-using OhMyLockScreen.Shared.Helpers.Serialization;
-using OhMyLockScreen.Shared.Models.Mcp;
+using OhMyLockScreen.Core.Models.Mcp;
 using OhMyLockScreen.Shared.Models.Scene;
 using OhMyLockScreen.Shared.Services.FeatureHost;
 using OhMyLockScreen.Shared.Services.Scene;
@@ -547,7 +547,7 @@ internal static class McpSceneToolsTests
         McpServerEndpointOptions endpointOptions,
         Action<IServiceCollection>? configureExtra = null)
     {
-        AutoJsonPolymorphicRegistrationHelper.DiscoverAndRegisterForAssembly(typeof(IAppHost).Assembly);
+        AutoJsonPolymorphicRegistrationHelper.DiscoverAndRegisterForAssembly(typeof(SceneSettings).Assembly);
         AutoJsonPolymorphicRegistrationHelper.DiscoverAndRegisterForAssembly(typeof(App).Assembly);
 
         var builder = new HostBuilder()

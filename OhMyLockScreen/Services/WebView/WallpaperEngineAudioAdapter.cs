@@ -1,5 +1,5 @@
-using OhMyLockScreen.Shared.Models.Audio;
 
+using OhMyLockScreen.Core.Models.Audio;
 namespace OhMyLockScreen.Services.WebView;
 
 /// <summary>直接基于 IAudioSpectrumService 的单边功率谱生成 Wallpaper Engine 规范的线性幅值 128 元素音频数组。</summary>

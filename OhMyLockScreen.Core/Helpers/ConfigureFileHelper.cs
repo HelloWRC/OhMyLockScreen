@@ -1,34 +1,54 @@
 using System.Collections.ObjectModel;
 using System.Text;
 using System.Text.Json;
-using System.Text.Json.Serialization.Metadata;
 using Microsoft.Extensions.Logging;
-using OhMyLockScreen.Shared.Helpers.Serialization;
-using OhMyLockScreen.Shared.Models;
+using OhMyLockScreen.Core.Helpers.Serialization;
+using OhMyLockScreen.Core.Models;
 
-namespace OhMyLockScreen.Shared.Helpers;
+namespace OhMyLockScreen.Core.Helpers;
 
 /// <summary>JSON 配置读写，沿用 ClassIsland 的加载备份与错误记录约定。</summary>
 public class ConfigureFileHelper
 {
-    private static JsonSerializerOptions _serializerOptions = CreateSerializerOptions(false);
-    private static JsonSerializerOptions _indentedSerializerOptions = CreateSerializerOptions(true);
+    private sealed record SerializationSettings(
+        JsonSerializerOptions Compact,
+        JsonSerializerOptions Indented,
+        Func<Type, bool>? UseNullDefault);
 
-    internal static void InvalidatesSerializerOptions()
+    private static readonly Lock SerializationLock = new();
+    private static Action<JsonSerializerOptions>? _configureOptions;
+    private static volatile SerializationSettings _settings = CreateSettings(null, null);
+
+    /// <summary>替换当前进程的配置序列化扩展。多态类型注册后会重新应用扩展。</summary>
+    public static void ConfigureSerialization(
+        Action<JsonSerializerOptions> configureOptions,
+        Func<Type, bool>? useNullDefault = null)
     {
-        var resolver = AutoJsonPolymorphicRegistrationHelper.CreateJsonTypeInfoResolver();
-        _indentedSerializerOptions = CreateSerializerOptions(true, resolver);
-        _serializerOptions = CreateSerializerOptions(false, resolver);
+        ArgumentNullException.ThrowIfNull(configureOptions);
+        lock (SerializationLock)
+        {
+            _settings = CreateSettings(configureOptions, useNullDefault);
+            _configureOptions = configureOptions;
+        }
     }
 
-    private static JsonSerializerOptions CreateSerializerOptions(bool writeIndented, IJsonTypeInfoResolver? resolver = null)
+    internal static void InvalidateSerializerOptions()
     {
-        return new JsonSerializerOptions
+        lock (SerializationLock)
         {
-            WriteIndented = writeIndented,
-            TypeInfoResolver = resolver,
-            Converters = { new BrushJsonConverterFactory() }
+            _settings = CreateSettings(_configureOptions, _settings.UseNullDefault);
+        }
+    }
+
+    private static SerializationSettings CreateSettings(
+        Action<JsonSerializerOptions>? configureOptions, Func<Type, bool>? useNullDefault)
+    {
+        var options = new JsonSerializerOptions
+        {
+            TypeInfoResolver = AutoJsonPolymorphicRegistrationHelper.CreateJsonTypeInfoResolver()
         };
+        configureOptions?.Invoke(options);
+        return new SerializationSettings(options, new JsonSerializerOptions(options) { WriteIndented = true }, useNullDefault);
     }
 
     // Do not cache a logger from a host that may have been disposed.
@@ -84,7 +104,8 @@ public class ConfigureFileHelper
     public static T LoadConfigUnWrapped<T>(Stream stream)
     {
         using var reader = new StreamReader(stream, Encoding.UTF8, true, 1024, leaveOpen: true);
-        return JsonSerializer.Deserialize<T>(reader.ReadToEnd(), _serializerOptions) ?? CreateDefault<T>();
+        var settings = _settings;
+        return JsonSerializer.Deserialize<T>(reader.ReadToEnd(), settings.Compact) ?? CreateDefault<T>(settings);
     }
 
     /// <summary>读取及备份恢复均失败时，记录错误并返回默认配置。</summary>
@@ -142,16 +163,16 @@ public class ConfigureFileHelper
 
     public static T CopyObject<T>(T o)
     {
-        return JsonSerializer.Deserialize<T>(JsonSerializer.Serialize(o, _serializerOptions), _serializerOptions)
-               ?? CreateDefault<T>();
+        var settings = _settings;
+        return JsonSerializer.Deserialize<T>(JsonSerializer.Serialize(o, settings.Compact), settings.Compact)
+               ?? CreateDefault<T>(settings);
     }
 
-    // A null brush is a valid value, including when Brush itself is the root type.
-    private static T CreateDefault<T>()
-        => typeof(Windows.UI.Xaml.Media.Brush).IsAssignableFrom(typeof(T)) ? default! : Activator.CreateInstance<T>();
+    private static T CreateDefault<T>(SerializationSettings? settings = null)
+        => (settings ?? _settings).UseNullDefault?.Invoke(typeof(T)) == true ? default! : Activator.CreateInstance<T>();
 
     private static JsonSerializerOptions GetOptions(bool writeIndented)
-        => writeIndented ? _indentedSerializerOptions : _serializerOptions;
+        => writeIndented ? _settings.Indented : _settings.Compact;
 
     private static void RecordError(ConfigError error)
     {

@@ -1,7 +1,7 @@
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
-using OhMyLockScreen.Shared.Abstractions.Services.Audio;
-using OhMyLockScreen.Shared.Models.Audio;
+using OhMyLockScreen.Core.Models.Audio;
+using OhMyLockScreen.Core.Abstractions.Services.Audio;
 using System.Reactive.Disposables;
 
 namespace OhMyLockScreen.Services.Audio;

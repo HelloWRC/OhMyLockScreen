@@ -1,13 +1,13 @@
 using MathNet.Numerics.IntegralTransforms;
-using OhMyLockScreen.Shared.Models.Audio;
+using OhMyLockScreen.Core.Models.Audio;
 using System.Numerics;
 
-namespace OhMyLockScreen.Services.Audio;
+namespace OhMyLockScreen.Core.Services.Audio;
 
 /// <summary>复用每声道采样窗口和 FFT 工作区；发布的功率数组独立拥有。</summary>
 public sealed class SpectrumAnalyzer(int sampleRate, int channels)
 {
-    public const int WindowSize = 4096;
+    public const int WindowSize = AudioSpectrumProtocol.WindowSize;
     private readonly float[][] _samples = Enumerable.Range(0, channels).Select(_ => new float[WindowSize]).ToArray();
     private readonly Complex[] _fft = new Complex[WindowSize];
     private readonly double[] _window = Enumerable.Range(0, WindowSize)

@@ -2,9 +2,9 @@
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Text.Json.Serialization.Metadata;
-using OhMyLockScreen.Shared.Attributes.Serialization;
+using OhMyLockScreen.Core.Attributes.Serialization;
 
-namespace OhMyLockScreen.Shared.Helpers.Serialization;
+namespace OhMyLockScreen.Core.Helpers.Serialization;
 
 public static class AutoJsonPolymorphicRegistrationHelper
 {
@@ -160,7 +160,7 @@ public static class AutoJsonPolymorphicRegistrationHelper
         {
             return;
         }
-        
+
         info.PolymorphismOptions ??= new JsonPolymorphismOptions
         {
             TypeDiscriminatorPropertyName = "$type"
@@ -201,8 +201,9 @@ public static class AutoJsonPolymorphicRegistrationHelper
             }
 
             Interlocked.Increment(ref _registrationVersion);
-            ConfigureFileHelper.InvalidatesSerializerOptions();
         }
+
+        ConfigureFileHelper.InvalidateSerializerOptions();
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]

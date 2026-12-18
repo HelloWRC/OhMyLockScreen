@@ -1,8 +1,9 @@
 using System.Text.Json;
-using OhMyLockScreen.Shared.Models.WallpaperEngine;
+using OhMyLockScreen.Core.Helpers.WallpaperEngine;
+using OhMyLockScreen.Core.Models.WallpaperEngine;
 using Windows.ApplicationModel;
 using Windows.Storage;
-using static OhMyLockScreen.Shared.Models.WallpaperEngine.WallpaperEngineLibraryProtocol;
+using static OhMyLockScreen.Core.Models.WallpaperEngine.WallpaperEngineLibraryProtocol;
 
 namespace OhMyLockScreen.Services.WebView;
 
