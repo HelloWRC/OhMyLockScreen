@@ -10,7 +10,7 @@ public interface IAppHost
 
     public static string AppVersion { get; } = typeof(IAppHost).Assembly.GetName().Version!.ToString();
 
-    public static string AppCodeName => "Amiya";
+    public static string AppCodeName => "Bronya";
 
     public static string AppGitHash { get; } = GetBuildMetadata("GitCommitHash");
 
