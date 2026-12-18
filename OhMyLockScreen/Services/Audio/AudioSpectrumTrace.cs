@@ -67,7 +67,7 @@ internal static class AudioSpectrumTrace
 #if DEBUG && WINDOWS
     private static FileStream OpenLog(string path)
     {
-        // UWP 和 NativeHost 共用日志，短暂等待另一进程完成写入。
+        // UWP 和 FutariNo 共用日志，短暂等待另一进程完成写入。
         for (var attempt = 0; ; ++attempt)
         {
             try

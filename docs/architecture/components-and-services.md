@@ -49,8 +49,8 @@
 
 ### 音频频谱组件
 
-- 通过共享 `IAudioSpectrumService` 按租约连接 `NativeHost`，规避锁屏 UWP 宿主下 loopback 音频静音的平台限制。
-- 经当前会话的包内管道传递频谱快照；所有客户端释放租约后，`NativeHost` 释放采集并自动退出。
+- 共享的 `IAudioSpectrumService` 按需通过 RPC 向 FutariNo 订阅频谱，规避锁屏 UWP 宿主下 loopback 音频静音的平台限制。频谱快照走当前会话中独立的包内二进制管道。
+- 挂起时暂停采集，恢复后按需重新订阅。最后一个订阅释放后停止采集，FutariNo 继续为其他服务处理请求。
 
 ## 规则引擎
 

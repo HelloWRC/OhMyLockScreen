@@ -6,6 +6,9 @@ using System.Reactive.Disposables;
 
 namespace OhMyLockScreen.Services.Audio;
 
+internal sealed class AudioSpectrumSubscriptionException(Exception innerException)
+    : IOException("音频频谱订阅已断开。", innerException);
+
 /// <summary>按租约共享采集；串行结束旧采集后才启动下一轮。</summary>
 public sealed class AudioSpectrumService(IAudioSpectrumSource source, ILogger<AudioSpectrumService> logger, TimeProvider clock)
     : IAudioSpectrumService, IHostedService, IDisposable
@@ -48,6 +51,11 @@ public sealed class AudioSpectrumService(IAudioSpectrumSource source, ILogger<Au
             }
 
             var current = _entry;
+            if (current.WaitingForConnection)
+            {
+                current.Attempt?.Cancel();
+            }
+
             ++current.Users;
             return Disposable.Create(() => Release(current));
         }
@@ -81,6 +89,7 @@ public sealed class AudioSpectrumService(IAudioSpectrumSource source, ILogger<Au
                 }
 
                 entry.Attempt = attempt;
+                entry.WaitingForConnection = false;
                 version = ++entry.Version;
             }
 
@@ -122,6 +131,23 @@ public sealed class AudioSpectrumService(IAudioSpectrumSource source, ILogger<Au
                 }
 
                 return;
+            }
+            catch (AudioSpectrumSubscriptionException exception)
+            {
+                logger.LogWarning(exception, "音频频谱订阅中断，等待宿主重连或新订阅");
+                lock (_sync)
+                {
+                    entry.WaitingForConnection = true;
+                }
+
+                Publish(entry, version, AudioSpectrumSnapshot.Unavailable);
+                try
+                {
+                    await Task.Delay(Timeout.InfiniteTimeSpan, attempt.Token).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (attempt.IsCancellationRequested)
+                {
+                }
             }
             catch (Exception exception)
             {
@@ -246,6 +272,7 @@ public sealed class AudioSpectrumService(IAudioSpectrumSource source, ILogger<Au
     {
         internal int Users;
         internal int Version;
+        internal bool WaitingForConnection;
         internal CancellationTokenSource Stop { get; } = new();
         internal CancellationTokenSource? Attempt;
     }

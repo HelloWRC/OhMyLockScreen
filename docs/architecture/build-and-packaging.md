@@ -24,7 +24,7 @@
 
 ## 依赖、预编译与视频打包
 
-- 主应用与 NativeHost 共用同一份普通 IL 的 `OhMyLockScreen.Core.dll`。合并发布文件时，同一相对路径的文件必须来自同一源路径。单独对 Core 预编译会改变源路径并触发冲突检查。
-- Release 构建为自有程序集（`OhMyLockScreen.dll`、`OhMyLockScreen.Shared.dll`、`OhMyLockScreen.VideoSurface.dll`、`OhMyLockScreen.NativeHost.dll`）启用 ReadyToRun（`PublishReadyToRun=true`、`PublishReadyToRunEmitSymbols=false`），并通过 `ExcludeNonOwnAssembliesFromReadyToRun` 排除第三方依赖与运行时程序集，避免包体膨胀以及与 `PackageNativeHost.targets` 共享依赖路径校验冲突。
-- 构建默认剥离 `System.Reactive` 传递引入的 `Microsoft.WindowsDesktop.App` 框架引用，主应用与 `NativeHost` 均不得依赖 WPF/WinForms 调度器。
+- 主应用与 FutariNo 共用同一份普通 IL 的 `OhMyLockScreen.Core.dll`。合并发布文件时，同一相对路径的文件必须来自同一源路径。单独对 Core 预编译会改变源路径并触发冲突检查。
+- Release 构建为自有程序集（`OhMyLockScreen.dll`、`OhMyLockScreen.Shared.dll`、`OhMyLockScreen.VideoSurface.dll`、`OhMyLockScreen.FutariNo.dll`）启用 ReadyToRun（`PublishReadyToRun=true`、`PublishReadyToRunEmitSymbols=false`），并通过 `ExcludeNonOwnAssembliesFromReadyToRun` 排除第三方依赖与运行时程序集，避免包体膨胀以及与 `PackageFutariNo.targets` 共享依赖路径校验冲突。
+- 构建默认剥离 `System.Reactive` 传递引入的 `Microsoft.WindowsDesktop.App` 框架引用，主应用与 `FutariNo` 均不得依赖 WPF/WinForms 调度器。
 - 视频库使用 Windows SDK 的 `fxc.exe` 编译并嵌入 HLSL。通过 NuGet 按 RID 引入 FFmpeg UWP 动态库与许可文件，并默认裁掉未使用的 `avfilter` 与 `avdevice` 动态库。包中应只含当前架构的原生 DLL，无需系统安装 FFmpeg。

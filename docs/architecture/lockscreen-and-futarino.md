@@ -1,0 +1,42 @@
+# 锁屏交互与 FutariNo 协作
+
+## 服务宿主与双向 RPC
+
+- 主包的 `windows.fullTrustProcess` 扩展提供两个参数组。每个主应用 `IHost` 启动时通过 `ServiceHost`（`--service-host`）异步拉起独立的 FutariNo 主机。重复激活和多视图复用该主机。仅需跨越主应用退出的编辑器恢复使用 `EditorWindowRecovery`（`--editor-window-recovery`）。
+- UWP 在当前包的 `LOCAL` 命名空间创建随机名称的双向管道，在 `LocalState/FutariNo` 写入一次性连接信息。FutariNo 只连接当前用户、会话和本包 AppContainer SID 下的管道，核对服务端进程 ID 后通过 `IApplicationSessionRpc` 反向确认本次会话。握手通过后，双方在同一条管道上使用 StreamJsonRpc 调用对方显式发布的服务。
+- 两端的依赖注入容器彼此独立。在提供端按 Core 中的接口公开本地服务，在调用端通过 `AddRpcService<T>()` 注册单例转发器。转发器按当前连接选取源生成代理，使长生命周期服务在重连后仍可使用原有的注入对象。详见 [ADR-0007](../adr/0007-futarino-rpc-host.md)。
+- 挂起时保留连接、暂停频谱采集。活动期间意外断线会自动重连一次，失败后等到下次业务调用或应用恢复时再尝试。重连不会重放已提交的请求。退出时主应用在其他服务停止后关闭连接。FutariNo 在断线时取消未完成的工作、释放会话资源并退出。
+
+## 锁屏与全屏预览退场
+
+- 锁屏页与全屏预览页（`ScenePreviewPage`）共享 `LockScreenDismissalController` 与 `ScenePresenter`。
+- 锁屏页与全屏预览页在构造阶段即调用 `ScenePresenter.PrepareEntranceAnimation()` 将场景根节点 `SceneRoot` 置为透明（锁屏启动期与 `MainPage` 均保持透明窗口背景，根 `Frame` 清除 `ContentTransitions` 并以 `SuppressNavigationTransitionInfo` 导航，避免黑屏跳变或默认页面过渡闪烁）；场景赋值后先同步触发 `UpdateLayout()` 实例化图层与组件，并等待图片/视频首帧就绪（带 1500 ms 超时兜底）后再于低优先级淡出加载指示器并启动 `PlayEntranceAnimation()` 播放场景级渐显（`0 → 1`）及背景/各图层的进场动画；用户提前拖拽、点击、按键退场或页面卸载时立即取消等待并调用 `CancelEntranceAnimation()` 恢复不透明度无缝转入退场。
+- 指针手势从页面收到的未处理 `PointerPressed` 开始；轻触和上滑均在抬起时判定，取消或失去指针捕获时仅回弹。
+- 按键退场等待路由事件和应用快捷键处理完毕后再兜底，不使用 `CoreWindow` 或全局加速键抢占组件输入；`Tab` 与修饰键保留给焦点导航和组合键；页面卸载后丢弃排队中的输入。
+- `ScenePreviewPage` 进入后切换至全屏，退场或返回仅退出全屏并返回上一页，不触发系统解锁或退出进程。
+
+## 锁屏解锁与进程复用限制
+
+- 应用通过 `windows.lockScreen` 声明锁屏扩展，账户凭据验证由 Windows 完成。
+- 退场开始时检查共享连接，必要时限时重连。主应用预定在退场动画结束前 80 ms 提交解锁请求，提前卸载时仍只提交一次。FutariNo 通过独立的解锁服务向当前会话的 `Local\LockAppHostGlobalUnlockEvent` 发送事件，无需等待提供方设置或 Explorer 重启。
+- 主应用等待动画与请求完成后退出。兼容解锁模式跳过 RPC。连接失败、超时或响应丢失时也按兼容方式退出，避免重复触发系统事件。
+- 两端通过同一性能计数器测量从主应用提交请求至 FutariNo 接收请求的耗时。发送系统事件后将传输方式和耗时追加写入 `LocalState/LockScreenProvider/unlock-latency.log`。
+- **视图不可复用约束**：事件解锁后 UWP 进程会保留已退场的 `MainPage`，锁屏再次激活时必须替换该页面，禁止复用已开始退场的视图。
+
+## 锁屏提供方切换
+
+- 首次引导和通用设置共用锁屏提供方控件，场景管理页引导用户前往通用设置。实际状态以当前用户的 `LockAppAumId` 为准，不在应用配置中保存开关副本。
+- 应用最低支持 Windows 10 1903。主包使用 `unvirtualizedResources` 和 `desktop6:RegistryWriteVirtualization` 禁用注册表写入虚拟化，文件系统虚拟化保持默认。
+- FutariNo 串行处理提供方 RPC，在查询和启用时检查 UAC、内置 Administrator 的令牌筛选策略及当前会话的提升令牌。不满足条件时显示具体原因，仍可关闭已启用的替换。
+- 启用写入本包 AUMID。禁用仅将仍指向本包的注册表视图恢复为 Windows 默认锁屏。兼容 64 位与 32 位视图，写入后逐一验证，失败时仅回滚仍保留本次写入值的视图。
+- 切换后仅清理本应用的 `CShellExperienceDispatcher` 残留路由。未注册视为无需清理。修复失败时保留已保存的设置，用户确认后另发一次请求重启当前会话的 Explorer。切换流程保留当前应用窗口，不执行编辑器恢复中的终止和重新拉起步骤。
+
+## 桌面场景编辑器恢复机制
+
+- 桌面场景编辑器激活后在所属 UI 线程检查 `CoreWindow` 的根窗口类。超时后通过独立参数组启动恢复进程，启动成功后本体随即退出。恢复进程通过本地文件接收请求并等待重新激活的窗口就绪，无需建立 RPC 连接。
+- FutariNo 优先在不重启 Explorer 的前提下通过 `CLSID_ImmersiveShell` 的 `IShellExperienceDispatcher` / `IShellExperienceDispatcherCustomization` 自动定位并反注册本应用 AUMID 的残留 ShellExperience 路由项；成功后终止仍存活的请求进程并自动重新拉起应用、等待可见编辑器窗口确认就绪。
+- 仅当自动修复或自动拉起未成功时，才向用户弹窗请求重启当前会话的 Explorer；用户确认后再依次执行：终止仍存活的请求进程 → 重启当前会话的 Explorer → 通过进程外系统激活启动应用 → 等待可见编辑器窗口确认就绪。
+
+## 其他服务
+
+FutariNo 按需提供[音频频谱订阅](components-and-services.md)、[本地 MCP 队列管理](mcp-and-scripting.md)和 [Wallpaper Engine 内容库扫描与暂存](wallpaper-engine-import.md)。这些服务共享 RPC 连接，各自管理资源的使用期。

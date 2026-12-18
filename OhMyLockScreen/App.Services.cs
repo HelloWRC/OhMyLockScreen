@@ -1,6 +1,6 @@
 using OhMyLockScreen.Core.Helpers.Serialization;
 using OhMyLockScreen.Shared.Models.Scene;
-using OhMyLockScreen.Services.Logging;
+using OhMyLockScreen.Core.Services.Logging;
 using OhMyLockScreen.Services.Rules;
 using OhMyLockScreen.Controls.Rules;
 using OhMyLockScreen.Models.Rules;
@@ -43,6 +43,10 @@ using OhMyLockScreen.Services.WebView;
 using OhMyLockScreen.Abstractions.Services.Mcp;
 using OhMyLockScreen.Abstractions.Services.Update;
 using OhMyLockScreen.Core.Abstractions.Services.Audio;
+using OhMyLockScreen.Core.Abstractions.Services.LockScreenProvider;
+using OhMyLockScreen.Core.Abstractions.Services.Mcp;
+using OhMyLockScreen.Core.Abstractions.Services.WallpaperEngine;
+using OhMyLockScreen.Core.Extensions.Rpc;
 using OhMyLockScreen.Shared.Abstractions.Services.Scripting;
 using OhMyLockScreen.Shared.Extensions.Registry;
 using OhMyLockScreen.Shared.Abstractions.Services.Weather;
@@ -70,13 +74,10 @@ public sealed partial class App
             .ConfigureLogging(logging =>
             {
                 logging.AddDebug();
-#if DEBUG
-                logging.AddFilter<FileLoggerProvider>(null, LogLevel.Trace);
-#else
-                logging.AddFilter<FileLoggerProvider>(null, LogLevel.Information);
-#endif
+                logging.AddFilter<FileLoggerProvider>(null, FileLoggerProvider.MinimumLevel);
                 logging.Services.AddSingleton<ILoggerProvider>(provider => new FileLoggerProvider(
-                    Path.Combine(ApplicationData.Current.LocalFolder.Path, "Logs"), provider.GetRequiredService<TimeProvider>()));
+                    Path.Combine(ApplicationData.Current.LocalFolder.Path, FileLoggerProvider.DirectoryName),
+                    provider.GetRequiredService<TimeProvider>(), LogSource.App));
             })
             .ConfigureServices(ConfigureServices);
 
@@ -100,8 +101,12 @@ public sealed partial class App
         services.AddSingleton<IStoreUpdateSource, WindowsStoreUpdateSource>();
         services.AddSingleton<AppUpdateService>();
         services.AddSingleton<IAppUpdateService>(provider => provider.GetRequiredService<AppUpdateService>());
-        services.AddSingleton<NativeHostLaunchMonitor>();
-        services.AddSingleton<ILockScreenHelperClient, LockScreenHelperClient>();
+        services.AddFutariNo();
+        services.AddRpcService<ILockScreenProviderRpc>();
+        services.AddRpcService<ILockScreenUnlockRpc>();
+        services.AddRpcService<IAudioSpectrumRpc>();
+        services.AddRpcService<IMcpHttpQueueRpc>();
+        services.AddRpcService<IWallpaperEngineLibraryRpc>();
         services.AddSingleton<ILockScreenUnlockService, LockScreenUnlockService>();
         services.AddSingleton<LockScreenReplacementService>();
         services.AddSingleton(provider => new SettingsService(provider.GetRequiredService<ILogger<SettingsService>>(), GetSettingsPath()));

@@ -2,14 +2,14 @@
 
 ## 1. 项目概况
 
-OhMyLockScreen 是基于 .NET 10 的 Windows UWP 自定义锁屏应用。`OhMyLockScreen/` 提供桌面场景管理器、编辑器、全屏预览与锁屏页面，`OhMyLockScreen.Shared/` 提供场景模型与共享控件，`OhMyLockScreen.NativeHost/` 承担需要全信任宿主的系统交互。
+OhMyLockScreen 是基于 .NET 10 的 Windows UWP 自定义锁屏应用。`OhMyLockScreen/` 提供桌面场景管理器、编辑器、全屏预览与锁屏页面，`OhMyLockScreen.Shared/` 提供场景模型与共享控件，`OhMyLockScreen.FutariNo/` 承担需要全信任宿主的系统交互。
 
 ## 2. 环境与启停
 
 - 默认在本机 Windows 开发人员模式下使用 Visual Studio 2026 部署。构建需要 .NET 10 SDK、UWP/XAML 工具、Windows SDK 10.0.26100.0 和 VC++ v14 UWP 运行库，沿用项目签名配置。
 - 部署前可在 PowerShell 中用 `Get-Process -Name OhMyLockScreen -ErrorAction SilentlyContinue` 检查已有实例。先确认已有窗口的用途，保留其他会话的工作。
 - 用 Visual Studio 打开 [OhMyLockScreen.slnx](../../OhMyLockScreen.slnx)，将 `OhMyLockScreen` 设为启动项目，选择 `Debug | x64` 和本地计算机，按 `F5` 部署并运行。结束时按 `Shift+F5` 停止本次调试。
-- 桌面编辑和预览无需单独启动后端服务或配置端口。验收可选的本地 MCP 服务时，按[本地 MCP 服务与脚本引擎](../../docs/architecture/mcp-and-scripting.md)核对桌面开关与端点。
+- 主应用启动时自动拉起 FutariNo 服务宿主。重复激活和打开新视图共用该连接，主应用退出后对应的服务宿主应退出。桌面编辑器窗口恢复使用独立的短时进程。验收可选的本地 MCP 服务时，按[本地 MCP 服务与脚本引擎](../../docs/architecture/mcp-and-scripting.md)核对桌面开关与端点。
 
 ## 3. 账户与认证
 

@@ -65,8 +65,8 @@ public sealed partial class App : Application
         internal bool IsDesktop { get; set; }
         internal bool WeatherForegroundPending { get; set; }
         internal bool HasCheckedUpdateOnOpen { get; set; }
-        internal bool HasShownNativeHostWarning { get; set; }
-        internal EventHandler<Exception>? NativeHostFailureHandler { get; set; }
+        internal bool HasShownFutariNoWarning { get; set; }
+        internal EventHandler<Exception>? FutariNoFailureHandler { get; set; }
         internal DispatcherTimer? EditorWindowProbe { get; set; }
         internal Queue<IReadOnlyList<IStorageItem>> PendingFileImports { get; } = new();
         internal IDisposable? DesktopMcpWindowRegistration { get; set; }
@@ -188,15 +188,15 @@ public sealed partial class App : Application
             Content = new UnhandledExceptionToastContent(window, exception)
         };
 
-    private void AttachNativeHostLaunchWarning(Window window, ViewActivation activation)
+    private void AttachFutariNoLaunchWarning(Window window, ViewActivation activation)
     {
         if (_isExiting || activation.IsClosed ||
-            IAppHost.TryGetService<NativeHostLaunchMonitor>() is not { } monitor)
+            IAppHost.TryGetService<FutariNoLaunchMonitor>() is not { } monitor)
         {
             return;
         }
 
-        if (activation.NativeHostFailureHandler is null)
+        if (activation.FutariNoFailureHandler is null)
         {
             var dispatcher = window.Dispatcher;
             EventHandler<Exception> handler = (_, exception) =>
@@ -208,45 +208,41 @@ public sealed partial class App : Application
 
                 if (dispatcher.HasThreadAccess)
                 {
-                    TryShowNativeHostWarningToast(window, activation, exception);
+                    TryShowFutariNoWarningToast(window, activation, exception);
                 }
                 else
                 {
                     _ = dispatcher.RunAsync(
                         CoreDispatcherPriority.Normal,
-                        () => TryShowNativeHostWarningToast(window, activation, exception));
+                        () => TryShowFutariNoWarningToast(window, activation, exception));
                 }
             };
-            activation.NativeHostFailureHandler = handler;
+            activation.FutariNoFailureHandler = handler;
             monitor.LaunchFailed += handler;
         }
 
         if (monitor.LastFailure is { } failure)
         {
-            TryShowNativeHostWarningToast(window, activation, failure);
-        }
-        else
-        {
-            _ = Task.Run(monitor.EnsureStartupProbeAsync);
+            TryShowFutariNoWarningToast(window, activation, failure);
         }
     }
 
-    private void TryShowNativeHostWarningToast(Window window, ViewActivation activation, Exception exception)
+    private void TryShowFutariNoWarningToast(Window window, ViewActivation activation, Exception exception)
     {
-        if (_isExiting || activation.IsClosed || activation.HasShownNativeHostWarning ||
+        if (_isExiting || activation.IsClosed || activation.HasShownFutariNoWarning ||
             window.Content is not WindowToastHost)
         {
             return;
         }
 
-        activation.HasShownNativeHostWarning = true;
+        activation.HasShownFutariNoWarning = true;
         try
         {
-            window.ShowToast(NativeHostLaunchMonitor.CreateWarningToast(exception));
+            window.ShowToast(FutariNoLaunchMonitor.CreateWarningToast(exception));
         }
         catch (Exception toastException)
         {
-            activation.HasShownNativeHostWarning = false;
+            activation.HasShownFutariNoWarning = false;
             Debug.WriteLine($"显示本机宿主启动失败提示失败: {toastException}");
         }
     }
@@ -312,14 +308,14 @@ public sealed partial class App : Application
                 state.DesktopCloseHooks = null;
                 state.DesktopBackdropSubscription?.Dispose();
                 state.DesktopBackdropSubscription = null;
-                if (state.NativeHostFailureHandler is { } nativeHostHandler)
+                if (state.FutariNoFailureHandler is { } futariNoHandler)
                 {
-                    if (IAppHost.TryGetService<NativeHostLaunchMonitor>() is { } nativeHostMonitor)
+                    if (IAppHost.TryGetService<FutariNoLaunchMonitor>() is { } futariNoMonitor)
                     {
-                        nativeHostMonitor.LaunchFailed -= nativeHostHandler;
+                        futariNoMonitor.LaunchFailed -= futariNoHandler;
                     }
 
-                    state.NativeHostFailureHandler = null;
+                    state.FutariNoFailureHandler = null;
                 }
                 IAppHost.TryGetService<ScenePackageImportQueue>()?.Clear(currentWindow);
                 StopEditorWindowProbe(state);
@@ -674,7 +670,7 @@ public sealed partial class App : Application
                 {
                     toastHost.Clear();
                 }
-                activation.HasShownNativeHostWarning = false;
+                activation.HasShownFutariNoWarning = false;
                 var skipInitialReload = isLockScreen &&
                     Interlocked.Exchange(ref _lockScreenColdStartInitialLoadPending, 0) == 1;
                 object? navigationParameter = isLockScreen
@@ -716,7 +712,7 @@ public sealed partial class App : Application
 
             ShowPendingUnhandledException(window);
             window.Activate();
-            AttachNativeHostLaunchWarning(window, activation);
+            AttachFutariNoLaunchWarning(window, activation);
             if (hasPendingFileImports && IAppHost.TryGetService<ScenePackageImportQueue>() is { } importQueue)
             {
                 while (activation.PendingFileImports.TryDequeue(out var batch))

@@ -2,7 +2,7 @@
 
 ## 状态
 
-已采用
+部分被 [ADR-0007](0007-futarino-rpc-host.md) 取代。保留 HTTP.sys Split-Queue 与访问控制，通过 FutariNo RPC 管理 Controller 队列租约。
 
 ## 背景
 

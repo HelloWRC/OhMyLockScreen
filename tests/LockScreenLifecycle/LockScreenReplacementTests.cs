@@ -1,23 +1,24 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
-using System.IO.Pipes;
 using System.Runtime.InteropServices;
-using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.UI.Xaml.Controls;
 using OhMyLockScreen;
-using OhMyLockScreen.Core.Helpers;
 using OhMyLockScreen.Controls.Settings;
+using OhMyLockScreen.Core.Abstractions.Services.LockScreenProvider;
+using OhMyLockScreen.Core.Helpers;
+using OhMyLockScreen.Core.Models.LockScreenProvider;
+using OhMyLockScreen.Core.Services.Rpc;
+using OhMyLockScreen.FutariNo.Models;
+using OhMyLockScreen.FutariNo.Services.LockScreenProvider;
 using OhMyLockScreen.Hosting;
-using OhMyLockScreen.NativeHost;
 using OhMyLockScreen.Models;
 using OhMyLockScreen.Services;
 using OhMyLockScreen.Services.LockScreenProvider;
 using OhMyLockScreen.Shared.Controls.UI;
-using OhMyLockScreen.Core.Models.LockScreenProvider;
 using Windows.ApplicationModel.Activation;
 using Windows.Storage;
 using Windows.UI.Xaml;
@@ -34,31 +35,6 @@ internal static class LockScreenReplacementTests
 
     internal static void Run(Action<string, Action> run)
     {
-        run("Lock-screen helper protocol round trips with source generation", () =>
-        {
-            var request = new LockScreenProviderRequest("abc", LockScreenProviderOperation.Query);
-            var requestJson = JsonSerializer.Serialize(
-                request,
-                LockScreenProviderJsonContext.Default.LockScreenProviderRequest);
-            var parsedRequest = JsonSerializer.Deserialize(
-                requestJson,
-                LockScreenProviderJsonContext.Default.LockScreenProviderRequest);
-            Check(parsedRequest == request, "Protocol request did not round trip.");
-
-            var response = new LockScreenProviderResponse("abc", true, true, "value", null)
-            {
-                EnableWarning = "warning",
-                NeedsExplorerRestart = true
-            };
-            var responseJson = JsonSerializer.Serialize(
-                response,
-                LockScreenProviderJsonContext.Default.LockScreenProviderResponse);
-            var parsedResponse = JsonSerializer.Deserialize(
-                responseJson,
-                LockScreenProviderJsonContext.Default.LockScreenProviderResponse);
-            Check(parsedResponse == response, "Protocol response did not round trip.");
-        });
-
         run("Lock-screen registry queries both views for the current provider", () =>
         {
             const string expectedAumId = "dev.test!App";
@@ -145,7 +121,7 @@ internal static class LockScreenReplacementTests
             }
         });
 
-        run("NativeHost rechecks eligibility and recovers only our activation after writes", () =>
+        run("FutariNo rechecks eligibility and recovers only our activation after writes", () =>
         {
             var view = new FakeRegistryView();
             string? warning = null;
@@ -368,152 +344,138 @@ internal static class LockScreenReplacementTests
                 !string.IsNullOrWhiteSpace(failure.Error),
                 "Missing unlock event did not produce a diagnostic failure.");
         });
-
-        run("Lock-screen unlock protocol round trips", () =>
-        {
-            var request = new LockScreenProviderRequest("unlock", LockScreenProviderOperation.Unlock);
-            var json = JsonSerializer.Serialize(
-                request,
-                LockScreenProviderJsonContext.Default.LockScreenProviderRequest);
-            var parsed = JsonSerializer.Deserialize(
-                json,
-                LockScreenProviderJsonContext.Default.LockScreenProviderRequest);
-
-            Check(parsed == request, "Unlock protocol request did not round trip.");
-        });
     }
 
     internal static async Task RunAsync(Func<string, Func<Task>, Task> runAsync)
     {
-        await runAsync("Lock-screen unlock records receive latency for each request", async () =>
+        await runAsync("Unlock RPC records the receive latency for each request", async () =>
         {
             var directory = Path.Combine(
                 ApplicationData.Current.LocalFolder.Path,
-                LockScreenProviderProtocol.RequestDirectoryName);
+                LockScreenProviderProtocol.DiagnosticDirectoryName);
+            Directory.CreateDirectory(directory);
             var logPath = Path.Combine(directory, LockScreenProviderProtocol.UnlockLatencyFileName);
             var expectedEntries = new List<string>();
-            var beforeRequest = Stopwatch.GetTimestamp();
-            Windows.ApplicationModel.FullTrustProcessLauncher.Launch = async parameterGroup =>
+            for (var i = 0; i < 2; ++i)
             {
-                Check(parameterGroup == LockScreenProviderProtocol.HelperParameterGroupId, "Wrong helper parameter group.");
-                var json = await File.ReadAllTextAsync(Path.Combine(directory, LockScreenProviderProtocol.RequestFileName));
-                var request = JsonSerializer.Deserialize(json, LockScreenProviderJsonContext.Default.LockScreenProviderRequest)!;
+                var startTimestamp = Stopwatch.GetTimestamp();
+                var request = new LockScreenProviderRequest(Guid.NewGuid().ToString("N"), LockScreenProviderOperation.Unlock)
+                {
+                    UnlockStartTimestamp = startTimestamp
+                };
                 var receivedTimestamp = Stopwatch.GetTimestamp();
-                var startTimestamp = request.UnlockStartTimestamp.GetValueOrDefault();
-                Check(startTimestamp >= beforeRequest && startTimestamp <= receivedTimestamp, "Unlock start timestamp was missing or invalid.");
-
-                await LockScreenUnlockCommand.TryAppendReceiveLatencyAsync(directory, request, receivedTimestamp, "File");
+                await LockScreenUnlockCommand.TryAppendReceiveLatencyAsync(directory, request, receivedTimestamp);
                 var elapsed = Stopwatch.GetElapsedTime(startTimestamp, receivedTimestamp);
-                expectedEntries.Add(FormattableString.Invariant($"Transport=File RequestId={request.RequestId} LatencyMs={elapsed.TotalMilliseconds:F3}"));
-
-                var response = new LockScreenProviderResponse(request.RequestId, true, false, null, null);
-                await File.WriteAllTextAsync(
-                    Path.Combine(directory, LockScreenProviderProtocol.ResponseFileName),
-                    JsonSerializer.Serialize(response, LockScreenProviderJsonContext.Default.LockScreenProviderResponse));
-            };
-
-            using var client = new LockScreenHelperClient();
-            await client.ExecuteAsync(LockScreenProviderOperation.Unlock);
-            await client.ExecuteAsync(LockScreenProviderOperation.Unlock);
+                expectedEntries.Add(FormattableString.Invariant(
+                    $"Transport=Rpc RequestId={request.RequestId} LatencyMs={elapsed.TotalMilliseconds:F3}"));
+            }
 
             var lines = await File.ReadAllLinesAsync(logPath);
             Check(lines.Length == 2 && lines[0].EndsWith(expectedEntries[0], StringComparison.Ordinal) &&
                 lines[1].EndsWith(expectedEntries[1], StringComparison.Ordinal), "Latency log did not retain both requests.");
         });
 
-        await runAsync("Unlock preconnects a named pipe and sends once after dismissal", async () =>
+        await runAsync("Unlock prepares the shared connection and submits only once on dismissal", async () =>
         {
-            var client = new FakeClient(_ => throw new InvalidOperationException("File fallback must not run."));
-            using var settings = CreateSettingsService();
-            var service = new LockScreenUnlockService(settings, client, NullLogger<LockScreenUnlockService>.Instance);
-            var directory = Path.Combine(ApplicationData.Current.LocalFolder.Path, LockScreenProviderProtocol.RequestDirectoryName);
-            var eventName = $"Local\\OhMyLockScreen.Tests.{Guid.NewGuid():N}";
-            using var signal = new EventWaitHandle(false, EventResetMode.AutoReset, eventName);
-            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-            var ready = new TaskCompletionSource<Task<LockScreenProviderResponse?>>(TaskCreationOptions.RunContinuationsAsynchronously);
-            Windows.ApplicationModel.FullTrustProcessLauncher.Launch = async parameterGroup =>
-            {
-                Check(parameterGroup == LockScreenProviderProtocol.UnlockPipeParameterGroupId, "Wrong prelaunch parameter group.");
-                var (pipe, id) = await ConnectTestUnlockPipeAsync(directory, timeout.Token);
-                ready.SetResult(ServeAsync(pipe, id));
-            };
-
-            async Task<LockScreenProviderResponse?> ServeAsync(NamedPipeClientStream pipe, string id)
-            {
-                await using (pipe)
-                {
-                    return await LockScreenUnlockCommand.ServePipeAsync(
-                        pipe, directory, id, new LockAppHostGlobalUnlockSignal(eventName), timeout.Token);
-                }
-            }
-
-            var send = service.PrepareUnlock();
-            var host = await ready.Task.WaitAsync(timeout.Token);
-            Check(!host.IsCompleted && !signal.WaitOne(0), "Prelaunch sent an unlock before dismissal.");
-            var operation = send();
-            Check(ReferenceEquals(operation, send()) && await operation, "Prepared unlock did not succeed exactly once.");
-            var response = await host;
-            Check(response is { Success: true } && signal.WaitOne(0) && client.Operations.IsEmpty,
-                "The pipe did not deliver the unlock or it also used file fallback.");
-
-            var log = await File.ReadAllLinesAsync(Path.Combine(directory, LockScreenProviderProtocol.UnlockLatencyFileName));
-            Check(log.Length == 1 && log[0].Contains($"Transport=Pipe RequestId={response!.RequestId} LatencyMs=", StringComparison.Ordinal),
-                "The pipe unlock was not recorded in the latency log.");
-            Check(!Directory.EnumerateFiles(Path.Combine(directory, LockScreenProviderProtocol.UnlockPipeDirectoryName)).Any(),
-                "Pipe rendezvous marker was not removed.");
-        });
-
-        await runAsync("Unlock falls back to a file when prelaunch fails before sending", async () =>
-        {
+            var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var prepares = 0;
             var client = new FakeClient(_ => Task.FromResult(Response(false, success: true)));
             using var settings = CreateSettingsService();
-            var service = new LockScreenUnlockService(settings, client, NullLogger<LockScreenUnlockService>.Instance);
-            var launched = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            Windows.ApplicationModel.FullTrustProcessLauncher.Launch = _ =>
+            var service = new LockScreenUnlockService(settings, client, NullLogger<LockScreenUnlockService>.Instance, token =>
             {
-                launched.SetResult();
-                return Task.FromException(new InvalidOperationException("Simulated prelaunch failure."));
-            };
+                prepares++;
+                Check(token.CanBeCanceled, "The connection had no timeout.");
+                return ready.Task;
+            });
 
             var send = service.PrepareUnlock();
-            await launched.Task.WaitAsync(TimeSpan.FromSeconds(5));
-            Check(client.Operations.IsEmpty, "File fallback started before dismissal.");
+            Check(prepares == 1 && client.Operations.IsEmpty, "Connection preparation sent an unlock.");
             var beforeSend = Stopwatch.GetTimestamp();
             var operation = send();
             var afterSend = Stopwatch.GetTimestamp();
+            Check(ReferenceEquals(operation, send()) && !operation.IsCompleted && client.Operations.IsEmpty,
+                "An early unload duplicated the request or bypassed connection preparation.");
+            ready.SetResult();
             Check(await operation && client.Operations.SequenceEqual([LockScreenProviderOperation.Unlock]),
-                "File fallback did not wait until dismissal or did not send exactly once.");
+                "The prepared unlock did not complete exactly once.");
             Check(client.UnlockStartTimestamp is long timestamp && timestamp >= beforeSend && timestamp <= afterSend,
-                "File fallback did not keep the original unlock timestamp.");
+                "Connection wait changed the submission timestamp.");
         });
 
-        await runAsync("Unlock does not resend when the pipe closes after accepting the request", async () =>
+        await runAsync("Lost connectivity before submission falls back to exit without launching another helper", async () =>
         {
-            var client = new FakeClient(_ => throw new InvalidOperationException("File fallback must not run."));
-            using var settings = CreateSettingsService();
-            var service = new LockScreenUnlockService(settings, client, NullLogger<LockScreenUnlockService>.Instance);
-            var directory = Path.Combine(ApplicationData.Current.LocalFolder.Path, LockScreenProviderProtocol.RequestDirectoryName);
-            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-            var ready = new TaskCompletionSource<Task<string?>>(TaskCreationOptions.RunContinuationsAsynchronously);
-            Windows.ApplicationModel.FullTrustProcessLauncher.Launch = async _ =>
+            var launches = 0;
+            Windows.ApplicationModel.FullTrustProcessLauncher.Launch = _ =>
             {
-                var (pipe, _) = await ConnectTestUnlockPipeAsync(directory, timeout.Token);
-                ready.SetResult(ReadAndDisconnectAsync(pipe));
+                ++launches;
+                return Task.CompletedTask;
             };
+            var client = new FakeClient(_ => throw new InvalidOperationException("No RPC should be sent."));
+            using var settings = CreateSettingsService();
+            var service = new LockScreenUnlockService(settings, client, NullLogger<LockScreenUnlockService>.Instance,
+                _ => throw new RpcUnavailableException("Simulated connection failure."));
 
-            async Task<string?> ReadAndDisconnectAsync(NamedPipeClientStream pipe)
+            var send = service.PrepareUnlock();
+            Check(!await send() && client.Operations.IsEmpty && launches == 0,
+                "The failed connection caused a fallback request.");
+        });
+
+        await runAsync("A connection that never completes cannot block dismissal", async () =>
+        {
+            var pending = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var client = new FakeClient(_ => throw new InvalidOperationException("No RPC should be sent."));
+            using var settings = CreateSettingsService();
+            var service = new LockScreenUnlockService(settings, client, NullLogger<LockScreenUnlockService>.Instance,
+                _ => pending.Task);
+
+            Check(!await service.PrepareUnlock()().WaitAsync(TimeSpan.FromSeconds(5)) && client.Operations.IsEmpty,
+                "The stalled connection did not fall back to exit.");
+        });
+
+        await runAsync("A lost RPC reply does not replay a submitted unlock or provider change", async () =>
+        {
+            var client = new FakeClient(_ => throw new IOException("Reply lost after submission."));
+            using var settings = CreateSettingsService();
+            var service = CreateUnlockService(settings, client);
+            var send = service.PrepareUnlock();
+            Check(!await send() && !await send(), "Unlock returned success after a lost reply.");
+
+            var provider = new LockScreenReplacementService(client);
+            foreach (var change in new Func<Task>[] { () => provider.SetEnabledAsync(true), provider.RestartExplorerAsync })
             {
-                await using (pipe)
-                using (var reader = new StreamReader(pipe, leaveOpen: true))
+                try
                 {
-                    return await reader.ReadLineAsync(timeout.Token);
+                    await change();
+                    throw new Exception("A lost provider reply was reported as success.");
+                }
+                catch (IOException)
+                {
                 }
             }
 
-            var send = service.PrepareUnlock();
-            var host = await ready.Task.WaitAsync(timeout.Token);
-            Check(!await send() && await host != null && client.Operations.IsEmpty,
-                "A lost reply retried an unlock that might already have been handled.");
+            Check(client.Operations.SequenceEqual([
+                LockScreenProviderOperation.Unlock,
+                LockScreenProviderOperation.Enable,
+                LockScreenProviderOperation.RestartExplorer
+            ]), "A lost RPC reply replayed a system operation.");
+            var directory = Path.Combine(ApplicationData.Current.LocalFolder.Path, LockScreenProviderProtocol.DiagnosticDirectoryName);
+            var diagnostic = await File.ReadAllTextAsync(Path.Combine(directory, LockScreenProviderProtocol.ClientDiagnosticFileName));
+            Check(diagnostic.Contains("Operation=RestartExplorer") && !File.Exists(Path.Combine(directory, "request.json")) &&
+                !File.Exists(Path.Combine(directory, "response.json")), "Unexpected client diagnostics or control files.");
+        });
+
+        await runAsync("A pending provider operation does not block an unlock", async () =>
+        {
+            var pending = new TaskCompletionSource<LockScreenProviderResponse>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var client = new FakeClient(operation => operation == LockScreenProviderOperation.Unlock
+                ? Task.FromResult(Response(false, true))
+                : pending.Task);
+            var restart = new LockScreenReplacementService(client).RestartExplorerAsync();
+            using var settings = CreateSettingsService();
+            Check(await CreateUnlockService(settings, client).PrepareUnlock()().WaitAsync(TimeSpan.FromSeconds(1)) &&
+                !restart.IsCompleted, "An unrelated system operation blocked the unlock.");
+            pending.SetResult(Response(false, true));
+            await restart;
         });
 
         await runAsync("Lock-screen status reflects the latest helper query", async () =>
@@ -555,10 +517,7 @@ internal static class LockScreenReplacementTests
             var client = new FakeClient(operation => Task.FromResult(
                 Response(false, success: operation == LockScreenProviderOperation.Unlock)));
             using var settings = CreateSettingsService();
-            var service = new LockScreenUnlockService(
-                settings,
-                client,
-                NullLogger<LockScreenUnlockService>.Instance);
+            var service = CreateUnlockService(settings, client);
 
             Check(await service.TryUnlockAsync(), "Successful system unlock was not reported.");
             Check(
@@ -571,25 +530,22 @@ internal static class LockScreenReplacementTests
             var client = new FakeClient(_ => throw new InvalidOperationException("Helper must not run."));
             using var settings = CreateSettingsService();
             settings.Settings.CompatibilityUnlockMode = true;
-            var service = new LockScreenUnlockService(
-                settings,
-                client,
-                NullLogger<LockScreenUnlockService>.Instance);
+            var prepares = 0;
+            var service = new LockScreenUnlockService(settings, client, NullLogger<LockScreenUnlockService>.Instance, _ =>
+            {
+                ++prepares;
+                return Task.CompletedTask;
+            });
 
-            Windows.ApplicationModel.FullTrustProcessLauncher.Launch = _ =>
-                throw new InvalidOperationException("Compatibility mode must not start a pipe host.");
             Check(!await service.PrepareUnlock()(), "Compatibility mode did not request the legacy exit.");
-            Check(client.Operations.IsEmpty, "Compatibility mode invoked the helper.");
+            Check(prepares == 0 && client.Operations.IsEmpty, "Compatibility mode contacted the RPC host.");
         });
 
         await runAsync("Failed system unlock requests the legacy exit", async () =>
         {
             var client = new FakeClient(_ => Task.FromResult(Response(false, success: false)));
             using var settings = CreateSettingsService();
-            var service = new LockScreenUnlockService(
-                settings,
-                client,
-                NullLogger<LockScreenUnlockService>.Instance);
+            var service = CreateUnlockService(settings, client);
 
             Check(!await service.TryUnlockAsync(), "Failed system unlock did not request the legacy exit.");
             Check(
@@ -601,73 +557,44 @@ internal static class LockScreenReplacementTests
         {
             var client = new FakeClient(_ => throw new TimeoutException("simulated timeout"));
             using var settings = CreateSettingsService();
-            var service = new LockScreenUnlockService(
-                settings,
-                client,
-                NullLogger<LockScreenUnlockService>.Instance);
+            var service = CreateUnlockService(settings, client);
 
             Check(!await service.TryUnlockAsync(), "System unlock exception did not request the legacy exit.");
         });
 
-        await runAsync("Untrusted mount point on unlock pipe skips file fallback and logs warning only", async () =>
+        await runAsync("An untrusted mount point falls back to exit with a warning", async () =>
         {
-            var client = new FakeClient(_ => throw new InvalidOperationException("File fallback must not run."));
+            var failure = new COMException("Simulated untrusted mount point.", FutariNoLaunchMonitor.ErrorUntrustedMountPointHResult);
+            var client = new FakeClient(_ => throw failure);
             using var settings = CreateSettingsService();
             var logger = new RecordingLogger<LockScreenUnlockService>();
-            var service = new LockScreenUnlockService(settings, client, logger);
+            var service = new LockScreenUnlockService(settings, client, logger, _ => throw failure);
 
-            Windows.ApplicationModel.FullTrustProcessLauncher.Launch = _ =>
-                throw new COMException("Simulated untrusted mount point.", NativeHostLaunchMonitor.ErrorUntrustedMountPointHResult);
-
-            var requestUnlock = service.PrepareUnlock();
-            Check(!await requestUnlock(), "Untrusted mount point did not fall back to legacy exit.");
-            Check(client.Operations.IsEmpty, "Untrusted mount point still invoked the file fallback helper.");
-            Check(logger.Levels.Contains(LogLevel.Warning), "Untrusted mount point did not log a warning.");
-            Check(!logger.Levels.Contains(LogLevel.Error), "Untrusted mount point logged an Error event.");
+            Check(!await service.PrepareUnlock()() && client.Operations.IsEmpty,
+                "Preparation failure attempted an unlock.");
+            Check(!await service.TryUnlockAsync(), "Direct RPC failure did not request the legacy exit.");
+            Check(logger.Levels.SequenceEqual([LogLevel.Warning, LogLevel.Warning]),
+                "An untrusted mount point should log a warning for each failed attempt.");
         });
 
-        await runAsync("Untrusted mount point on direct file unlock logs warning instead of error", async () =>
+        await runAsync("Startup FutariNo launch failure shows non-auto-closing warning toast in OOBE and on lock screen", async () =>
         {
-            var client = new FakeClient(_ =>
-                throw new COMException("Simulated untrusted mount point.", NativeHostLaunchMonitor.ErrorUntrustedMountPointHResult));
-            using var settings = CreateSettingsService();
-            var logger = new RecordingLogger<LockScreenUnlockService>();
-            var service = new LockScreenUnlockService(settings, client, logger);
-
-            Check(!await service.TryUnlockAsync(), "Direct file unlock did not fall back to legacy exit.");
-            Check(logger.Levels.Contains(LogLevel.Warning), "Direct file unlock did not log a warning.");
-            Check(!logger.Levels.Contains(LogLevel.Error), "Direct file unlock logged an Error event.");
-        });
-
-        await runAsync("Startup NativeHost launch failure shows non-auto-closing warning toast in OOBE and on lock screen", async () =>
-        {
-            var probeCompleted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            Windows.ApplicationModel.FullTrustProcessLauncher.Launch = group =>
-            {
-                if (string.IsNullOrEmpty(group))
-                {
-                    probeCompleted.TrySetResult();
-                }
-
-                return Task.FromException(new COMException(
-                    "Simulated untrusted mount point.",
-                    NativeHostLaunchMonitor.ErrorUntrustedMountPointHResult));
-            };
-
             var app = new App(() => new HostBuilder()
                 .ConfigureServices(services =>
                 {
                     services.AddSingleton<IHostLifetime, UwpHostLifetime>();
                     services.AddSingleton(_ => CreateSettingsService());
-                    services.AddSingleton<ILogger<NativeHostLaunchMonitor>>(NullLogger<NativeHostLaunchMonitor>.Instance);
-                    services.AddSingleton<NativeHostLaunchMonitor>();
+                    services.AddSingleton<ILogger<FutariNoLaunchMonitor>>(NullLogger<FutariNoLaunchMonitor>.Instance);
+                    services.AddSingleton<FutariNoLaunchMonitor>();
                 })
                 .Build());
 
             LockScreenHosting.IsHosted = () => false;
             var desktop = new InfrastructureTests.ViewContext(useSynchronizationContext: false);
             desktop.Invoke(() => app.Launch(new LaunchActivatedEventArgs()));
-            await probeCompleted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            FutariNoLaunchMonitor.ReportCurrentFailure(new COMException(
+                "Simulated untrusted mount point.",
+                FutariNoLaunchMonitor.ErrorUntrustedMountPointHResult));
             await WaitUntilAsync(() =>
             {
                 desktop.Drain();
@@ -678,14 +605,14 @@ internal static class LockScreenReplacementTests
             Check(desktopHost.Frame.Content is OhMyLockScreen.Views.OobePage, "Startup warning displaced OOBE.");
             var desktopToast = desktopHost.Toasts.Messages.Single();
             Check(desktopToast.Severity == InfoBarSeverity.Warning && !desktopToast.AutoClose,
-                "Desktop NativeHost failure toast did not use non-auto-closing Warning severity.");
+                "Desktop FutariNo failure toast did not use non-auto-closing Warning severity.");
             Check(
                 desktopToast.Message.Contains("本机宿主启动失败，部分功能将不可用：Simulated untrusted mount point.", StringComparison.Ordinal) &&
-                desktopToast.Message.Contains(NativeHostLaunchMonitor.UntrustedMountPointNotice, StringComparison.Ordinal),
-                $"Unexpected desktop NativeHost failure toast message: {desktopToast.Message}");
+                desktopToast.Message.Contains(FutariNoLaunchMonitor.UntrustedMountPointNotice, StringComparison.Ordinal),
+                $"Unexpected desktop FutariNo failure toast message: {desktopToast.Message}");
 
             desktop.Invoke(() => app.Launch(new LaunchActivatedEventArgs()));
-            Check(desktopHost.Toasts.Messages.Count == 1, "Repeated desktop activation duplicated the NativeHost warning toast.");
+            Check(desktopHost.Toasts.Messages.Count == 1, "Repeated desktop activation duplicated the FutariNo warning toast.");
 
             LockScreenHosting.IsHosted = () => true;
             var lockWindow = Window.Current = new Window();
@@ -695,7 +622,7 @@ internal static class LockScreenReplacementTests
             var lockHost = (WindowToastHost)lockWindow.Content!;
             var lockToast = lockHost.Toasts.Messages.Single();
             Check(lockToast.Severity == InfoBarSeverity.Warning && !lockToast.AutoClose,
-                "Lock-screen NativeHost failure toast did not use non-auto-closing Warning severity.");
+                "Lock-screen FutariNo failure toast did not use non-auto-closing Warning severity.");
             Check(lockToast.Message == desktopToast.Message, "Lock-screen warning toast message differed from desktop.");
 
             await app.ExitAsync();
@@ -733,26 +660,8 @@ internal static class LockScreenReplacementTests
             Levels.Enqueue(logLevel);
     }
 
-    private static async Task<(NamedPipeClientStream Pipe, string Id)> ConnectTestUnlockPipeAsync(
-        string directory,
-        CancellationToken cancellationToken)
-    {
-        var rendezvous = Path.Combine(directory, LockScreenProviderProtocol.UnlockPipeDirectoryName);
-        var marker = Directory.EnumerateFiles(rendezvous, "*" + LockScreenProviderProtocol.UnlockPipeRequestExtension).Single();
-        var id = Path.GetFileNameWithoutExtension(marker);
-        var pipe = new NamedPipeClientStream(".", @"LOCAL\" + LockScreenProviderProtocol.UnlockPipeNamePrefix + id,
-            PipeDirection.InOut, PipeOptions.Asynchronous);
-        try
-        {
-            await pipe.ConnectAsync(cancellationToken);
-            return (pipe, id);
-        }
-        catch
-        {
-            await pipe.DisposeAsync();
-            throw;
-        }
-    }
+    private static LockScreenUnlockService CreateUnlockService(SettingsService settings, ILockScreenUnlockRpc client) =>
+        new(settings, client, NullLogger<LockScreenUnlockService>.Instance, _ => Task.CompletedTask);
 
     private sealed class FakeRegistryView(string? value = null) : ILockScreenRegistryView
     {
@@ -790,19 +699,41 @@ internal static class LockScreenReplacementTests
         new("request", success, enabled, enabled ? "test-aumid" : null, success ? null : "test failure");
 
     private sealed class FakeClient(
-        Func<LockScreenProviderOperation, Task<LockScreenProviderResponse>> handler) : ILockScreenHelperClient
+        Func<LockScreenProviderOperation, Task<LockScreenProviderResponse>> handler) : ILockScreenProviderRpc, ILockScreenUnlockRpc
     {
         internal ConcurrentQueue<LockScreenProviderOperation> Operations { get; } = new();
         internal long? UnlockStartTimestamp { get; private set; }
 
-        public Task<LockScreenProviderResponse> ExecuteAsync(
-            LockScreenProviderOperation operation,
-            CancellationToken cancellationToken = default,
-            long? unlockStartTimestamp = null)
+        public Task<LockScreenProviderResponse> QueryLockScreenProviderAsync(string requestId, CancellationToken cancellationToken) =>
+            ExecuteAsync(requestId, LockScreenProviderOperation.Query, cancellationToken);
+
+        public Task<LockScreenProviderResponse> SetLockScreenProviderEnabledAsync(
+            string requestId,
+            bool enabled,
+            CancellationToken cancellationToken) =>
+            ExecuteAsync(requestId, enabled ? LockScreenProviderOperation.Enable : LockScreenProviderOperation.Disable, cancellationToken);
+
+        public Task<LockScreenProviderResponse> RestartExplorerAsync(string requestId, CancellationToken cancellationToken) =>
+            ExecuteAsync(requestId, LockScreenProviderOperation.RestartExplorer, cancellationToken);
+
+        public Task<LockScreenProviderResponse> RequestUnlockAsync(
+            string requestId,
+            long startTimestamp,
+            CancellationToken cancellationToken)
         {
-            UnlockStartTimestamp = unlockStartTimestamp;
+            UnlockStartTimestamp = startTimestamp;
+            return ExecuteAsync(requestId, LockScreenProviderOperation.Unlock, cancellationToken);
+        }
+
+        private async Task<LockScreenProviderResponse> ExecuteAsync(
+            string requestId,
+            LockScreenProviderOperation operation,
+            CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
             Operations.Enqueue(operation);
-            return handler(operation);
+            var response = await handler(operation).ConfigureAwait(false);
+            return response with { RequestId = requestId };
         }
     }
 }

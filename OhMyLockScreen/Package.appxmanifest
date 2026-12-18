@@ -1,4 +1,4 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 
 <Package
   xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
@@ -57,14 +57,10 @@
             </uap:SupportedFileTypes>
           </uap:FileTypeAssociation>
         </uap:Extension>
-        <desktop:Extension Category="windows.fullTrustProcess" Executable="OhMyLockScreen.NativeHost.exe">
+        <desktop:Extension Category="windows.fullTrustProcess" Executable="OhMyLockScreen.FutariNo.exe">
           <desktop:FullTrustProcess>
-            <desktop:ParameterGroup GroupId="AudioSpectrum" Parameters="--audio-spectrum" />
-            <desktop:ParameterGroup GroupId="LockScreenProvider" Parameters="--lock-screen-provider" />
-            <desktop:ParameterGroup GroupId="LockScreenUnlockPipe" Parameters="--lock-screen-unlock-pipe" />
+            <desktop:ParameterGroup GroupId="ServiceHost" Parameters="--service-host" />
             <desktop:ParameterGroup GroupId="EditorWindowRecovery" Parameters="--editor-window-recovery" />
-            <desktop:ParameterGroup GroupId="McpHttpQueue" Parameters="--mcp-http-queue" />
-            <desktop:ParameterGroup GroupId="WallpaperEngineLibrary" Parameters="--wallpaper-engine-library" />
           </desktop:FullTrustProcess>
         </desktop:Extension>
       </Extensions>

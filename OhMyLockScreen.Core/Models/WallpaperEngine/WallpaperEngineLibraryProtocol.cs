@@ -1,17 +1,33 @@
-using System.Text.Json;
-
 namespace OhMyLockScreen.Core.Models.WallpaperEngine;
 
 public static class WallpaperEngineLibraryProtocol
 {
-    public const string ParameterGroupId = "WallpaperEngineLibrary";
-    public const string CommandLineArgument = "--wallpaper-engine-library";
     public const string RequestDirectoryName = "WallpaperEngineLibrary";
-    public const string RequestFile = "request.json";
-    public const string ActiveFile = "processing.json";
-    public const string ResponseFile = "response.json";
     public const string AssetFile = "asset";
-    public static JsonSerializerOptions JsonOptions { get; } = new(JsonSerializerDefaults.Web);
+
+    internal static string GetDirectory(string localFolder, Guid requestId) =>
+        Path.Combine(localFolder, RequestDirectoryName, requestId.ToString("N"));
+
+    internal static bool IsStagingDirectory(string directory) =>
+        Directory.Exists(directory) &&
+        !File.GetAttributes(Path.GetDirectoryName(directory)!).HasFlag(FileAttributes.ReparsePoint) &&
+        !File.GetAttributes(directory).HasFlag(FileAttributes.ReparsePoint);
+
+    internal static void ReleaseAssets(string localFolder, Guid requestId)
+    {
+        try
+        {
+            var directory = GetDirectory(localFolder, requestId);
+            if (IsStagingDirectory(directory))
+            {
+                Directory.Delete(directory, recursive: true);
+            }
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            System.Diagnostics.Debug.WriteLine(error);
+        }
+    }
 }
 
 public enum WallpaperEngineContentKind

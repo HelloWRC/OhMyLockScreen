@@ -16,11 +16,12 @@
     <PackageReference Include="Microsoft.Extensions.Hosting.Abstractions" Version="10.0.15" />
     <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.15" />
     <PackageReference Include="System.Reactive" Version="6.1.0" />
+    <PackageReference Include="StreamJsonRpc" Version="2.26.154" />
     <PackageReference Include="MathNet.Numerics" Version="5.0.0" />
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="OhMyLockScreen" />
-    <InternalsVisibleTo Include="OhMyLockScreen.NativeHost" />
+    <InternalsVisibleTo Include="OhMyLockScreen.FutariNo" />
     <InternalsVisibleTo Include="LockScreenLifecycle" />
   </ItemGroup>
 </Project>

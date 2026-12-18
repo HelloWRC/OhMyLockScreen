@@ -2,10 +2,15 @@ using System.Buffers.Binary;
 using System.Runtime.InteropServices;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using Nerdbank.Streams;
+using OhMyLockScreen.Core.Extensions.Rpc;
 using OhMyLockScreen.Core.Helpers;
 using OhMyLockScreen.Core.Helpers.Serialization;
 using OhMyLockScreen.Core.Models.Audio;
 using OhMyLockScreen.Core.Services.Audio;
+using OhMyLockScreen.Core.Services.Rpc;
+using OhMyLockScreen.FutariNo.Hosting;
+using OhMyLockScreen.FutariNo.Services.Audio;
 using OhMyLockScreen.Controls.Components;
 using OhMyLockScreen.Models.Scene;
 using OhMyLockScreen.Services.Audio;
@@ -14,6 +19,7 @@ using OhMyLockScreen.Core.Abstractions.Services.Audio;
 using OhMyLockScreen.Shared.Abstractions.Services.Scene;
 using OhMyLockScreen.Shared.Models.Audio;
 using OhMyLockScreen.Shared.Models.Scene;
+using Windows.ApplicationModel.Core;
 using Windows.Storage;
 
 internal static class AudioSpectrumTests
@@ -213,6 +219,99 @@ internal static class AudioSpectrumTests
             }
         });
 
+        await run("RPC subscriptions share one capture and restart it over the existing session", async () =>
+        {
+            using var provider = new ServiceCollection().AddRpcService<IAudioSpectrumRpc>().BuildServiceProvider();
+            var connection = provider.GetRequiredService<RpcConnection>();
+            var rpc = provider.GetRequiredService<IAudioSpectrumRpc>();
+            var source = new Source();
+            using var capture = new AudioSpectrumService(source, NullLogger<AudioSpectrumService>.Instance, TimeProvider.System);
+            using var target = new AudioSpectrumHost(capture, new AppContainerPipe());
+            var (local, remote) = FullDuplexStream.CreatePair();
+            using var server = new RpcSession(remote, []);
+            server.AddTarget<IAudioSpectrumRpc>(target);
+            server.StartListening();
+            using var nextTarget = new AudioSpectrumHost(capture, new AppContainerPipe());
+            var (nextLocal, nextRemote) = FullDuplexStream.CreatePair();
+            using var nextServer = new RpcSession(nextRemote, []);
+            nextServer.AddTarget<IAudioSpectrumRpc>(nextTarget);
+            nextServer.StartListening();
+            var reconnect = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var attempts = 0;
+            connection.Start(async token =>
+            {
+                var attempt = Interlocked.Increment(ref attempts);
+                if (attempt > 1)
+                {
+                    await reconnect.Task.WaitAsync(token);
+                }
+
+                var client = connection.CreateSession(attempt == 1 ? local : nextLocal);
+                client.StartListening();
+                return client;
+            });
+            using var firstSource = new WindowsAudioSpectrumSource(rpc, connection);
+            using var secondSource = new WindowsAudioSpectrumSource(rpc, connection);
+            using var first = new AudioSpectrumService(firstSource, NullLogger<AudioSpectrumService>.Instance, TimeProvider.System);
+            using var second = new AudioSpectrumService(secondSource, NullLogger<AudioSpectrumService>.Instance, TimeProvider.System);
+            using var firstLease = first.Acquire();
+            using var secondLease = second.Acquire();
+            await Until(() => source.Starts == 1);
+            var frame = Frame(48000) with { Power = new float[AudioSpectrumProtocol.WindowSize / 2 + 1] };
+            source.Publish!(frame);
+            await Until(() => first.State.IsAvailable && second.State.IsAvailable);
+            Check(source.MaximumActive == 1 && first.State.Timestamp == second.State.Timestamp,
+                "Two subscriptions did not share a single native capture.");
+            firstLease.Dispose();
+            await first.StopAsync(default).WaitAsync(TimeSpan.FromSeconds(3));
+            source.Publish!(frame with { SampleRate = 44100 });
+            await Until(() => second.State.SampleRate == 44100);
+            Check(source.Stops == 0, "Disconnecting a client stopped another subscription.");
+            secondLease.Dispose();
+            await Until(() => source.Stops == 1);
+            Check(connection.IsConnected && !capture.State.IsAvailable, "Last disconnect stopped the RPC session or retained a stale frame.");
+            using var nextLease = second.Acquire();
+            await Until(() => source.Starts == 2);
+            source.Publish!(frame);
+            await Until(() => second.State.IsAvailable);
+            CoreApplication.Suspend();
+            await Until(() => source.Stops == 2 && !second.State.IsAvailable);
+            Check(connection.IsConnected && secondSource.IsSuspended, "Suspension closed the control channel or kept the source active.");
+            CoreApplication.Resume();
+            await Until(() => source.Starts == 3);
+            source.Publish!(frame);
+            await Until(() => second.State.IsAvailable);
+            Check(attempts == 1, "Restarting the subscription unnecessarily reconnected FutariNo.");
+            server.Dispose();
+            await Until(() => source.Stops == 3 && !second.State.IsAvailable && Volatile.Read(ref attempts) == 2);
+            reconnect.SetResult();
+            await Until(() => source.Starts == 4);
+            source.Publish!(frame);
+            await Until(() => second.State.IsAvailable);
+            Check(attempts == 2, "Restoring an active subscription started another connection attempt.");
+            await second.StopAsync(default).WaitAsync(TimeSpan.FromSeconds(3));
+            await capture.StopAsync(default);
+        });
+
+        await run("Unavailable RPC subscription waits for a new request or a connection change", async () =>
+        {
+            var source = new Source { FailureException = new AudioSpectrumSubscriptionException(new IOException()) };
+            var clock = new RetryClock();
+            using var service = new AudioSpectrumService(source, NullLogger<AudioSpectrumService>.Instance, clock);
+            var notifications = 0;
+            service.Changed += (_, _) => Interlocked.Increment(ref notifications);
+            using var first = service.Acquire();
+            await Until(() => Volatile.Read(ref notifications) >= 2);
+            Check(source.Starts == 1 && clock.Delays.Count == 0, "An offline subscription scheduled a reconnect loop.");
+            using var second = service.Acquire();
+            await Until(() => Volatile.Read(ref notifications) >= 4);
+            Check(source.Starts == 2, "A new lease did not retry after the last failed subscription.");
+            source.Notify();
+            await Until(() => Volatile.Read(ref notifications) >= 6);
+            Check(source.Starts == 3 && clock.Delays.Count == 0, "A restored connection did not retry the subscription exactly once.");
+            await service.StopAsync(default);
+        });
+
         await run("Shared leases, device restart, suspension and stale callbacks", async () =>
         {
             var source = new Source();
@@ -291,7 +390,7 @@ internal static class AudioSpectrumTests
             {
                 FailureException = new COMException(
                     "Simulated untrusted mount point.",
-                    OhMyLockScreen.Services.NativeHostLaunchMonitor.ErrorUntrustedMountPointHResult)
+                    OhMyLockScreen.Services.FutariNoLaunchMonitor.ErrorUntrustedMountPointHResult)
             };
             using var service = new AudioSpectrumService(source, NullLogger<AudioSpectrumService>.Instance, clock);
             using var lease = service.Acquire();

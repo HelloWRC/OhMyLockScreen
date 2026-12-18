@@ -2,7 +2,7 @@
 
 ## Sentry 遥测
 
-- 主应用 `OhMyLockScreen` 通过 `App.Sentry.cs` 在通用主机上接入 `Sentry.Extensions.Hosting`（`NativeHost` 未接入 Sentry）。
+- 主应用 `OhMyLockScreen` 通过 `App.Sentry.cs` 在通用主机上接入 `Sentry.Extensions.Hosting`（`FutariNo` 未接入 Sentry）。
 - 由 `Settings.EnableSentryTelemetry`（默认 `true`）控制：在主机构建前只读探测 `Settings.json` / `.bak`，关闭后下次启动跳过 `UseSentry`，不初始化 Sentry 组件。
 - 隐私与脱敏：
   - 默认关闭 `SendDefaultPii`，并复用 `FileLoggerProvider` 对事件、面包屑与结构化日志执行坐标脱敏；

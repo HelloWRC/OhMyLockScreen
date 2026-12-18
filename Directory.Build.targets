@@ -58,7 +58,7 @@
   </Target>
 
   <!-- System.Reactive 6.1.0's net6.0-windows10.0.19041 TFM transitively declares Microsoft.WindowsDesktop.App
-       for WPF/WinForms schedulers that this UWP app and NativeHost do not use. Strip it unless opted into WPF/WinForms. -->
+       for WPF/WinForms schedulers that this UWP app and FutariNo do not use. Strip it unless opted into WPF/WinForms. -->
   <Target Name="RemoveTransitiveWindowsDesktopFrameworkReference"
           AfterTargets="AddTransitiveFrameworkReferences"
           BeforeTargets="ResolveFrameworkReferences;ResolveTargetingPackAssets;ResolveRuntimePackAssets"

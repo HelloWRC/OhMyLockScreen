@@ -1,17 +1,21 @@
 using System.IO.Compression;
 using System.Security.Cryptography;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using Nerdbank.Streams;
+using OhMyLockScreen.Core.Abstractions.Services.WallpaperEngine;
+using OhMyLockScreen.Core.Extensions.Rpc;
 using OhMyLockScreen.Core.Helpers.WallpaperEngine;
+using OhMyLockScreen.Core.Services.Rpc;
 using OhMyLockScreen.Models.Features.Layout;
 using OhMyLockScreen.Models.Scene;
-using OhMyLockScreen.NativeHost;
+using OhMyLockScreen.FutariNo.Services.WallpaperEngine;
 using OhMyLockScreen.Services;
 using OhMyLockScreen.Services.Scene;
 using OhMyLockScreen.Services.WebView;
 using OhMyLockScreen.Shared.Abstractions.Models.Scene;
 using OhMyLockScreen.Shared.Models.Scene;
 using OhMyLockScreen.Core.Models.WallpaperEngine;
-using Windows.ApplicationModel;
 using Windows.Storage;
 using Windows.UI.Core;
 using Windows.UI.Xaml;
@@ -40,15 +44,24 @@ internal static class WallpaperEngineImportTests
             Project("missing", """{"type":"web","file":"index.html"}""");
             Project("video", """{"type":"VIDEO","file":"clip.mp4","preview":"images/p.png"}""",
                 "clip.mp4", "images/p.png");
-            var service = SimulateHost();
+            using var provider = new ServiceCollection().AddRpcService<IWallpaperEngineLibraryRpc>().BuildServiceProvider();
+            var connection = provider.GetRequiredService<RpcConnection>();
+            var (local, remote) = FullDuplexStream.CreatePair();
+            using var server = new RpcSession(remote, []);
+            var root = Path.Combine(Root, "projects");
+            server.AddTarget<IWallpaperEngineLibraryRpc>(new WallpaperEngineLibraryHost(extra => new[] { root, extra ?? root }));
+            server.StartListening();
+            var session = connection.CreateSession(local);
+            session.StartListening();
+            connection.Attach(session);
+            var service = new WallpaperEngineLibraryService(provider.GetRequiredService<IWallpaperEngineLibraryRpc>());
             using (var scan = await service.ScanAsync(Path.Combine(Root, "projects"), default))
             {
                 var video = scan.Items.Single();
                 Check(video.Name == "video" && video.Author == "" && video.Kind == WallpaperEngineContentKind.Video,
                     "Missing metadata, deduplication or project type detection failed.");
-                Check(File.Exists(video.PreviewPath) && !Directory.EnumerateFiles(scan.DirectoryPath, "*.mp4").Any()
-                    && !File.Exists(Path.Combine(scan.DirectoryPath, WallpaperEngineLibraryProtocol.AssetFile)),
-                    "Scanning should stage only a thumbnail.");
+                Check(File.Exists(video.PreviewPath) && Directory.EnumerateFiles(scan.DirectoryPath).Single() == video.PreviewPath,
+                    "Scanning should stage only a thumbnail, without any control files.");
             }
 
             CheckCache();
@@ -122,13 +135,73 @@ internal static class WallpaperEngineImportTests
 
         await run("Wallpaper Engine times out an unresponsive host and releases the request", async () =>
         {
-            var library = new WallpaperEngineLibraryService { ScanTimeout = TimeSpan.FromMilliseconds(100) };
+            var unresponsive = new TaskCompletionSource<WallpaperEngineLibraryResponse>();
+            var library = new WallpaperEngineLibraryService(new StubLibraryRpc((_, _) => unresponsive.Task))
+            {
+                ScanTimeout = TimeSpan.FromMilliseconds(100)
+            };
             try
             {
                 using var ignored = await library.ScanAsync(null, default);
                 throw new Exception("The host did not respond but the scan succeeded.");
             }
             catch (TimeoutException)
+            {
+                CheckCache();
+            }
+        });
+
+        await run("Wallpaper Engine only falls back before dispatch and isolates concurrent request folders", async () =>
+        {
+            Project("video", """{"type":"video","file":"clip.mp4"}""", "clip.mp4");
+            var library = SimulateHost();
+            WallpaperEngineLibraryItem video;
+            using (var first = await library.ScanAsync(null, default))
+            using (var second = await library.ScanAsync(null, default))
+            {
+                video = first.Items.Single();
+                Check(first.DirectoryPath != second.DirectoryPath, "The same folder was reused for two scans.");
+                first.Dispose();
+                Check(Directory.Exists(second.DirectoryPath), "One result deleted another result's folder.");
+            }
+
+            var unavailable = new WallpaperEngineLibraryService(new StubLibraryRpc(
+                (_, _) => throw new RpcUnavailableException("offline")));
+            using (var result = await unavailable.StageAsync(video, default))
+            {
+                Check(File.Exists(Path.Combine(result.DirectoryPath, WallpaperEngineLibraryProtocol.AssetFile)),
+                    "An accessible local project was not staged after a launch failure.");
+            }
+
+            var interrupted = new WallpaperEngineLibraryService(new StubLibraryRpc(
+                (_, _) => throw new IOException("connection lost")));
+            try
+            {
+                using var ignored = await interrupted.StageAsync(video, default);
+                throw new Exception("An interrupted request was replayed locally.");
+            }
+            catch (IOException error) when (error.Message == "connection lost")
+            {
+                CheckCache();
+            }
+        });
+
+        await run("Wallpaper Engine releases an in-flight scan when the service host stops", async () =>
+        {
+            var id = Guid.NewGuid();
+            Directory.CreateDirectory(WallpaperEngineLibraryProtocol.GetDirectory(Root, id));
+            using var stop = new CancellationTokenSource();
+            var host = new WallpaperEngineLibraryHost(_ =>
+            {
+                stop.Cancel();
+                return [Root];
+            }, stop.Token);
+            try
+            {
+                await host.ReadWallpaperEngineLibraryAsync(new WallpaperEngineLibraryRequest(id, null, null), default);
+                throw new Exception("The host completed a canceled scan.");
+            }
+            catch (OperationCanceledException)
             {
                 CheckCache();
             }
@@ -191,11 +264,11 @@ internal static class WallpaperEngineImportTests
             }
 
             using var cancellation = new CancellationTokenSource();
-            FullTrustProcessLauncher.Launch = _ =>
+            library = new WallpaperEngineLibraryService(new StubLibraryRpc((request, token) =>
             {
                 cancellation.Cancel();
-                return Task.CompletedTask;
-            };
+                return Task.FromCanceled<WallpaperEngineLibraryResponse>(token);
+            }));
             try
             {
                 using var ignored = await library.ScanAsync(null, cancellation.Token);
@@ -210,13 +283,17 @@ internal static class WallpaperEngineImportTests
 
     private static WallpaperEngineLibraryService SimulateHost()
     {
-        FullTrustProcessLauncher.Launch = async group =>
-        {
-            Check(group == WallpaperEngineLibraryProtocol.ParameterGroupId, "Incorrect parameter group.");
-            var root = Path.Combine(Root, "projects");
-            await WallpaperEngineLibraryHost.RunAsync(extra => new[] { root, extra ?? root });
-        };
-        return new WallpaperEngineLibraryService();
+        var root = Path.Combine(Root, "projects");
+        return new WallpaperEngineLibraryService(new WallpaperEngineLibraryHost(extra => new[] { root, extra ?? root }));
+    }
+
+    private sealed class StubLibraryRpc(
+        Func<WallpaperEngineLibraryRequest, CancellationToken, Task<WallpaperEngineLibraryResponse>> read)
+        : IWallpaperEngineLibraryRpc
+    {
+        public Task<WallpaperEngineLibraryResponse> ReadWallpaperEngineLibraryAsync(
+            WallpaperEngineLibraryRequest request, CancellationToken cancellationToken) =>
+            read(request, cancellationToken);
     }
 
     private static string Project(string name, string json, params string[] files)

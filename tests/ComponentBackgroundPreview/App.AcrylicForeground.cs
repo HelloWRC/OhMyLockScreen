@@ -5,6 +5,8 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using OhMyLockScreen;
 using OhMyLockScreen.Core.Helpers.Serialization;
+using OhMyLockScreen.Hosting;
+using OhMyLockScreen.Core.Extensions.Rpc;
 using OhMyLockScreen.Controls.Components;
 using OhMyLockScreen.Models.Features.Appearance;
 using OhMyLockScreen.Models.Scene;
@@ -56,6 +58,8 @@ public sealed partial class App
             IAppHost.Host = new HostBuilder().ConfigureLogging(logging => logging.AddProvider(new ProbeLoggerProvider(_report))).ConfigureServices(services =>
             {
                 services.AddLogging();
+                services.AddFutariNo();
+                services.AddRpcService<IAudioSpectrumRpc>();
                 services.AddWeatherIconTemplate(WeatherIconIds.Lucide, "Lucide（默认）", "LucideWeatherIconTemplate");
                 services.AddWeatherIconTemplate(WeatherIconIds.FluentDesign, "Fluent Design", "FluentDesignWeatherIconTemplate");
                 services.AddWeatherIconTemplate(WeatherIconIds.SimpleText, "纯文本", "SimpleTextWeatherIconTemplate");
@@ -97,6 +101,7 @@ public sealed partial class App
                 services.AddComponent<AudioSpectrumComponent>();
             }).Build();
 
+            await IAppHost.Host.StartAsync();
             var settingsService = IAppHost.GetRequiredService<SettingsService>();
             var location = new WeatherLocation { Mode = WeatherLocationMode.City, City = WeatherCity.Beijing };
             var query = location.Query;

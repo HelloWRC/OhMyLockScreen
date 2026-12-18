@@ -1,50 +1,52 @@
+using System.IO.Pipes;
+using OhMyLockScreen.Core.Abstractions.Services.Audio;
 using OhMyLockScreen.Core.Models.Audio;
 using OhMyLockScreen.Core.Services.Audio;
-using System.IO;
-using System.IO.Pipes;
-using Windows.ApplicationModel;
-using Windows.Storage;
 
 namespace OhMyLockScreen.Services.Audio;
 
 internal static class AudioHostSpectrumClient
 {
-    internal static async Task CaptureAsync(Action<AudioSpectrumSnapshot> publish, CancellationToken cancellationToken)
+    internal static async Task CaptureAsync(
+        IAudioSpectrumRpc rpc,
+        Action<AudioSpectrumSnapshot> publish,
+        CancellationToken cancellationToken)
     {
-        var requestId = Guid.NewGuid().ToString("N");
-        var directory = Path.Combine(ApplicationData.Current.LocalFolder.Path, AudioSpectrumProtocol.RequestDirectory);
-        Directory.CreateDirectory(directory);
-        var request = Path.Combine(directory, requestId + ".request");
-        await using var pipe = new NamedPipeServerStream(AudioSpectrumProtocol.PipePrefix + requestId,
+        var id = Guid.NewGuid();
+        using var subscription = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        var pipe = new NamedPipeServerStream(AudioSpectrumProtocol.PipePrefix + id.ToString("N"),
             PipeDirection.In, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+        var control = SubscribeAsync();
         try
         {
-            // The pipe exists before the request becomes visible to the helper.
-            await File.WriteAllTextAsync(request, requestId, cancellationToken).ConfigureAwait(false);
-            AudioSpectrumTrace.Write($"Requesting audio host: {requestId}");
-            try
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(subscription.Token);
+            timeout.CancelAfter(TimeSpan.FromSeconds(10));
+            await pipe.WaitForConnectionAsync(timeout.Token).ConfigureAwait(false);
+            while (true)
             {
-                await FullTrustProcessLauncher.LaunchFullTrustProcessForCurrentAppAsync("AudioSpectrum");
-            }
-            catch (Exception exception)
-            {
-                NativeHostLaunchMonitor.ReportCurrentFailure(exception);
-                throw;
-            }
-            using var connection = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            connection.CancelAfter(TimeSpan.FromSeconds(10));
-            await pipe.WaitForConnectionAsync(connection.Token).ConfigureAwait(false);
-            AudioSpectrumTrace.Write("Audio host connected");
-            while (!cancellationToken.IsCancellationRequested)
-            {
-                var frame = await AudioSpectrumProtocol.ReadAsync(pipe, cancellationToken).ConfigureAwait(false);
+                var frame = await AudioSpectrumProtocol.ReadAsync(pipe, subscription.Token).ConfigureAwait(false);
+                subscription.Token.ThrowIfCancellationRequested();
                 publish(frame);
             }
         }
         finally
         {
-            File.Delete(request);
-            AudioSpectrumTrace.Write("Audio host disconnected");
+            // 任意一条通道断开都结束另一条，避免取消时另发 RPC 意外拉起新宿主。
+            await subscription.CancelAsync().ConfigureAwait(false);
+            await pipe.DisposeAsync().ConfigureAwait(false);
+            await control.ConfigureAwait(false);
+        }
+
+        async Task SubscribeAsync()
+        {
+            try
+            {
+                await rpc.SubscribeAudioSpectrumAsync(id, subscription.Token).ConfigureAwait(false);
+            }
+            finally
+            {
+                await subscription.CancelAsync().ConfigureAwait(false);
+            }
         }
     }
 }

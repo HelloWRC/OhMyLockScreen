@@ -3,7 +3,7 @@
 ## HTTP.sys Split-Queue 架构与生命周期
 
 - 本地 MCP 服务采用 HTTP.sys Split-Queue 模式，不依赖 ASP.NET Core：
-  - **Controller 侧（`NativeHost`）**：通过 `McpHttpQueue` / `--mcp-http-queue` 与包内管道租约创建仅授权当前用户与本包 AppContainer SID 的 Controller 队列，绑定 `http://localhost:24325/omls/mcp/`。当系统派生 SID 返回空指针时，按小写包族名称的 UTF-16LE SHA-256 派生，并校验管道 SID；诊断日志写入 `LocalState/McpHttpQueue/host.log`。
+  - **FutariNo 担任 Controller**。主应用通过 [RPC](lockscreen-and-futarino.md) 申请和释放队列租约，连接断开时由宿主清理。队列仅授权当前用户与本包 AppContainer SID，绑定 `http://localhost:24325/omls/mcp/`。当系统派生 SID 返回空指针时，按小写包族名称的 UTF-16LE SHA-256 派生。诊断日志写入 `LocalState/McpHttpQueue/host.log`。
   - **Worker 侧（UWP 主应用）**：仅在桌面激活且 `Settings.EnableMcpServer`（默认 `false`）开启时启动。`McpQueueServer` 通过 `HttpCreateRequestQueue(OPEN_EXISTING)` 打开队列（AppContainer 内不创建 HTTP.sys server session），经 `McpLoopbackGuard`（路由前校验回环连接、`Host` 与 `Origin`）和 `McpStreamableHttpHandler` 直接桥接至 `ModelContextProtocol.Core` 的无状态 `StreamableHttpServerTransport`（仅支持 Streamable HTTP）。
 - 锁屏激活不启动 MCP 服务。
 - 所有桌面窗口关闭时（`CloseRequested` / `Consolidated` / `Closed`）可逆停止 MCP 运行时并释放队列租约；同进程再次桌面激活时自动恢复。

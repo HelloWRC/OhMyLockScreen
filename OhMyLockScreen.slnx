@@ -6,7 +6,7 @@
   <Project Path="OhMyLockScreen.Core/OhMyLockScreen.Core.csproj" />
   <Project Path="OhMyLockScreen.VideoSurface/OhMyLockScreen.VideoSurface.csproj" />
   <Project Path="OhMyLockScreen.Shared/OhMyLockScreen.Shared.csproj" />
-  <Project Path="OhMyLockScreen.NativeHost/OhMyLockScreen.NativeHost.csproj">
+  <Project Path="OhMyLockScreen.FutariNo/OhMyLockScreen.FutariNo.csproj">
     <Platform Solution="*|x64" Project="x64" />
     <Platform Solution="*|x86" Project="x86" />
   </Project>

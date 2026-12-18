@@ -5,7 +5,7 @@ using System.Text.Json;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using OhMyLockScreen.Models;
-using OhMyLockScreen.Services.Logging;
+using OhMyLockScreen.Core.Services.Logging;
 using Sentry;
 using Sentry.Extensions.Hosting;
 using Sentry.Extensions.Logging;

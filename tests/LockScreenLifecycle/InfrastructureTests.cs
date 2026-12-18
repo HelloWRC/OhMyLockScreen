@@ -9,6 +9,8 @@ using OhMyLockScreen;
 using OhMyLockScreen.Core.Helpers;
 using OhMyLockScreen.Core.Helpers.Serialization;
 using OhMyLockScreen.Core.Models.EditorWindow;
+using OhMyLockScreen.FutariNo.Abstractions.Services;
+using OhMyLockScreen.FutariNo.Services.EditorWindow;
 using OhMyLockScreen.Helpers.UI;
 using OhMyLockScreen.Core;
 using OhMyLockScreen.Shared.Controls.UI;
@@ -543,7 +545,7 @@ internal static class InfrastructureTests
             var targetToken = session.Seed(targetAumid, isDefault: false);
             var otherMultiNonDefaultToken = session.Seed(otherMultiAumid, isDefault: false);
 
-            var recovered = OhMyLockScreen.NativeHost.ShellExperienceDispatcherRecovery.Recover(
+            var recovered = ShellExperienceDispatcherRecovery.Recover(
                 session,
                 targetAumid,
                 "UnlockRecoveryProbe_test");
@@ -556,7 +558,7 @@ internal static class InfrastructureTests
             Check(session.ProbeTokenCount == 0, "Recovery left a probe token registered.");
 
             // 2. Clean target AUMID reports not recovered (nothing to unregister).
-            var cleanResult = OhMyLockScreen.NativeHost.ShellExperienceDispatcherRecovery.Recover(
+            var cleanResult = ShellExperienceDispatcherRecovery.Recover(
                 session,
                 targetAumid,
                 "UnlockRecoveryProbe_test");
@@ -565,19 +567,19 @@ internal static class InfrastructureTests
 
             // 3. Target already has isDefault==1 -> aborts safely and removes probe.
             var existingDefaultToken = session.Seed(targetAumid, isDefault: true);
-            var conflictResult = OhMyLockScreen.NativeHost.ShellExperienceDispatcherRecovery.Recover(
+            var conflictResult = ShellExperienceDispatcherRecovery.Recover(
                 session,
                 targetAumid,
                 "UnlockRecoveryProbe_test");
             Check(!conflictResult.Succeeded &&
-                  conflictResult.HResult == OhMyLockScreen.NativeHost.ShellExperienceDispatcherRecovery.ErrorInvalidState &&
+                  conflictResult.HResult == ShellExperienceDispatcherRecovery.ErrorInvalidState &&
                   session.HasToken(existingDefaultToken) &&
                   session.ProbeTokenCount == 0,
                 "Existing isDefault==1 target should abort safely without removing tokens or leaking probe.");
 
             // 4. Workflow: automatic recovery + automatic relaunch succeeds without Explorer restart.
             var steps = new List<string>();
-            var exitCode = await OhMyLockScreen.NativeHost.ShellExperienceDispatcherRecovery.ExecuteRecoveryWorkflowAsync(
+            var exitCode = await ShellExperienceDispatcherRecovery.ExecuteRecoveryWorkflowAsync(
                 tryRecoverActivation: () => { steps.Add("auto-recover"); return true; },
                 terminateRequestProcess: () => steps.Add("terminate"),
                 relaunchAsync: () => { steps.Add("relaunch"); return Task.CompletedTask; },
@@ -588,7 +590,7 @@ internal static class InfrastructureTests
 
             // 5. Workflow: automatic recovery fails -> prompts and restarts Explorer on confirmation.
             steps.Clear();
-            exitCode = await OhMyLockScreen.NativeHost.ShellExperienceDispatcherRecovery.ExecuteRecoveryWorkflowAsync(
+            exitCode = await ShellExperienceDispatcherRecovery.ExecuteRecoveryWorkflowAsync(
                 tryRecoverActivation: () => { steps.Add("auto-recover"); return false; },
                 terminateRequestProcess: () => steps.Add("terminate"),
                 relaunchAsync: () => { steps.Add("relaunch"); return Task.CompletedTask; },
@@ -599,7 +601,7 @@ internal static class InfrastructureTests
 
             // 6. Workflow: automatic recovery fails and user declines -> stops without restarting Explorer.
             steps.Clear();
-            exitCode = await OhMyLockScreen.NativeHost.ShellExperienceDispatcherRecovery.ExecuteRecoveryWorkflowAsync(
+            exitCode = await ShellExperienceDispatcherRecovery.ExecuteRecoveryWorkflowAsync(
                 tryRecoverActivation: () => { steps.Add("auto-recover"); return false; },
                 terminateRequestProcess: () => steps.Add("terminate"),
                 relaunchAsync: () => { steps.Add("relaunch"); return Task.CompletedTask; },
@@ -611,7 +613,7 @@ internal static class InfrastructureTests
             // 7. Workflow: automatic recovery succeeds, but relaunch fails -> falls back to Explorer restart.
             steps.Clear();
             var relaunchAttempt = 0;
-            exitCode = await OhMyLockScreen.NativeHost.ShellExperienceDispatcherRecovery.ExecuteRecoveryWorkflowAsync(
+            exitCode = await ShellExperienceDispatcherRecovery.ExecuteRecoveryWorkflowAsync(
                 tryRecoverActivation: () => { steps.Add("auto-recover"); return true; },
                 terminateRequestProcess: () => steps.Add("terminate"),
                 relaunchAsync: () =>
@@ -628,7 +630,7 @@ internal static class InfrastructureTests
                 "Failed automatic relaunch should fall back to confirming and restarting Explorer.");
         });
 
-    private sealed class FakeShellExperienceDispatcherSession : OhMyLockScreen.NativeHost.IShellExperienceDispatcherSession
+    private sealed class FakeShellExperienceDispatcherSession : IShellExperienceDispatcherSession
     {
         private sealed class Registration(string aumid, bool isDefault, bool isProbe)
         {
@@ -668,13 +670,13 @@ internal static class InfrastructureTests
         public int UnregisterForShellExperienceViewEvents(long token) =>
             _registrations.Remove(token)
                 ? 0
-                : OhMyLockScreen.NativeHost.ShellExperienceDispatcherRecovery.TypeEElementNotFound;
+                : ShellExperienceDispatcherRecovery.TypeEElementNotFound;
 
         public int SetDefaultHandlerForAppUserModelId(long token)
         {
             if (!_registrations.TryGetValue(token, out var entry))
             {
-                return OhMyLockScreen.NativeHost.ShellExperienceDispatcherRecovery.TypeEElementNotFound;
+                return ShellExperienceDispatcherRecovery.TypeEElementNotFound;
             }
 
             if (_registrations.Any(pair =>
@@ -682,7 +684,7 @@ internal static class InfrastructureTests
                 string.Equals(pair.Value.Aumid, entry.Aumid, StringComparison.OrdinalIgnoreCase) &&
                 pair.Value.IsDefault))
             {
-                return OhMyLockScreen.NativeHost.ShellExperienceDispatcherRecovery.ErrorInvalidState;
+                return ShellExperienceDispatcherRecovery.ErrorInvalidState;
             }
 
             entry.IsDefault = true;

@@ -1,7 +1,7 @@
-using System.Text.Json;
+using OhMyLockScreen.Core.Abstractions.Services.WallpaperEngine;
 using OhMyLockScreen.Core.Helpers.WallpaperEngine;
 using OhMyLockScreen.Core.Models.WallpaperEngine;
-using Windows.ApplicationModel;
+using OhMyLockScreen.Core.Services.Rpc;
 using Windows.Storage;
 using static OhMyLockScreen.Core.Models.WallpaperEngine.WallpaperEngineLibraryProtocol;
 
@@ -15,33 +15,24 @@ public interface IWallpaperEngineLibraryService
 
 public sealed class WallpaperEngineLibraryResult : IDisposable
 {
-    internal WallpaperEngineLibraryResult(Guid id, IReadOnlyList<WallpaperEngineLibraryItem> items)
+    private readonly string _localFolder;
+    private readonly Guid _requestId;
+
+    internal WallpaperEngineLibraryResult(string localFolder, Guid id, IReadOnlyList<WallpaperEngineLibraryItem> items)
     {
-        DirectoryPath = GetDirectory(id);
+        _localFolder = localFolder;
+        _requestId = id;
+        DirectoryPath = GetDirectory(_localFolder, id);
         Items = items;
     }
 
     public IReadOnlyList<WallpaperEngineLibraryItem> Items { get; }
     internal string DirectoryPath { get; }
 
-    internal static string GetDirectory(Guid id) =>
-        Path.Combine(ApplicationData.Current.LocalFolder.Path, RequestDirectoryName, id.ToString("N"));
-
-    public void Dispose()
-    {
-        try
-        {
-            File.Delete(Path.Combine(DirectoryPath, ActiveFile));
-            Directory.Delete(DirectoryPath, recursive: true);
-        }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-        {
-            System.Diagnostics.Debug.WriteLine(error);
-        }
-    }
+    public void Dispose() => ReleaseAssets(_localFolder, _requestId);
 }
 
-public sealed class WallpaperEngineLibraryService : IWallpaperEngineLibraryService
+public sealed class WallpaperEngineLibraryService(IWallpaperEngineLibraryRpc library) : IWallpaperEngineLibraryService
 {
     internal TimeSpan ScanTimeout { get; init; } = TimeSpan.FromMinutes(1);
 
@@ -55,18 +46,25 @@ public sealed class WallpaperEngineLibraryService : IWallpaperEngineLibraryServi
         WallpaperEngineLibraryRequest request, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        var directory = WallpaperEngineLibraryResult.GetDirectory(request.RequestId);
+        var localFolder = ApplicationData.Current.LocalFolder.Path;
+        var directory = GetDirectory(localFolder, request.RequestId);
         Directory.CreateDirectory(directory);
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
         timeout.CancelAfter(request.SelectedProject == null ? ScanTimeout : TimeSpan.FromMinutes(15));
         try
         {
+            if (!IsStagingDirectory(directory))
+            {
+                throw new InvalidDataException("壁纸库暂存目录无效。");
+            }
+
             var items = await RequestItemsAsync(directory, request, timeout.Token).ConfigureAwait(false);
-            return new WallpaperEngineLibraryResult(request.RequestId, items);
+            timeout.Token.ThrowIfCancellationRequested();
+            return new WallpaperEngineLibraryResult(localFolder, request.RequestId, items);
         }
         catch (Exception error)
         {
-            new WallpaperEngineLibraryResult(request.RequestId, []).Dispose();
+            ReleaseAssets(localFolder, request.RequestId);
             if (error is OperationCanceledException && !token.IsCancellationRequested)
             {
                 throw new TimeoutException("读取 Wallpaper Engine 内容超时，请重试。", error);
@@ -76,37 +74,29 @@ public sealed class WallpaperEngineLibraryService : IWallpaperEngineLibraryServi
         }
     }
 
-    private static async Task<IReadOnlyList<WallpaperEngineLibraryItem>> RequestItemsAsync(
+    private async Task<IReadOnlyList<WallpaperEngineLibraryItem>> RequestItemsAsync(
         string directory, WallpaperEngineLibraryRequest request, CancellationToken token)
     {
-        var path = Path.Combine(directory, RequestFile);
-        await File.WriteAllTextAsync(path + ".tmp", JsonSerializer.Serialize(request, JsonOptions), token).ConfigureAwait(false);
-        File.Move(path + ".tmp", path);
+        WallpaperEngineLibraryResponse response;
         try
         {
-            await LaunchAsync().WaitAsync(token).ConfigureAwait(false);
+            response = await library.ReadWallpaperEngineLibraryAsync(request, token)
+                .WaitAsync(token).ConfigureAwait(false);
         }
-        catch (Exception error) when (error is not OperationCanceledException)
+        catch (RpcUnavailableException)
         {
-            File.Delete(path);
+            // 只在请求尚未发出时回退，避免与正在暂存同一份资产的宿主竞争。
+            token.ThrowIfCancellationRequested();
             if (request.SelectedProject is { } project)
             {
-                return new[] { await WallpaperEngineLibraryScanner.StageAsync(project, directory, token) };
+                return [await WallpaperEngineLibraryScanner.StageAsync(project, directory, token).ConfigureAwait(false)];
             }
 
             return await WallpaperEngineLibraryScanner.ScanAsync(
-                WallpaperEngineLibraryScanner.DiscoverRoots(request.AdditionalDirectory), directory, token);
+                WallpaperEngineLibraryScanner.DiscoverRoots(request.AdditionalDirectory), directory, token).ConfigureAwait(false);
         }
 
-        var responsePath = Path.Combine(directory, ResponseFile);
-        while (!File.Exists(responsePath))
-        {
-            await Task.Delay(100, token).ConfigureAwait(false);
-        }
-
-        await using var stream = File.OpenRead(responsePath);
-        var response = await JsonSerializer.DeserializeAsync<WallpaperEngineLibraryResponse>(stream, JsonOptions, token);
-        if (response == null || response.RequestId != request.RequestId)
+        if (response is null || response.RequestId != request.RequestId)
         {
             throw new InvalidDataException("壁纸库响应无效。");
         }
@@ -118,7 +108,4 @@ public sealed class WallpaperEngineLibraryService : IWallpaperEngineLibraryServi
 
         return response.Items;
     }
-
-    private static async Task LaunchAsync() =>
-        await FullTrustProcessLauncher.LaunchFullTrustProcessForCurrentAppAsync(ParameterGroupId);
 }

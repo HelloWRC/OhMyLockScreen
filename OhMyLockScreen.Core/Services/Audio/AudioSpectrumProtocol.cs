@@ -8,7 +8,6 @@ public static class AudioSpectrumProtocol
 {
     public const string PipeNamePrefix = "OhMyLockScreen.Spectrum.";
     public const string PipePrefix = @"LOCAL\" + PipeNamePrefix;
-    public const string RequestDirectory = "AudioSpectrumRequests";
     public const int WindowSize = 4096;
     private const int Magic = 0x31534D4F;
     private const int HeaderSize = 20;

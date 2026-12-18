@@ -70,6 +70,7 @@ namespace Windows.ApplicationModel
 
     public sealed class PackageId
     {
+        public string FamilyName => "HelloWRC.Dev.OhMyLockScreen_test";
         public PackageVersion Version { get; } = new();
     }
 
@@ -179,6 +180,10 @@ namespace Windows.ApplicationModel.Core
 {
     public static class CoreApplication
     {
+        public static event EventHandler<SuspendingEventArgs>? Suspending;
+        public static event EventHandler<object>? Resuming;
+        internal static void Suspend() => Suspending?.Invoke(null, new SuspendingEventArgs());
+        internal static void Resume() => Resuming?.Invoke(null, EventArgs.Empty);
         private static readonly global::System.Runtime.CompilerServices.ConditionalWeakTable<Windows.UI.Xaml.Window, CoreApplicationView> Views = new();
         public static CoreApplicationView GetCurrentView() => Views.GetValue(Windows.UI.Xaml.Window.Current, _ => new());
         public static int ExitCalls

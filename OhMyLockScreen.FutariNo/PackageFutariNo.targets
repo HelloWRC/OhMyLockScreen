@@ -1,0 +1,70 @@
+<Project>
+  <PropertyGroup>
+    <_FutariNoProject>$(MSBuildThisFileDirectory)OhMyLockScreen.FutariNo.csproj</_FutariNoProject>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="$(_FutariNoProject)" ReferenceOutputAssembly="false" Private="false" />
+  </ItemGroup>
+
+  <Target Name="IncludeFutariNoPublishFiles"
+          AfterTargets="ComputeFilesToPublish"
+          Condition="'$(DesignTimeBuild)' != 'true'">
+    <MSBuild Projects="$(_FutariNoProject)"
+             Targets="GetFutariNoPublishItems"
+             Properties="Configuration=$(Configuration);Platform=$(Platform)"
+             RemoveProperties="PublishProfile;PublishSelfContained;PublishDir;OutDir;OutputPath;PublishProtocol;NoBuild;RuntimeIdentifier">
+      <Output TaskParameter="TargetOutputs" ItemName="_FutariNoPublishItem" />
+    </MSBuild>
+
+    <ItemGroup>
+      <_HostPublishItemNormalized Include="@(ResolvedFileToPublish)">
+        <_NormalizedRelativePath>$([System.String]::Copy('%(RelativePath)').Replace('/', '\'))</_NormalizedRelativePath>
+        <_NormalizedFullPath>$([System.IO.Path]::GetFullPath('%(FullPath)'))</_NormalizedFullPath>
+      </_HostPublishItemNormalized>
+      <_FutariNoPublishItemNormalized Include="@(_FutariNoPublishItem)">
+        <_NormalizedRelativePath>$([System.String]::Copy('%(RelativePath)').Replace('/', '\'))</_NormalizedRelativePath>
+        <_NormalizedFullPath>$([System.IO.Path]::GetFullPath('%(FullPath)'))</_NormalizedFullPath>
+      </_FutariNoPublishItemNormalized>
+
+      <!-- Only package files not already provided by the host project so runtime and shared NuGet assemblies are shared. -->
+      <_FutariNoUniquePublishItem Include="@(_FutariNoPublishItemNormalized)" />
+      <_FutariNoUniquePublishItem Remove="@(_HostPublishItemNormalized)"
+                                    MatchOnMetadata="_NormalizedRelativePath"
+                                    MatchOnMetadataOptions="CaseInsensitive" />
+
+      <!-- Fail fast if a shared runtime or NuGet assembly resolves to a different source/version than the host project. -->
+      <_FutariNoSharedPublishItem Include="@(_FutariNoPublishItemNormalized)" />
+      <_FutariNoSharedPublishItem Remove="@(_FutariNoUniquePublishItem)"
+                                    MatchOnMetadata="_NormalizedRelativePath"
+                                    MatchOnMetadataOptions="CaseInsensitive" />
+      <_FutariNoConflictingSharedItem Include="@(_FutariNoSharedPublishItem)" />
+      <_FutariNoConflictingSharedItem Remove="@(_HostPublishItemNormalized)"
+                                        MatchOnMetadata="_NormalizedRelativePath;_NormalizedFullPath"
+                                        MatchOnMetadataOptions="CaseInsensitive" />
+    </ItemGroup>
+
+    <Error Condition="'@(_FutariNoConflictingSharedItem)' != ''"
+           Text="FutariNo shared runtime/dependency file conflict detected (version or source differs from host project): @(_FutariNoConflictingSharedItem->'%(_NormalizedRelativePath) (%(_NormalizedFullPath))', ', ')" />
+
+    <ItemGroup>
+      <ResolvedFileToPublish Include="@(_FutariNoUniquePublishItem)">
+        <RelativePath>%(_FutariNoUniquePublishItem._NormalizedRelativePath)</RelativePath>
+        <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+      </ResolvedFileToPublish>
+    </ItemGroup>
+  </Target>
+
+  <Target Name="CopyFutariNoToOutputDirectory"
+          AfterTargets="CopyFilesToOutputDirectory"
+          DependsOnTargets="ComputeFilesToPublish;IncludeFutariNoPublishFiles"
+          Condition="'$(DesignTimeBuild)' != 'true'">
+    <Copy SourceFiles="@(_FutariNoUniquePublishItem)"
+          DestinationFiles="@(_FutariNoUniquePublishItem->'$(OutDir)%(_NormalizedRelativePath)')"
+          SkipUnchangedFiles="true"
+          OverwriteReadOnlyFiles="$(OverwriteReadOnlyFiles)"
+          Retries="$(CopyRetryCount)"
+          RetryDelayMilliseconds="$(CopyRetryDelayMilliseconds)">
+      <Output TaskParameter="DestinationFiles" ItemName="FileWrites" />
+    </Copy>
+  </Target>
+</Project>

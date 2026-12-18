@@ -23,14 +23,17 @@
     <Compile Include="../../OhMyLockScreen/Controls/Editor/EditorViewBases.cs" Link="Controls/Editor/EditorViewBases.cs" />
     <Compile Include="../../OhMyLockScreen/ViewModels/**/*.cs" Link="ViewModels/%(RecursiveDir)%(Filename)%(Extension)" />
     <Compile Include="../../OhMyLockScreen/Services/**/*.cs" Link="Services/%(RecursiveDir)%(Filename)%(Extension)" />
-    <Compile Include="../../OhMyLockScreen.NativeHost/LockScreenRegistryAccess.cs" Link="NativeHost/LockScreenRegistryAccess.cs" />
-    <Compile Include="../../OhMyLockScreen.NativeHost/LockScreenEnvironment.cs" Link="NativeHost/LockScreenEnvironment.cs" />
-    <Compile Include="../../OhMyLockScreen.NativeHost/LockScreenProviderCommand.cs" Link="NativeHost/LockScreenProviderCommand.cs" />
-    <Compile Include="../../OhMyLockScreen.NativeHost/LockAppHostGlobalUnlockSignal.cs" Link="NativeHost/LockAppHostGlobalUnlockSignal.cs" />
-    <Compile Include="../../OhMyLockScreen.NativeHost/LockScreenUnlockCommand.cs" Link="NativeHost/LockScreenUnlockCommand.cs" />
-    <Compile Include="../../OhMyLockScreen.NativeHost/WallpaperEngineLibraryHost.cs" Link="NativeHost/WallpaperEngineLibraryHost.cs" />
-    <Compile Include="../../OhMyLockScreen.NativeHost/HttpSysQueueController.cs" Link="NativeHost/HttpSysQueueController.cs" />
-    <Compile Include="../../OhMyLockScreen.NativeHost/ShellExperienceDispatcherRecovery.cs" Link="NativeHost/ShellExperienceDispatcherRecovery.cs" />
+    <Compile Include="../../OhMyLockScreen.FutariNo/Abstractions/Services/IShellExperienceDispatcherSession.cs" Link="FutariNo/Abstractions/Services/IShellExperienceDispatcherSession.cs" />
+    <Compile Include="../../OhMyLockScreen.FutariNo/Models/ShellExperienceRecoveryResult.cs" Link="FutariNo/Models/ShellExperienceRecoveryResult.cs" />
+    <Compile Include="../../OhMyLockScreen.FutariNo/Helpers/Security/AppContainerIdentity.cs" Link="FutariNo/Helpers/Security/AppContainerIdentity.cs" />
+    <Compile Include="../../OhMyLockScreen.FutariNo/Services/LockScreenProvider/LockScreenRegistryAccess.cs" Link="FutariNo/Services/LockScreenProvider/LockScreenRegistryAccess.cs" />
+    <Compile Include="../../OhMyLockScreen.FutariNo/Services/LockScreenProvider/LockScreenEnvironment.cs" Link="FutariNo/Services/LockScreenProvider/LockScreenEnvironment.cs" />
+    <Compile Include="../../OhMyLockScreen.FutariNo/Services/LockScreenProvider/LockScreenProviderCommand.cs" Link="FutariNo/Services/LockScreenProvider/LockScreenProviderCommand.cs" />
+    <Compile Include="../../OhMyLockScreen.FutariNo/Services/LockScreenProvider/LockAppHostGlobalUnlockSignal.cs" Link="FutariNo/Services/LockScreenProvider/LockAppHostGlobalUnlockSignal.cs" />
+    <Compile Include="../../OhMyLockScreen.FutariNo/Services/LockScreenProvider/LockScreenUnlockCommand.cs" Link="FutariNo/Services/LockScreenProvider/LockScreenUnlockCommand.cs" />
+    <Compile Include="../../OhMyLockScreen.FutariNo/Services/WallpaperEngine/WallpaperEngineLibraryHost.cs" Link="FutariNo/Services/WallpaperEngine/WallpaperEngineLibraryHost.cs" />
+    <Compile Include="../../OhMyLockScreen.FutariNo/Services/Mcp/HttpSysQueueController.cs" Link="FutariNo/Services/Mcp/HttpSysQueueController.cs" />
+    <Compile Include="../../OhMyLockScreen.FutariNo/Services/EditorWindow/ShellExperienceDispatcherRecovery.cs" Link="FutariNo/Services/EditorWindow/ShellExperienceDispatcherRecovery.cs" />
     <Compile Include="../../OhMyLockScreen/MainPage.xaml.cs" Link="MainPage.xaml.cs" />
     <Compile Include="../../OhMyLockScreen/Views/ScenePreviewPage.xaml.cs" Link="Views/ScenePreviewPage.xaml.cs" />
     <Compile Include="../../OhMyLockScreen/Views/SceneManagerPage.Oobe.cs" Link="Views/SceneManagerPage.Oobe.cs" />
@@ -51,8 +54,8 @@
     <Compile Remove="../../OhMyLockScreen.Shared/Controls/Scene/ScenePresenter.Capture.cs" />
     <Compile Remove="../../OhMyLockScreen.Shared/Controls/UI/MaskedBackdropBlurBrush.cs" />
     <Compile Remove="../../OhMyLockScreen/Services/Audio/AudioInterop.cs" />
-    <Compile Remove="../../OhMyLockScreen/Services/Audio/AudioHostSpectrumClient.cs" />
-    <Compile Remove="../../OhMyLockScreen/Services/Audio/WindowsAudioSpectrumSource.cs" />
+    <Compile Include="../../OhMyLockScreen.FutariNo/Services/Audio/AudioSpectrumHost.cs" Link="FutariNo/Services/Audio/AudioSpectrumHost.cs" />
+    <Compile Include="../../OhMyLockScreen.FutariNo/Services/Mcp/McpHttpQueueHost.cs" Link="FutariNo/Services/Mcp/McpHttpQueueHost.cs" />
     <Compile Remove="../../OhMyLockScreen/Controls/Components/AudioSpectrum*.cs" />
     <Compile Remove="../../OhMyLockScreen/Controls/Components/VideoComponent.Capture.cs" />
     <Compile Remove="../../OhMyLockScreen/Controls/Components/WebView2Component.cs" />

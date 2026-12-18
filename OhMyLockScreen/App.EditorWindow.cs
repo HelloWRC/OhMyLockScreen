@@ -121,7 +121,7 @@ public sealed partial class App
             }
             catch (Exception exception)
             {
-                NativeHostLaunchMonitor.ReportCurrentFailure(exception);
+                FutariNoLaunchMonitor.ReportCurrentFailure(exception);
                 throw;
             }
         }

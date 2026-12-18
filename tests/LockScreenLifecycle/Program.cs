@@ -16,6 +16,12 @@ async Task RunAsync(string name, Func<Task> test)
     Console.WriteLine($"PASS: {name}");
 }
 
+if (args.Length == 0 || args.Contains("--rpc-only"))
+{
+    await RpcConnectionTests.RunAsync(RunAsync);
+    if (args.Contains("--rpc-only")) return;
+}
+
 if (args.Length == 0 || args.Contains("--file-logging-only"))
 {
     await FileLoggingTests.RunAsync(RunAsync);

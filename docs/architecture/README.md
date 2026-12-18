@@ -3,7 +3,7 @@
 本目录记录 OhMyLockScreen 各子系统的设计、运行机制与平台兼容性知识。
 
 - [应用宿主、多视图与导航](app-lifecycle.md)：通用主机、多视图激活与 UI 线程调度、页面路由、设置页与抽屉、日志与未处理异常。
-- [锁屏交互与 NativeHost 协作](lockscreen-and-nativehost.md)：锁屏与预览页退场手势/按键路由、NativeHost 一次性解锁与延迟统计、锁屏启用检测及桌面编辑器恢复。
+- [锁屏交互与 FutariNo 协作](lockscreen-and-futarino.md)涵盖全信任服务宿主的生命周期、双向 RPC、锁屏退场与解锁、提供方切换及桌面编辑器恢复。
 - [场景模型、存储与场景包](scene-and-storage.md)：场景树拷贝与 `NodeId`、SHA-256 Blob 资产存储、`.omls` 导入导出与文件关联、场景管理与壁纸模式。
 - [渲染管线、装饰器链与特性系统](rendering-and-features.md)：特性挂载规则、主题继承、`ChainedDecorator` 链式装饰器，以及视差、阴影、描边、不透明度与混合模式。
 - [动态视频背景](video-background.md)：FFmpeg 解码、D3D11 透明呈现、共享时钟、音频与循环策略。

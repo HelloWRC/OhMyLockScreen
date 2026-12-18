@@ -196,9 +196,9 @@ public sealed partial class SceneManagerPage : Page
         }
         catch (Exception exception)
         {
-            if (NativeHostLaunchMonitor.IsUntrustedMountPoint(exception))
+            if (FutariNoLaunchMonitor.IsUntrustedMountPoint(exception))
             {
-                NativeHostLaunchMonitor.ReportCurrentFailure(exception);
+                FutariNoLaunchMonitor.ReportCurrentFailure(exception);
                 return;
             }
 

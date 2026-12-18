@@ -4,7 +4,9 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
 using OhMyLockScreen.Core.Models.Audio;
-using OhMyLockScreen.Core.Services.Audio;
+using OhMyLockScreen.Core.Services.Rpc;
+using OhMyLockScreen.Hosting;
+using OhMyLockScreen.Core.Extensions.Rpc;
 using OhMyLockScreen.Controls.Components;
 using OhMyLockScreen.Models.Scene;
 using OhMyLockScreen.Services.Audio;
@@ -156,10 +158,18 @@ public sealed partial class App
             source.Silent = false;
 
             // Exercise the production WASAPI backend in this isolated package, with a short local tone.
-            using var native = new WindowsAudioSpectrumSource();
+            using var rpcHost = new HostBuilder()
+                .ConfigureServices(services => services.AddFutariNo().AddRpcService<IAudioSpectrumRpc>())
+                .Build();
+            var connection = rpcHost.Services.GetRequiredService<RpcConnection>();
+            var connections = 0;
+            connection.Connected += (_, _) => Interlocked.Increment(ref connections);
+            await rpcHost.StartAsync();
+            var rpc = rpcHost.Services.GetRequiredService<IAudioSpectrumRpc>();
+            using var native = new WindowsAudioSpectrumSource(rpc, connection);
             using var service = new AudioSpectrumService(native, NullLogger<AudioSpectrumService>.Instance, TimeProvider.System);
             using var lease = service.Acquire();
-            using var otherSource = new WindowsAudioSpectrumSource();
+            using var otherSource = new WindowsAudioSpectrumSource(rpc, connection);
             using var otherService = new AudioSpectrumService(otherSource, NullLogger<AudioSpectrumService>.Instance, TimeProvider.System);
             using var otherLease = otherService.Acquire();
             for (var attempt = 0; attempt < 200 && (!service.State.IsAvailable || !otherService.State.IsAvailable); ++attempt)
@@ -168,7 +178,7 @@ public sealed partial class App
             }
 
             Check(service.State.IsAvailable && otherService.State.IsAvailable,
-                "Two UWP clients receive spectra from the same on-demand desktop host");
+                "Two UWP clients receive spectra from the same FutariNo session");
             var tone = await WriteSpectrumToneAsync();
             var player = new MediaElement { AutoPlay = false, Volume = 0.2 };
             var opened = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -221,22 +231,18 @@ public sealed partial class App
                 "Disconnecting one client preserves capture for the other client");
             otherLease.Dispose();
             await otherService.StopAsync(default);
-            var hostStopped = false;
-            var hostLock = System.IO.Path.Combine(ApplicationData.Current.LocalFolder.Path, AudioSpectrumProtocol.RequestDirectory, "host.lock");
-            for (var attempt = 0; attempt < 100 && !hostStopped; ++attempt)
+            using var resumed = new AudioSpectrumService(otherSource, NullLogger<AudioSpectrumService>.Instance, TimeProvider.System);
+            using var resumedLease = resumed.Acquire();
+            for (var attempt = 0; attempt < 200 && !resumed.State.IsAvailable; ++attempt)
             {
                 await Task.Delay(50);
-                try
-                {
-                    using var unlocked = new FileStream(hostLock, FileMode.Open, FileAccess.Read, FileShare.None);
-                    hostStopped = true;
-                }
-                catch (IOException)
-                {
-                }
             }
 
-            Check(hostStopped, "The desktop host exits automatically after its final client disconnects");
+            Check(resumed.State.IsAvailable && connection.IsConnected && Volatile.Read(ref connections) == 1,
+                "Capture can restart on the original FutariNo connection after every previous subscription ended");
+            resumedLease.Dispose();
+            await resumed.StopAsync(default);
+            await rpcHost.StopAsync();
             target.Settings.ColorSource = SpectrumColorSource.Foreground;
             target.Foreground = gradient;
         }

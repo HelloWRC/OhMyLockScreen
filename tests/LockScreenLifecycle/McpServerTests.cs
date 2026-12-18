@@ -1,3 +1,4 @@
+using OhMyLockScreen.FutariNo.Helpers.Security;
 using System.Collections.Concurrent;
 using System.ComponentModel;
 using System.Globalization;
@@ -17,23 +18,26 @@ using ModelContextProtocol;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
+using Nerdbank.Streams;
 using OhMyLockScreen;
 using OhMyLockScreen.Abstractions.Services.Mcp;
+using OhMyLockScreen.Core.Abstractions.Services.Mcp;
+using OhMyLockScreen.Core.Extensions.Rpc;
 using OhMyLockScreen.Hosting;
 using OhMyLockScreen.Models.Mcp;
-using OhMyLockScreen.NativeHost;
+using OhMyLockScreen.FutariNo.Services.Mcp;
 using OhMyLockScreen.Services;
 using OhMyLockScreen.Services.Mcp;
 using OhMyLockScreen.Services.Mcp.Tools;
 using OhMyLockScreen.Core;
 using OhMyLockScreen.Shared.Controls.UI;
 using OhMyLockScreen.Core.Models.Mcp;
+using OhMyLockScreen.Core.Services.Rpc;
 using OhMyLockScreen.Views.SettingsPages;
 using Sentry;
 using Sentry.Extensibility;
 using Sentry.Extensions.Hosting;
 using Sentry.Protocol.Envelopes;
-using Windows.ApplicationModel;
 using Windows.ApplicationModel.Activation;
 using Windows.ApplicationModel.DataTransfer;
 using Windows.Storage;
@@ -135,29 +139,31 @@ internal static class McpServerTests
             const string calcExpectedSid = "S-1-15-2-466767348-3739614953-2700836392-1801644223-4227750657-1087833535-2488631167";
 
             Check(
-                HttpSysQueueController.DeriveAppContainerSidFromNameHash(omlsFamily) == omlsExpectedSid,
+                AppContainerIdentity.DeriveAppContainerSidFromNameHash(omlsFamily) == omlsExpectedSid,
                 "SHA-256 SID derivation mismatch for OhMyLockScreen package family name.");
             Check(
-                HttpSysQueueController.DeriveAppContainerSidFromNameHash(omlsFamily.ToUpperInvariant()) == omlsExpectedSid,
+                AppContainerIdentity.DeriveAppContainerSidFromNameHash(omlsFamily.ToUpperInvariant()) == omlsExpectedSid,
                 "SHA-256 SID derivation must be case-insensitive.");
             Check(
-                HttpSysQueueController.DeriveAppContainerSid(omlsFamily) == omlsExpectedSid,
+                AppContainerIdentity.DeriveAppContainerSid(omlsFamily) == omlsExpectedSid,
                 "DeriveAppContainerSid mismatch for OhMyLockScreen package family name.");
             Check(
-                HttpSysQueueController.DeriveAppContainerSidFromNameHash(calcFamily) == calcExpectedSid &&
-                HttpSysQueueController.DeriveAppContainerSid(calcFamily) == calcExpectedSid,
+                AppContainerIdentity.DeriveAppContainerSidFromNameHash(calcFamily) == calcExpectedSid &&
+                AppContainerIdentity.DeriveAppContainerSid(calcFamily) == calcExpectedSid,
                 "DeriveAppContainerSid mismatch for Calculator package family name.");
 
-            var pipeName = $@"Sessions\1\AppContainerNamedObjects\{omlsExpectedSid}\OhMyLockScreen.McpQueue.{Guid.NewGuid():N}";
-            Check(
-                HttpSysQueueController.TryExtractPipeAppContainerSid(pipeName, out var extractedSid) &&
-                extractedSid == omlsExpectedSid,
-                "Expected AppContainer SID to be extracted from pipe name.");
+            var leaf = $"OhMyLockScreen.FutariNo.{Guid.NewGuid():N}";
+            var pipeName = $@"Sessions\1\AppContainerNamedObjects\{omlsExpectedSid}\{leaf}";
+            Check(AppContainerIdentity.IsPackagePipe(pipeName, 1, omlsExpectedSid, leaf),
+                "Expected the exact package, session and pipe name to match.");
+            Check(!AppContainerIdentity.IsPackagePipe(pipeName, 2, omlsExpectedSid, leaf) &&
+                !AppContainerIdentity.IsPackagePipe(pipeName, 1, calcExpectedSid, leaf),
+                "The control channel must not cross session or package boundaries.");
 
             string[] badPipes =
             [
                 "",
-                $@"OhMyLockScreen.McpQueue.{Guid.NewGuid():N}",
+                $@"OhMyLockScreen.FutariNo.{Guid.NewGuid():N}",
                 $@"Sessions\abc\AppContainerNamedObjects\{omlsExpectedSid}\leaf",
                 $@"Sessions\1\AppContainerNamedObjects\S-1-5-18\leaf",
                 $@"Sessions\1\AppContainerNamedObjects\{omlsExpectedSid}\nested\leaf",
@@ -165,40 +171,72 @@ internal static class McpServerTests
             ];
             foreach (var badPipe in badPipes)
             {
-                Check(!HttpSysQueueController.TryExtractPipeAppContainerSid(badPipe, out _), $"Malformed pipe '{badPipe}' should not extract SID.");
+                Check(!AppContainerIdentity.IsPackagePipe(badPipe, 1, omlsExpectedSid, "leaf"),
+                    $"Malformed pipe '{badPipe}' should not match.");
             }
         });
 
-        await runAsync("MCP queue protocol round-trips request and response lines", async () =>
+        await runAsync("MCP RPC validates requests, preserves Win32 errors and releases each lease exactly once", async () =>
         {
             var id = Guid.NewGuid().ToString("N");
             var request = new McpHttpQueueRequest(id, McpHttpQueueProtocol.QueueNamePrefix + id, McpHttpQueueProtocol.DefaultUrlPrefix);
-            var response = new McpHttpQueueResponse(id, true, request.QueueName, request.UrlPrefix, null, null);
+            var controller = new TestControllerHandle();
+            using var provider = new ServiceCollection().AddRpcService<IMcpHttpQueueRpc>().BuildServiceProvider();
+            var connection = provider.GetRequiredService<RpcConnection>();
+            var host = provider.GetRequiredService<IMcpHttpQueueRpc>();
+            var denied = McpHttpQueueProtocol.BuildUrlPrefix(48123);
+            using var target = new McpHttpQueueHost((open, _) => open.UrlPrefix == denied
+                ? throw new Win32Exception(32)
+                : Task.FromResult<IDisposable>(controller));
+            var (local, remote) = FullDuplexStream.CreatePair();
+            using var server = new RpcSession(remote, []);
+            server.AddTarget<IMcpHttpQueueRpc>(target);
+            server.StartListening();
+            var session = connection.CreateSession(local);
+            session.StartListening();
+            connection.Attach(session);
+            Check(!(await host.OpenMcpHttpQueueAsync(request with { QueueName = "unexpected" }, default)).Success,
+                "The host accepted an unbound queue name.");
+            Check(!(await host.OpenMcpHttpQueueAsync(request with { UrlPrefix = "http://+:24325/omls/mcp/" }, default)).Success,
+                "The host accepted a non-loopback endpoint.");
+            var response = await host.OpenMcpHttpQueueAsync(request, default);
+            Check(response.Success && response.RequestId == id && response.QueueName == request.QueueName &&
+                response.UrlPrefix == request.UrlPrefix, "Unexpected lease response.");
+            Check(!(await host.OpenMcpHttpQueueAsync(request, default)).Success, "Duplicate Open replaced a live lease.");
+            await host.CloseMcpHttpQueueAsync(id, default);
+            await host.CloseMcpHttpQueueAsync(id, default);
+            Check(controller.DisposeCalls == 1, "Closing a lease twice released its handle twice.");
 
-            await using var stream = new MemoryStream();
-            await McpHttpQueueProtocol.WriteMessageLineAsync(
-                stream,
-                request,
-                McpHttpQueueJsonContext.Default.McpHttpQueueRequest,
-                CancellationToken.None);
-            await McpHttpQueueProtocol.WriteMessageLineAsync(
-                stream,
-                response,
-                McpHttpQueueJsonContext.Default.McpHttpQueueResponse,
-                CancellationToken.None);
+            var client = new FutariNoMcpHttpQueueController(host, connection);
+            try
+            {
+                await using var ignored = await client.OpenAsync(denied, default);
+                throw new Exception("The client accepted a failed queue request.");
+            }
+            catch (McpHttpQueueException error)
+            {
+                Check(error.Win32Error == 32, "The HTTP.sys error was lost at the RPC boundary.");
+            }
+        });
 
-            stream.Position = 0;
-            var readRequest = await McpHttpQueueProtocol.ReadMessageLineAsync(
-                stream,
-                McpHttpQueueJsonContext.Default.McpHttpQueueRequest,
-                CancellationToken.None);
-            var readResponse = await McpHttpQueueProtocol.ReadMessageLineAsync(
-                stream,
-                McpHttpQueueJsonContext.Default.McpHttpQueueResponse,
-                CancellationToken.None);
+        await runAsync("MCP close during Open and session disposal reclaim pending and active controllers", async () =>
+        {
+            var id = Guid.NewGuid().ToString("N");
+            var request = new McpHttpQueueRequest(id, McpHttpQueueProtocol.QueueNamePrefix + id, McpHttpQueueProtocol.DefaultUrlPrefix);
+            var pending = new TaskCompletionSource<IDisposable>(TaskCreationOptions.RunContinuationsAsynchronously);
+            using var host = new McpHttpQueueHost((_, _) => pending.Task);
+            var opening = host.OpenMcpHttpQueueAsync(request, default);
+            await host.CloseMcpHttpQueueAsync(id, default);
+            var late = new TestControllerHandle();
+            pending.SetResult(late);
+            Check(!(await opening).Success && late.DisposeCalls == 1, "A late controller survived cancellation.");
 
-            Check(readRequest == request, "Decoded request did not match original.");
-            Check(readResponse == response, "Decoded response did not match original.");
+            var active = new TestControllerHandle();
+            using var second = new McpHttpQueueHost((_, _) => Task.FromResult<IDisposable>(active));
+            Check((await second.OpenMcpHttpQueueAsync(request, default)).Success, "Failed to establish a new lease.");
+            second.Dispose();
+            await second.CloseMcpHttpQueueAsync(id, default);
+            Check(active.DisposeCalls == 1, "Session teardown did not reclaim the outstanding queue exactly once.");
         });
 
         await runAsync("Loopback guard allows localhost loopback and blocks external hosts/IPs/origins", async () =>
@@ -520,17 +558,6 @@ internal static class McpServerTests
         await runAsync("Lock-screen activation never starts MCP even when EnableMcpServer is true", async () =>
         {
             var queueController = new FakeMcpHttpQueueController();
-            var fullTrustCalls = 0;
-            FullTrustProcessLauncher.Launch = group =>
-            {
-                if (group == McpHttpQueueProtocol.ParameterGroupId)
-                {
-                    fullTrustCalls++;
-                }
-
-                return Task.CompletedTask;
-            };
-
             var app = new App(() => BuildMcpTestHost(queueController, new McpServerEndpointOptions { Port = 48123 }, enableByDefault: true));
             LockScreenHosting.IsHosted = () => true;
             app.Launch(new LaunchActivatedEventArgs());
@@ -539,8 +566,36 @@ internal static class McpServerTests
             var mcpService = IAppHost.GetRequiredService<McpServerService>();
             await mcpService.WaitForPendingWorkAsync();
             Check(queueController.OpenCalls == 0, "Lock-screen activation must not open HTTP.sys queue.");
-            Check(fullTrustCalls == 0, "Lock-screen activation must not launch FullTrust MCP queue host.");
             Check(mcpService.State == McpServerState.Stopped, "MCP service must remain Stopped on lock screen.");
+            await app.ExitAsync();
+        });
+
+        await runAsync("MCP disposes a lost queue and reopens only while a desktop still needs it", async () =>
+        {
+            using var controller = new RealHttpSysTestQueueController();
+            var port = await controller.ReserveFreePortAsync();
+            var app = new App(() => BuildMcpTestHost(controller, new McpServerEndpointOptions { Port = port }, enableByDefault: true));
+            LockScreenHosting.IsHosted = () => false;
+            app.Launch(new LaunchActivatedEventArgs());
+            var service = IAppHost.GetRequiredService<McpServerService>();
+            await service.WaitForPendingWorkAsync();
+            Check(service.State == McpServerState.Running, $"Initial server startup failed: {service.LastError}");
+            var previous = controller.LastLease;
+            controller.Disconnect();
+            await service.WaitForPendingWorkAsync();
+            Check(previous?.Disposed == true && service.State == McpServerState.Stopped && controller.OpenCalls == 1,
+                "Disconnect left an obsolete worker running or opened a new queue before reconnect.");
+            controller.Reconnect();
+            controller.Reconnect();
+            await service.WaitForPendingWorkAsync();
+            Check(service.State == McpServerState.Running && controller.OpenCalls == 2,
+                $"The worker did not resume exactly once: {service.LastError}");
+            controller.Disconnect();
+            service.NotifyDesktopDeactivated();
+            controller.Reconnect();
+            await service.WaitForPendingWorkAsync();
+            Check(service.State == McpServerState.Stopped && controller.OpenCalls == 2,
+                "Reconnect opened a queue after the last desktop closed.");
             await app.ExitAsync();
         });
 
@@ -1300,8 +1355,31 @@ internal static class McpServerTests
         }
     }
 
-    internal sealed class RealHttpSysTestQueueController : IMcpHttpQueueController, IDisposable
+    private sealed class TestControllerHandle : IDisposable
     {
+        internal int DisposeCalls { get; private set; }
+
+        public void Dispose() => DisposeCalls++;
+    }
+
+    internal sealed class RealHttpSysTestQueueController : IMcpHttpQueueController, IMcpQueueConnectionEvents, IDisposable
+    {
+        public bool IsConnected { get; private set; } = true;
+        public event EventHandler? Connected;
+        public event EventHandler? Disconnected;
+
+        internal void Disconnect()
+        {
+            IsConnected = false;
+            Disconnected?.Invoke(this, EventArgs.Empty);
+        }
+
+        internal void Reconnect()
+        {
+            IsConnected = true;
+            Connected?.Invoke(this, EventArgs.Empty);
+        }
+
         private HttpSysQueueController? _preReservedController;
         private string? _preReservedQueueName;
         private int _reservedPort;
