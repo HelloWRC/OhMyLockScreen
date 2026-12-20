@@ -1,0 +1,18 @@
+<Project>
+  <PropertyGroup>
+    <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
+  </PropertyGroup>
+
+  <Target Name="GetOmlsPluginFiles" DependsOnTargets="Build;CollectOmlsPluginFiles" Returns="@(_OmlsPluginFile)" />
+
+  <Target Name="CollectOmlsPluginFiles">
+    <ItemGroup>
+      <_OmlsPluginFile Include="$(TargetPath)" />
+      <_OmlsPluginFile Include="@(ReferenceCopyLocalPaths)" Condition="'%(ReferenceCopyLocalPaths.Extension)' != '.pdb' And '%(ReferenceCopyLocalPaths.Extension)' != '.xml'">
+        <IsDependency>true</IsDependency>
+        <PluginPath>%(ReferenceCopyLocalPaths.DestinationSubDirectory)%(ReferenceCopyLocalPaths.Filename)%(ReferenceCopyLocalPaths.Extension)</PluginPath>
+      </_OmlsPluginFile>
+      <_OmlsPluginFile Include="@(OmlsPluginFile)" />
+    </ItemGroup>
+  </Target>
+</Project>

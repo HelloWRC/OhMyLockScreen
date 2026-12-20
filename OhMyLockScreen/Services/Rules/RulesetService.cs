@@ -36,7 +36,7 @@ public class RulesetService : IRulesetService
         if (i.Id == string.Empty)
             return null;
 
-        if (!Rules.TryGetValue(i.Id, out var rule))
+        if (!Rules.TryGetValue(i.Id, out var rule) || i.HasMissingSettings)
         {
             Logger.LogWarning("找不到规则 {Id} 的注册信息，已默认其结果为 false.", i.Id);
             return false;

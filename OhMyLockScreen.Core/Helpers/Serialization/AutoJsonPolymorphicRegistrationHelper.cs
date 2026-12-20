@@ -177,27 +177,32 @@ public static class AutoJsonPolymorphicRegistrationHelper
         ArgumentNullException.ThrowIfNull(assembly);
         lock (Sync)
         {
-            foreach (var type in assembly.DefinedTypes.Where(x => x.GetCustomAttribute<AutoJsonPolymorphicAttribute>() != null))
-            {
-                DiscoveredBaseTypes.Add(type);
-            }
-
-            var targetTypes = assembly.DefinedTypes
+            var types = assembly.DefinedTypes.ToArray();
+            var bases = types.Where(x => x.GetCustomAttribute<AutoJsonPolymorphicAttribute>() != null).ToHashSet<Type>();
+            var targetTypes = types
                 .Where(type => type.IsClass && !type.IsAbstract && !type.ContainsGenericParameters);
 
+            // 先验证整份插件，避免某个别名冲突后残留已注册的类型。
+            var additions = new Dictionary<(Type Base, string Name), Type>();
             foreach (var type in targetTypes)
             {
                 var name = type.GetCustomAttribute<AutoJsonTypeNameAttribute>()?.Name
                     ?? $"{type.FullName};assembly={type.Assembly.GetName().Name}";
-                foreach (var baseType in GetAllBaseTypes(type).Where(DiscoveredBaseTypes.Contains))
+                foreach (var baseType in GetAllBaseTypes(type).Where(t => DiscoveredBaseTypes.Contains(t) || bases.Contains(t)))
                 {
-                    var aliases = TypeAlias.GetOrAdd(baseType, _ => new ConcurrentDictionary<string, Type>());
-                    var registeredType = aliases.GetOrAdd(name, type);
-                    if (registeredType != type)
+                    if ((additions.TryGetValue((baseType, name), out var registeredType) ||
+                         TypeAlias.TryGetValue(baseType, out var aliases) && aliases.TryGetValue(name, out registeredType))
+                        && registeredType != type)
                     {
                         throw new InvalidOperationException($"类型别名 {name} 已用于 {registeredType.FullName}。");
                     }
+                    additions[(baseType, name)] = type;
                 }
+            }
+            DiscoveredBaseTypes.UnionWith(bases);
+            foreach (var (key, type) in additions)
+            {
+                TypeAlias.GetOrAdd(key.Base, _ => new ConcurrentDictionary<string, Type>())[key.Name] = type;
             }
 
             Interlocked.Increment(ref _registrationVersion);

@@ -10,11 +10,28 @@
         <DataTemplate>
             <ui:ChainedDecorator
                 Chain="{Binding Decorators, ElementName=RootPresenter, Mode=OneWay}">
-                <ContentPresenter
-                    Content="{Binding Content, ElementName=RootPresenter, Mode=OneWay}"
-                    Foreground="{Binding ContentForeground, ElementName=RootPresenter, Mode=OneWay}"
-                    HorizontalContentAlignment="Stretch"
-                    VerticalContentAlignment="Stretch" />
+                <Grid>
+                    <ContentPresenter
+                        Content="{Binding Content, ElementName=RootPresenter, Mode=OneWay}"
+                        Foreground="{Binding ContentForeground, ElementName=RootPresenter, Mode=OneWay}"
+                        HorizontalContentAlignment="Stretch"
+                        VerticalContentAlignment="Stretch" />
+                    <Border
+                        Visibility="{Binding MissingPluginVisibility, ElementName=RootPresenter, Mode=OneWay}"
+                        Padding="12,8"
+                        Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                        BorderThickness="1"
+                        CornerRadius="4">
+                        <StackPanel Spacing="4">
+                            <TextBlock Text="缺少插件" Style="{ThemeResource BodyTextBlockStyle}" />
+                            <TextBlock
+                                Text="{Binding Settings.Id, ElementName=RootPresenter}"
+                                Style="{ThemeResource CaptionTextBlockStyle}"
+                                TextTrimming="CharacterEllipsis" />
+                        </StackPanel>
+                    </Border>
+                </Grid>
             </ui:ChainedDecorator>
         </DataTemplate>
     </ContentPresenter.ContentTemplate>

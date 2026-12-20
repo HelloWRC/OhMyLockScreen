@@ -15,7 +15,7 @@ public sealed class ComponentsService(ComponentRegistryService registry, IServic
     {
         ArgumentNullException.ThrowIfNull(settings);
         var info = registry.Find(settings.Id);
-        if (info?.SettingsType == null)
+        if (info?.SettingsType == null || settings.HasMissingSettings)
         {
             return null;
         }
@@ -35,7 +35,7 @@ public sealed class ComponentsService(ComponentRegistryService registry, IServic
     {
         ArgumentNullException.ThrowIfNull(settings);
         var info = registry.Find(settings.Id);
-        if (info == null)
+        if (info == null || settings.HasMissingSettings)
         {
             logger.LogWarning("未注册组件：{ComponentId}", settings.Id);
             return null;

@@ -66,7 +66,8 @@ internal static partial class EditorWindowRecovery
         string title,
         IReadOnlyList<string> buttonLabels,
         uint defaultCommandIndex,
-        uint cancelCommandIndex)
+        uint cancelCommandIndex,
+        CancellationToken cancellationToken = default)
     {
         var completion = new TaskCompletionSource<int?>(TaskCreationOptions.RunContinuationsAsynchronously);
         // FutariNo keeps Program.Main as MTA for ApplicationActivation; run WinRT UI on its own STA message loop.
@@ -79,7 +80,8 @@ internal static partial class EditorWindowRecovery
                     title,
                     buttonLabels,
                     defaultCommandIndex,
-                    cancelCommandIndex);
+                    cancelCommandIndex,
+                    cancellationToken);
                 completion.TrySetResult(result);
             }
             catch (Exception exception)
@@ -88,7 +90,7 @@ internal static partial class EditorWindowRecovery
             }
         })
         {
-            Name = "EditorWindowRecoveryDialog"
+            Name = "FutariNoDialog"
         };
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
@@ -100,7 +102,8 @@ internal static partial class EditorWindowRecovery
         string title,
         IReadOnlyList<string> buttonLabels,
         uint defaultCommandIndex,
-        uint cancelCommandIndex)
+        uint cancelCommandIndex,
+        CancellationToken cancellationToken)
     {
         _ = SetProcessDpiAwarenessContext(DpiAwarenessContextPerMonitorAwareV2);
 
@@ -154,6 +157,9 @@ internal static partial class EditorWindowRecovery
             dialog.CancelCommandIndex = cancelCommandIndex;
             InitializeWithWindow.Initialize(dialog, ownerWindow);
 
+            cancellationToken.ThrowIfCancellationRequested();
+            using var cancellation = cancellationToken.Register(() =>
+                PostMessageW(ownerWindow, WmDialogCompleted, 0, 0));
             operation = dialog.ShowAsync();
             operation.Completed = (asyncOperation, status) =>
             {
@@ -173,7 +179,7 @@ internal static partial class EditorWindowRecovery
                     }
                     else if (status == AsyncStatus.Error)
                     {
-                        dialogError = asyncOperation.ErrorCode ?? new COMException("显示恢复对话框失败。");
+                        dialogError = asyncOperation.ErrorCode ?? new COMException("显示对话框失败。");
                     }
 
                     isCompleted = true;
@@ -205,6 +211,7 @@ internal static partial class EditorWindowRecovery
                 _ = DispatchMessageW(in message);
             }
 
+            cancellationToken.ThrowIfCancellationRequested();
             if (dialogError is not null)
             {
                 ExceptionDispatchInfo.Capture(dialogError).Throw();

@@ -291,6 +291,11 @@ public sealed partial class ApplicationSettingsPage : Page
             return true;
         }
 
+        if (SettingsFrame.Content is SettingsPages.PluginsSettingsPage plugins && plugins.TryCloseDetails())
+        {
+            return true;
+        }
+
         var destination = SettingsFrame.CanGoBack ? SettingsFrame : root;
         if (!destination.CanGoBack)
         {

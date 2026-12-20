@@ -1,0 +1,83 @@
+<Project>
+  <PropertyGroup>
+    <PluginManifest Condition="'$(PluginManifest)' == ''">$(MSBuildProjectDirectory)\manifest.yml</PluginManifest>
+    <DisableEmbeddedXbf>false</DisableEmbeddedXbf>
+    <_PluginTools>$(MSBuildThisFileDirectory)..\tools</_PluginTools>
+  </PropertyGroup>
+  <ItemGroup>
+    <UpToDateCheckInput Include="$(PluginManifest)" />
+  </ItemGroup>
+
+  <UsingTask TaskName="OhMyLockScreen.PluginSdk.Tasks.ReadPluginManifest" AssemblyFile="$(_PluginTools)\OhMyLockScreen.PluginSdk.Tasks.dll" />
+  <UsingTask TaskName="OhMyLockScreen.PluginSdk.Tasks.PreparePluginPages" AssemblyFile="$(_PluginTools)\OhMyLockScreen.PluginSdk.Tasks.dll" />
+  <UsingTask TaskName="OhMyLockScreen.PluginSdk.Tasks.CreatePluginPackage" AssemblyFile="$(_PluginTools)\OhMyLockScreen.PluginSdk.Tasks.dll" />
+
+  <Target Name="ReadOmlsPluginManifest"
+          BeforeTargets="PrepareForBuild;DesignTimeMarkupCompilationCT;MarkupCompilePass1;_ValidatePresenceOfAppxManifestItems">
+    <Error Condition="'$(UseUwp)' != 'true'" Text="UWP 插件需要 UseUwp=true。FutariNo 入口和 RPC 契约请引用 OhMyLockScreen.PluginSdk.Core。" />
+    <ReadPluginManifest Manifest="$(PluginManifest)" AssemblyFile="$(TargetFileName)">
+      <Output TaskParameter="Id" PropertyName="PluginId" />
+      <Output TaskParameter="FutariNoAssembly" PropertyName="_FutariNoAssembly" />
+    </ReadPluginManifest>
+    <PropertyGroup>
+      <XamlResourceMapName>$(PluginId)</XamlResourceMapName>
+      <ProjectPriIndexName>$(PluginId)</ProjectPriIndexName>
+      <_PluginIdFile>$(IntermediateOutputPath)plugin.id</_PluginIdFile>
+    </PropertyGroup>
+  </Target>
+
+  <Target Name="TrackOmlsPluginIdentity" DependsOnTargets="ReadOmlsPluginManifest"
+          BeforeTargets="MarkupCompilePass1;_GenerateProjectPriFileCore"
+          Condition="'$(DesignTimeBuild)' != 'true'">
+    <ReadLinesFromFile File="$(_PluginIdFile)" Condition="Exists('$(_PluginIdFile)')">
+      <Output TaskParameter="Lines" PropertyName="_PreviousPluginId" />
+    </ReadLinesFromFile>
+    <Delete Files="$(XamlSavedStateFilePath)"
+            Condition="$([System.String]::CompareOrdinal('$(_PreviousPluginId)', '$(PluginId)')) != 0 And Exists('$(XamlSavedStateFilePath)')" />
+    <WriteLinesToFile File="$(_PluginIdFile)" Lines="$(PluginId)" Overwrite="true" WriteOnlyWhenDifferent="true" />
+    <ItemGroup>
+      <_GenerateProjectPriFileCoreInput Include="$(_PluginIdFile)" />
+      <FileWrites Include="$(_PluginIdFile)" />
+    </ItemGroup>
+  </Target>
+
+  <Target Name="RewriteOmlsPluginUris" BeforeTargets="MarkupCompilePass1"
+          DependsOnTargets="ReadOmlsPluginManifest" Condition="'$(DesignTimeBuild)' != 'true' And '@(Page)' != ''">
+    <PreparePluginPages Pages="@(Page)" PluginId="$(PluginId)" AssemblyName="$(TargetName)"
+                        OutputRoot="$(MSBuildProjectDirectory)\$(IntermediateOutputPath)PluginPages">
+      <Output TaskParameter="PreparedPages" ItemName="_PluginPages" />
+    </PreparePluginPages>
+    <ItemGroup>
+      <Page Remove="@(Page)" />
+      <Page Include="@(_PluginPages)" />
+    </ItemGroup>
+  </Target>
+
+  <Target Name="CreateOmlsPlugin" AfterTargets="Build" DependsOnTargets="ReadOmlsPluginManifest;CollectOmlsPluginFiles"
+          Condition="'$(DesignTimeBuild)' != 'true' And '$(CreateOmlsPlugin)' != 'false'">
+    <PropertyGroup>
+      <OmlsPluginOutputPath Condition="'$(OmlsPluginOutputPath)' == ''">$(TargetDir)$(TargetName).omls-plugin</OmlsPluginOutputPath>
+    </PropertyGroup>
+    <ItemGroup>
+      <_FutariNoProject Include="@(ProjectReference)" Condition="'%(ProjectReference.OmlsFutariNo)' == 'true'" />
+      <_OmlsPluginFile Include="$(PluginManifest)" PluginPath="manifest.yml" />
+      <_OmlsPluginFile Include="$(TargetDir)$(TargetName).pri" Condition="Exists('$(TargetDir)$(TargetName).pri')" />
+      <_OmlsPluginFile Include="@(ContentWithTargetPath)"
+                       Condition="Exists('$(TargetDir)$(TargetName)\%(ContentWithTargetPath.TargetPath)') And '%(ContentWithTargetPath.Extension)' != '.xbf' And '%(ContentWithTargetPath.Extension)' != '.xaml'">
+        <PluginPath>$(TargetName)\%(ContentWithTargetPath.TargetPath)</PluginPath>
+      </_OmlsPluginFile>
+      <_OmlsPluginFile Include="icon.png" Condition="Exists('icon.png')" />
+      <_OmlsPluginFile Include="README.md" Condition="Exists('README.md')" />
+    </ItemGroup>
+    <Error Condition="'@(_FutariNoProject)' != '' And '$(_FutariNoAssembly)' == ''"
+           Text="请在清单中指定 futarinoAssemblyEntrance。" />
+    <MSBuild Projects="@(_FutariNoProject)" Targets="GetOmlsPluginFiles"
+             RemoveProperties="TargetFramework;RuntimeIdentifier;SelfContained">
+      <Output TaskParameter="TargetOutputs" ItemName="_OmlsPluginFile" />
+    </MSBuild>
+    <CreatePluginPackage Files="@(_OmlsPluginFile)" PackagePath="$(OmlsPluginOutputPath)" FutariNoAssembly="$(_FutariNoAssembly)" />
+    <ItemGroup>
+      <FileWrites Include="$(OmlsPluginOutputPath)" />
+    </ItemGroup>
+  </Target>
+</Project>

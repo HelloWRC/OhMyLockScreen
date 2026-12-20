@@ -20,6 +20,7 @@ internal static class FileLoggingTests
         await run("Desktop and lock-screen activations share one flushed, filtered and masked log", async () =>
         {
             TestEnvironment.SeedCompletedOobe();
+            Directory.CreateDirectory(Path.Combine(ApplicationData.Current.LocalFolder.Path, "Plugins", "test.incomplete"));
             var app = await LaunchEditorAsync(app => ReportUnhandled(app, "before-host"));
             var logger = IAppHost.GetRequiredService<ILoggerFactory>().CreateLogger("Verification");
             logger.LogInformation("editor-started");
@@ -42,6 +43,8 @@ internal static class FileLoggingTests
             using (var reader = new StreamReader(new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite)))
             {
                 var text = reader.ReadToEnd();
+                Check(text.Split("|Error|OhMyLockScreen.Core.Plugins.PluginCatalog|插件 test.incomplete ").Length == 2,
+                    "Pre-host plugin failures should appear exactly once in the application log.");
                 var startup = text.Split(Environment.NewLine).Where(line => line.Contains($"|Information|OhMyLockScreen.App|OhMyLockScreen {App.AppVersionLong} 启动，生命周期："));
                 Check(startup.Select(line => line.Split('：')[^1]).SequenceEqual(new[] { "场景管理器", "锁屏" }), "Incorrect version, severity, lifecycle or repeated startup message.");
                 foreach (var markerText in new[] { "before-host", "after-start" })

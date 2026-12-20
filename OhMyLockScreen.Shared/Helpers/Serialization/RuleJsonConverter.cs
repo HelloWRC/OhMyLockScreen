@@ -64,7 +64,14 @@ public sealed class RuleJsonConverter : JsonConverter<Rule>
             || options.DefaultIgnoreCondition is not (JsonIgnoreCondition.WhenWritingNull or JsonIgnoreCondition.WhenWritingDefault))
         {
             writer.WritePropertyName(GetPropertyName(nameof(Rule.Settings), options));
-            JsonSerializer.Serialize<IRuleSettings?>(writer, value.Settings, options);
+            if (value.Settings is IMissingPluginSettings missing)
+            {
+                missing.Original.WriteTo(writer);
+            }
+            else
+            {
+                JsonSerializer.Serialize<IRuleSettings?>(writer, value.Settings, options);
+            }
         }
 
         writer.WriteEndObject();
@@ -82,6 +89,12 @@ public sealed class RuleJsonConverter : JsonConverter<Rule>
             : null;
         var discriminatorName = polymorphism?.TypeDiscriminatorPropertyName ?? "$type";
 
+        if (rawSettings.TryGetProperty(discriminatorName, out var discriminatorValue)
+            && discriminatorValue.ValueKind == JsonValueKind.String
+            && PluginSettingsConverter<IRuleSettings>.IsMissing(discriminatorValue.GetString()!, options))
+        {
+            return PluginSettingsConverter<IRuleSettings>.Preserve(rawSettings.Clone(), options);
+        }
         if (rawSettings.TryGetProperty(discriminatorName, out _) || polymorphism == null)
         {
             return rawSettings.Deserialize<IRuleSettings>(options);

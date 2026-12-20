@@ -4,6 +4,10 @@
     <Platform Name="x86" />
   </Configurations>
   <Project Path="OhMyLockScreen.Core/OhMyLockScreen.Core.csproj" />
+  <Project Path="OhMyLockScreen.PluginXamlBridge/OhMyLockScreen.PluginXamlBridge.csproj" />
+  <Project Path="OhMyLockScreen.PluginSdk.Core/OhMyLockScreen.PluginSdk.Core.csproj" />
+  <Project Path="OhMyLockScreen.PluginSdk/OhMyLockScreen.PluginSdk.csproj" />
+  <Project Path="OhMyLockScreen.PluginSdk/Tasks/OhMyLockScreen.PluginSdk.Tasks.csproj" />
   <Project Path="OhMyLockScreen.VideoSurface/OhMyLockScreen.VideoSurface.csproj" />
   <Project Path="OhMyLockScreen.Shared/OhMyLockScreen.Shared.csproj" />
   <Project Path="OhMyLockScreen.FutariNo/OhMyLockScreen.FutariNo.csproj">

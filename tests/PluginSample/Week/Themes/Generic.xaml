@@ -1,0 +1,17 @@
+<ResourceDictionary
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="using:Week">
+    <Style TargetType="local:WeekBadge">
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="local:WeekBadge">
+                    <TextBlock
+                        x:Name="Caption"
+                        Style="{StaticResource TitleTextBlockStyle}"
+                        Text="{Binding Content, RelativeSource={RelativeSource TemplatedParent}}" />
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+</ResourceDictionary>

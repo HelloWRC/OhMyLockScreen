@@ -493,7 +493,7 @@ public sealed class WebView2Component : ComponentBase<WebView2ComponentSettings>
         WallpaperEngineProjectInfo? wallpaperProject = null;
         try
         {
-            await view.EnsureCoreWebView2Async();
+            await WebView2Initialization.EnsureAsync(view, cancellationToken: cancellationToken);
             if (initialTarget.SourceMode == WebView2SourceMode.LocalPackage
                 && !cancellationToken.IsCancellationRequested)
             {

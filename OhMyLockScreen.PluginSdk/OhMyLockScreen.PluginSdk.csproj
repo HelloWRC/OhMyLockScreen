@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows10.0.26100.0</TargetFramework>
+    <TargetPlatformMinVersion>10.0.18362.0</TargetPlatformMinVersion>
+    <UseUwp>true</UseUwp>
+    <DefaultLanguage>zh-CN</DefaultLanguage>
+    <NuspecFile>$(MSBuildProjectName).nuspec</NuspecFile>
+    <IncludeBuildOutput>false</IncludeBuildOutput>
+    <!-- 仅面向 PackageReference。宿主程序集只提供 ref 资产，不向 lib 复制运行时实现。 -->
+    <NoWarn>$(NoWarn);NU5131</NoWarn>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../OhMyLockScreen.PluginSdk.Core/OhMyLockScreen.PluginSdk.Core.csproj" />
+    <ProjectReference Include="../OhMyLockScreen.Shared/OhMyLockScreen.Shared.csproj" PrivateAssets="all" />
+    <ProjectReference Include="../OhMyLockScreen.VideoSurface/OhMyLockScreen.VideoSurface.csproj" PrivateAssets="all" />
+    <ProjectReference Include="Tasks/OhMyLockScreen.PluginSdk.Tasks.csproj" PrivateAssets="all" />
+    <PackageReference Include="YamlDotNet" Version="16.3.0" GeneratePathProperty="true" PrivateAssets="all" />
+  </ItemGroup>
+
+  <Target Name="SetSdkPackageProperties" BeforeTargets="_GetOutputItemsFromPack;GenerateNuspec" DependsOnTargets="ResolveGitBuildVersion">
+    <PropertyGroup>
+      <PackageVersion>$(Version)</PackageVersion>
+      <NuspecProperties>version=$(PackageVersion);output=$(TargetDir);yaml=$(PkgYamlDotNet)</NuspecProperties>
+    </PropertyGroup>
+  </Target>
+</Project>

@@ -3,6 +3,16 @@
     <UseGitBuildVersion Condition="'$(UseGitBuildVersion)' == ''">true</UseGitBuildVersion>
   </PropertyGroup>
 
+  <!-- The UWP 26100 XAML compiler needs HashForWinMD, which VS 18's VCMeta no longer exports. -->
+  <PropertyGroup Condition="'$(UseUwp)' == 'true' And '$(Configuration)' == 'Debug'
+                            And '$(DesignTimeBuild)' != 'true' And '$(ContinuousIntegrationBuild)' != 'true'
+                            And '$(CI)' == '' And '$(GITHUB_ACTIONS)' == '' And '$(TF_BUILD)' == ''
+                            And '$(VisualStudioVersion)' == '18.0' And '$(TargetPlatformVersion)' == '10.0.26100.0'
+                            And ('$(VCInstallDir)' == '' Or '$(VCInstallDir)' == '$(VsInstallRoot)\Common7\IDE\VC\')">
+    <_UwpXamlVC>$(LocalAppData)\OhMyLockScreen\Build\VcMeta\14.44.35109.1\VC\</_UwpXamlVC>
+    <VCInstallDir Condition="Exists('$(_UwpXamlVC)bin\vcmeta.dll') And Exists('$(_UwpXamlVC)bin\amd64\vcmeta.dll')">$(_UwpXamlVC)</VCInstallDir>
+  </PropertyGroup>
+
   <PropertyGroup Condition="'$(UseGitBuildVersion)' == 'true'">
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <!-- A tag can change without touching any of the files checked by Visual Studio. -->

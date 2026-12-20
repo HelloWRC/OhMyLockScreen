@@ -1,0 +1,8 @@
+<Project>
+  <PropertyGroup>
+    <OmlsSdkVersion Condition="'$(OmlsSdkVersion)' == ''">0.2.7</OmlsSdkVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <DebugType>embedded</DebugType>
+  </PropertyGroup>
+</Project>

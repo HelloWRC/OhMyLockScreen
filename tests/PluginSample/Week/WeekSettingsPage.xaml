@@ -1,0 +1,17 @@
+<settings:SettingsPageBase
+    x:Class="Week.WeekSettingsPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:settings="using:OhMyLockScreen.Shared.Abstractions.Controls"
+    xmlns:toolkit="using:CommunityToolkit.WinUI.Controls">
+    <ScrollViewer HorizontalContentAlignment="Stretch">
+        <StackPanel Style="{StaticResource SettingsStackPanelStyle}">
+            <toolkit:SettingsCard
+                Header="通过系统服务查询周数"
+                Description="首次查询需允许插件使用系统集成权限，然后完整重启应用。">
+                <Button x:Name="QueryButton" Content="查询" Click="Query" />
+            </toolkit:SettingsCard>
+            <TextBlock x:Name="Result" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+        </StackPanel>
+    </ScrollViewer>
+</settings:SettingsPageBase>

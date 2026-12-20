@@ -26,6 +26,7 @@
     <Compile Include="../../OhMyLockScreen.FutariNo/Abstractions/Services/IShellExperienceDispatcherSession.cs" Link="FutariNo/Abstractions/Services/IShellExperienceDispatcherSession.cs" />
     <Compile Include="../../OhMyLockScreen.FutariNo/Models/ShellExperienceRecoveryResult.cs" Link="FutariNo/Models/ShellExperienceRecoveryResult.cs" />
     <Compile Include="../../OhMyLockScreen.FutariNo/Helpers/Security/AppContainerIdentity.cs" Link="FutariNo/Helpers/Security/AppContainerIdentity.cs" />
+    <Compile Include="../../OhMyLockScreen.FutariNo/Services/Plugins/*.cs" Exclude="../../OhMyLockScreen.FutariNo/Services/Plugins/PluginAuthorizationDialog.cs" Link="FutariNo/Services/Plugins/%(Filename)%(Extension)" />
     <Compile Include="../../OhMyLockScreen.FutariNo/Services/LockScreenProvider/LockScreenRegistryAccess.cs" Link="FutariNo/Services/LockScreenProvider/LockScreenRegistryAccess.cs" />
     <Compile Include="../../OhMyLockScreen.FutariNo/Services/LockScreenProvider/LockScreenEnvironment.cs" Link="FutariNo/Services/LockScreenProvider/LockScreenEnvironment.cs" />
     <Compile Include="../../OhMyLockScreen.FutariNo/Services/LockScreenProvider/LockScreenProviderCommand.cs" Link="FutariNo/Services/LockScreenProvider/LockScreenProviderCommand.cs" />
@@ -49,6 +50,11 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Remove="../../OhMyLockScreen/Controls/SceneManager/**/*.cs" />
+    <Compile Remove="../../OhMyLockScreen/Controls/Plugins/**/*.cs" />
+    <Compile Remove="../../OhMyLockScreen/Services/Plugins/**/*.cs" />
+    <Compile Remove="../../OhMyLockScreen/Views/SettingsPages/PluginsSettingsPage.xaml.cs" />
+    <Compile Remove="../../OhMyLockScreen/ViewModels/Plugins*/**/*.cs" />
+    <Compile Remove="../../OhMyLockScreen/ViewModels/Plugin*.cs" />
     <Compile Remove="../../OhMyLockScreen/Controls/Settings/ThirdPartyLibrariesDrawer.xaml.cs" />
     <Compile Remove="../../OhMyLockScreen/Helpers/UI/SceneScreenshotCapture.cs" />
     <Compile Remove="../../OhMyLockScreen.Shared/Controls/Scene/ScenePresenter.Capture.cs" />

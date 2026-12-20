@@ -1,0 +1,30 @@
+<?xml version="1.0"?>
+<package>
+  <metadata>
+    <id>OhMyLockScreen.PluginSdk</id>
+    <version>$version$</version>
+    <authors>OhMyLockScreen</authors>
+    <description>OhMyLockScreen UWP 插件开发引用、XAML 编译与插件打包工具。</description>
+    <readme>README.md</readme>
+    <dependencies>
+      <group targetFramework="net10.0-windows10.0.26100.0">
+        <dependency id="OhMyLockScreen.PluginSdk.Core" version="[$version$]" />
+        <dependency id="CommunityToolkit.Mvvm" version="8.2.1" exclude="Runtime,Native" />
+        <dependency id="CommunityToolkit.Uwp.Controls.Primitives" version="8.2.251219" exclude="Runtime,Native" />
+        <dependency id="CommunityToolkit.Uwp.Controls.Segmented" version="8.2.251219" exclude="Runtime,Native" />
+        <dependency id="CommunityToolkit.Uwp.Controls.SettingsControls" version="8.2.251219" exclude="Runtime,Native" />
+        <dependency id="CommunityToolkit.Uwp.Extensions" version="8.2.251219" exclude="Runtime,Native" />
+        <dependency id="FluentIcons.Uwp" version="2.1.339.1" exclude="Runtime,Native" />
+        <dependency id="Microsoft.UI.Xaml" version="2.8.7" exclude="Runtime,Native" />
+      </group>
+    </dependencies>
+  </metadata>
+  <files>
+    <file src="README.md" target="" />
+    <file src="$output$OhMyLockScreen.Shared.dll" target="ref/net10.0-windows10.0.26100.0" />
+    <file src="$output$OhMyLockScreen.VideoSurface.dll" target="ref/net10.0-windows10.0.26100.0" />
+    <file src="OhMyLockScreen.PluginSdk.targets" target="build" />
+    <file src="$output$OhMyLockScreen.PluginSdk.Tasks.dll" target="tools" />
+    <file src="$yaml$/lib/netstandard2.0/YamlDotNet.dll" target="tools" />
+  </files>
+</package>

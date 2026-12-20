@@ -45,9 +45,10 @@ public sealed partial class RuleOptionsPresenter : UserControl
             var registry = IAppHost.GetRequiredService<IRulesetService>().Rules;
             var entries = registry.Values.ToList();
             registry.TryGetValue(_rule.Id, out var info);
-            if (info == null && _rule.Id.Length != 0)
+            if ((info == null || _rule.HasMissingSettings) && _rule.Id.Length != 0)
             {
-                info = new(_rule.Id, _rule.Id, "\uE9CE", null, null);
+                if (info != null) entries.Remove(info);
+                info = new(_rule.Id, $"缺少插件 · {_rule.Id}", "\uE9CE", null, null);
                 entries.Add(info);
             }
             TypePicker.ItemsSource = entries;

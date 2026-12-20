@@ -205,7 +205,7 @@ internal sealed partial class FileLoggerProvider : ILoggerProvider, ISupportExte
 
     private sealed class FileLogger(FileLoggerProvider provider, string category) : ILogger
     {
-        public bool IsEnabled(LogLevel level) => level is >= LogLevel.Trace and < LogLevel.None && provider._writer != null;
+        public bool IsEnabled(LogLevel level) => level is >= MinimumLevel and < LogLevel.None && provider._writer != null;
 
         public IDisposable? BeginScope<TState>(TState state) where TState : notnull => provider._scopes.Push(state);
 

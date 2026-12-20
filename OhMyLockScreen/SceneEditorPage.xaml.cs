@@ -1381,7 +1381,7 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
                 if (model is ComponentSettings component)
                 {
                     var info = ViewModel.Library.FirstOrDefault(entry => entry.Id == component.Id);
-                    var title = info?.Name ?? component.Id;
+                    var title = info == null || component.HasMissingSettings ? $"缺少插件 · {component.Id}" : info.Name;
                     var existing = previous.FirstOrDefault(section => section.Feature == null && ReferenceEquals(section.Model, component) && ReferenceEquals(section.Settings, component.Settings) && section.Title == title);
                     if (existing != null)
                     {
@@ -1402,7 +1402,8 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
                 {
                     foreach (var feature in container.Features.ToArray())
                     {
-                        var title = _featureRegistry.Find(feature.Id)?.Name ?? feature.Id;
+                        var metadata = _featureRegistry.Find(feature.Id);
+                        var title = metadata == null || feature.HasMissingSettings ? $"缺少插件 · {feature.Id}" : metadata.Name;
                         var existing = previous.FirstOrDefault(section => ReferenceEquals(section.Model, model) && ReferenceEquals(section.Feature, feature) && ReferenceEquals(section.Settings, feature.Settings) && section.Title == title);
                         if (existing != null)
                         {

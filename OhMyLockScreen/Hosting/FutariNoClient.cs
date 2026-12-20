@@ -88,6 +88,7 @@ internal sealed class FutariNoClient(
             await pipe.WaitForConnectionAsync(token).ConfigureAwait(false);
             session = connection.CreateSession(pipe);
             session.AddTarget<IApplicationSessionRpc>(application);
+            session.AddPluginTargets(services);
             session.StartListening();
             await Task.WhenAny(application.Ready, session.Completion).WaitAsync(token).ConfigureAwait(false);
             if (!application.Ready.IsCompleted)

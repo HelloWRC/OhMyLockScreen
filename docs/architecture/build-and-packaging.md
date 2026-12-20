@@ -5,6 +5,12 @@
 - 构建需要 UWP / XAML 构建工具、对应 Windows SDK 与 VC++ 14 UWP 运行库 SDK，并沿用项目现有签名配置。
 - 从 Visual Studio 开发者命令行使用 `MSBuild.exe OhMyLockScreen.slnx -restore -p:Configuration=Debug -p:Platform=x64` 构建。若 `dotnet build` 集中报告 Shared 中的 `InitializeComponent` 和 XAML 命名元素缺失，先用安装了 UWP 工具的 Visual Studio MSBuild 验证。
 
+## 本机 Debug 的 XAML 增量构建
+
+Windows SDK 10.0.26100.8249 的 UWP XAML 编译器调用 `HashForWinMD` 计算程序集指纹。VS 18 的 VCMeta 14.51 只导出 `SHA256HashForWinMD`，接口不匹配时，即使常规 C# 编译已跳过，XAML 仍会反复生成。可在连续两次无改动构建的 MSBuild 二进制日志中检查 `perfXC_FingerprintCheck` 和 `XamlPreCompile`。
+
+本机可以使用 VS 2022 组件 `Microsoft.VisualStudio.Windows.Build.VcMeta` 17.14.36015.10 中的 `vcmeta.dll` 14.44.35109.1。验证微软包签名、包内文件哈希和 DLL 签名后，在 `%LOCALAPPDATA%\OhMyLockScreen\Build\VcMeta\14.44.35109.1\VC\` 下保留 `bin\vcmeta.dll` 和 `bin\amd64\vcmeta.dll`，无需替换 VS 安装目录的文件。这个兼容配置只用于本地 VS 18、SDK 26100 的 UWP Debug 构建。Release、CI、设计时构建和缺少组件的环境沿用原工具链。
+
 ## 版本号规则
 
 - 正式项目默认从当前 `HEAD` 可达的最近本地 Git 标签生成程序集版本，主项目同时设置 MSIX 包版本。

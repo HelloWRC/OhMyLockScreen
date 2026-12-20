@@ -1,4 +1,5 @@
 using System.Reflection;
+using StreamJsonRpc;
 
 namespace OhMyLockScreen.Core.Services.Rpc;
 
@@ -58,7 +59,7 @@ internal class RpcForwarder<TService> : DispatchProxy where TService : class
         {
             if (result == typeof(Task))
             {
-                return (connection, args) => InvokeTaskAsync(connection, args);
+                return (connection, args) => InvokeValueTaskAsync(connection, args).AsTask();
             }
 
             if (result == typeof(ValueTask))
@@ -73,7 +74,7 @@ internal class RpcForwarder<TService> : DispatchProxy where TService : class
         }
 
         private InvokeMethod CreateGenericInvoker<TResult>(bool task) => task
-            ? (connection, args) => InvokeTaskAsync<TResult>(connection, args)
+            ? (connection, args) => InvokeValueTaskAsync<TResult>(connection, args).AsTask()
             : (connection, args) => InvokeValueTaskAsync<TResult>(connection, args);
 
         private async ValueTask<object> StartAsync(RpcConnection connection, object?[] args)
@@ -85,16 +86,32 @@ internal class RpcForwarder<TService> : DispatchProxy where TService : class
             return _invoker.Invoke(session.GetProxy<TService>(), args.AsSpan())!;
         }
 
-        private async Task InvokeTaskAsync(RpcConnection connection, object?[] args) =>
-            await ((Task)await StartAsync(connection, args).ConfigureAwait(false)).ConfigureAwait(false);
+        private async ValueTask InvokeValueTaskAsync(RpcConnection connection, object?[] args)
+        {
+            try
+            {
+                var call = await StartAsync(connection, args).ConfigureAwait(false);
+                var result = call is Task task ? new ValueTask(task) : (ValueTask)call;
+                await result.ConfigureAwait(false);
+            }
+            catch (RemoteMethodNotFoundException error) when (connection.IsPluginService<TService>())
+            {
+                throw new RpcUnavailableException($"插件服务 {typeof(TService).FullName} 当前不可用。", error);
+            }
+        }
 
-        private async Task<TResult> InvokeTaskAsync<TResult>(RpcConnection connection, object?[] args) =>
-            await ((Task<TResult>)await StartAsync(connection, args).ConfigureAwait(false)).ConfigureAwait(false);
-
-        private async ValueTask InvokeValueTaskAsync(RpcConnection connection, object?[] args) =>
-            await ((ValueTask)await StartAsync(connection, args).ConfigureAwait(false)).ConfigureAwait(false);
-
-        private async ValueTask<TResult> InvokeValueTaskAsync<TResult>(RpcConnection connection, object?[] args) =>
-            await ((ValueTask<TResult>)await StartAsync(connection, args).ConfigureAwait(false)).ConfigureAwait(false);
+        private async ValueTask<TResult> InvokeValueTaskAsync<TResult>(RpcConnection connection, object?[] args)
+        {
+            try
+            {
+                var call = await StartAsync(connection, args).ConfigureAwait(false);
+                var result = call is Task<TResult> task ? new ValueTask<TResult>(task) : (ValueTask<TResult>)call;
+                return await result.ConfigureAwait(false);
+            }
+            catch (RemoteMethodNotFoundException error) when (connection.IsPluginService<TService>())
+            {
+                throw new RpcUnavailableException($"插件服务 {typeof(TService).FullName} 当前不可用。", error);
+            }
+        }
     }
 }

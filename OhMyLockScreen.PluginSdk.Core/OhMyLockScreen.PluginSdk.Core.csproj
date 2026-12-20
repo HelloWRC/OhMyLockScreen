@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <NuspecFile>$(MSBuildProjectName).nuspec</NuspecFile>
+    <IncludeBuildOutput>false</IncludeBuildOutput>
+    <!-- 仅面向 PackageReference。宿主程序集只提供 ref 资产，不向 lib 复制运行时实现。 -->
+    <NoWarn>$(NoWarn);NU5131</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../OhMyLockScreen.Core/OhMyLockScreen.Core.csproj" PrivateAssets="all" />
+  </ItemGroup>
+
+  <Target Name="SetSdkPackageProperties" BeforeTargets="_GetOutputItemsFromPack;GenerateNuspec" DependsOnTargets="ResolveGitBuildVersion">
+    <PropertyGroup>
+      <PackageVersion>$(Version)</PackageVersion>
+      <NuspecProperties>version=$(PackageVersion);output=$(TargetDir)</NuspecProperties>
+    </PropertyGroup>
+  </Target>
+</Project>

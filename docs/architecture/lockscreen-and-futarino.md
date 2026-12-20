@@ -7,6 +7,24 @@
 - 两端的依赖注入容器彼此独立。在提供端按 Core 中的接口公开本地服务，在调用端通过 `AddRpcService<T>()` 注册单例转发器。转发器按当前连接选取源生成代理，使长生命周期服务在重连后仍可使用原有的注入对象。详见 [ADR-0007](../adr/0007-futarino-rpc-host.md)。
 - 挂起时保留连接、暂停频谱采集。活动期间意外断线会自动重连一次，失败后等到下次业务调用或应用恢复时再尝试。重连不会重放已提交的请求。退出时主应用在其他服务停止后关闭连接。FutariNo 在断线时取消未完成的工作、释放会话资源并退出。
 
+## 插件的系统集成权限
+
+插件详情中的「使用系统集成权限」显示插件是否获准在 FutariNo 中以全信任方式运行。只有 `ServiceHost` 会加载全信任插件。主应用插件通过 `IFutariNoPluginRpc.RequestFutariNoPluginAsync` 显式申请该权限。安装、扫描、查询状态和调用业务服务都不会触发授权。FutariNo 在已解锁的桌面显示确认框，锁屏时返回 `DesktopRequired`，解锁或重连后不补弹。
+
+- **允许**仅在主应用完整重启后生效。**拒绝**对同一插件包持续有效。**稍后再说**和关闭弹窗只抑制本次主应用运行中的重复请求。FutariNo 通过已核实的主应用进程及其创建时间区分重启和重连。
+- 详情页显示权限状态，选择「管理权限」可请求 FutariNo 打开管理窗口。只有 FutariNo 能确认并重置选择。撤销阻止后续加载，已运行的代码随宿主进程退出而停止。重新授权仍需插件主动申请。
+- 授权按插件 ID 和完整交付内容匹配。清单、入口、依赖、资源的路径或内容改变后均需重新申请。配置、缓存和启停状态不参与匹配。重装相同内容仍沿用已保存的选择，撤销之后重装不会恢复授权。
+
+授权记录、运行副本和全信任插件配置保存在 `%USERPROFILE%\.OhMyLockScreen.FutariNo-<包族名>`。此目录位于 MSIX 的 AppData 虚拟化范围之外，限制性 DACL 只授权当前用户，不向主应用 AppContainer 授权。卸载主应用后该目录可能保留。这个边界不隔离同用户的其他全信任程序或已在 FutariNo 内运行的插件。参见 [Windows AppContainer 访问检查](https://learn.microsoft.com/windows/win32/secauthz/implementing-an-appcontainer)。
+
+FutariNo 从主应用本次启动的启用清单中选取候选插件，独立制作副本并校验摘要，入口和私有依赖均从经过校验的副本加载。跨卷部署时 Windows 可能将 `LocalState` 重定向到 `WpSystem`，所以要先解析系统提供的根路径，再核对源文件的最终路径。依赖另一个全信任插件时，后者也必须获得授权。
+
+## 插件双向 RPC
+
+插件两端共用纯 .NET 契约程序集。调用端用 `AddPluginRpcService<T>(context)` 注入代理，提供端用 `AddPluginRpcTarget<T, TImplementation>(context)` 显式发布接口。初始化阶段只登记服务，依赖远端的工作应等握手完成后再执行。每次重连都重新绑定当前会话的代理和目标。
+
+宿主按插件 ID 和契约全名区分 RPC 方法。对端未授权、加载失败或缺少服务时，调用方收到 `RpcUnavailableException`。管道握手验证主应用进程，不能验证该进程中具体哪个插件发起请求。全信任接口应单独校验每个请求，只公开必要操作。
+
 ## 锁屏与全屏预览退场
 
 - 锁屏页与全屏预览页（`ScenePreviewPage`）共享 `LockScreenDismissalController` 与 `ScenePresenter`。

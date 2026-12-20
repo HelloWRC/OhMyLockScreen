@@ -52,7 +52,7 @@ public abstract class FeatureBase : INotifyPropertyChanged, IDisposable
 /// <summary>提供强类型目标的特性基类，由调用方附加目标。</summary>
 public abstract class FeatureBase<TTarget> : FeatureBase where TTarget : class
 {
-    public TTarget? Target { get; internal set; }
+    public TTarget? Target { get; protected internal set; }
 
     public abstract void Attach(TTarget target);
 

@@ -103,6 +103,14 @@ internal static class RulesetTests
             group.IsReversed = true;
             Check(!evaluator.IsRulesetSatisfied(set) && calls == 1 && group.Rules.All(r => r.State == 2), "Inversions");
         });
+        run("Missing plugin rule settings preserve their discriminator and payload", () =>
+        {
+            var rule = DeserializeFromJson<Rule>("""{"Id":"test.unknown","Settings":{"$type":"test.extra","Value":[1,2]}}""");
+            var copy = ConfigureFileHelper.CopyObject(rule);
+            var json = SerializeToJson(copy);
+            Check(copy.HasMissingSettings && json.Contains("test.extra") && json.Contains("[1,2]"),
+                "Unrecognized rule settings were discarded");
+        });
         run("Plugin settings and missing IDs survive round trip, runtime updates do not dirty scene", () =>
         {
             var settings = new MediaFieldRuleSettings { Field = MediaTextField.Artist };
@@ -297,10 +305,14 @@ internal static class RulesetTests
             Check(sceneEvaluator.IsRulesetSatisfied(hideByRules.Ruleset),
                 "Loaded legacy scene ruleset did not evaluate to expected result");
         });
-        run("Polymorphic rule validation rejects unknown $type, missing resolver, invalid settings JSON, and unannotated RuleRegistryInfo types", () =>
+        run("Rule data with a missing type is preserved, malformed settings and missing resolvers are rejected", () =>
         {
             const string unknownDiscriminatorJson = """{"IsReversed":false,"Id":"classisland.weather.currentWeather","Settings":{"$type":"omls.unknown.rule","WeatherId":21}}""";
-            Throws<JsonException>(() => DeserializeFromJson<Rule>(unknownDiscriminatorJson), "Unknown $type must throw JsonException");
+            var unresolved = DeserializeFromJson<Rule>(unknownDiscriminatorJson);
+            Check(unresolved.HasMissingSettings && SerializeToJson(unresolved).Contains("omls.unknown.rule"),
+                "A known rule ID overwrote an unavailable plugin settings type");
+            const string malformed = """{"Id":"omls.media.field","Settings":{"$type":"omls.media.field","Field":{}}}""";
+            Throws<JsonException>(() => DeserializeFromJson<Rule>(malformed), "Invalid known settings must still fail");
 
             const string scalarSettingsJson = """{"IsReversed":false,"Id":"classisland.weather.currentWeather","Settings":123}""";
             Throws<JsonException>(() => DeserializeFromJson<Rule>(scalarSettingsJson), "Non-object rule settings must throw JsonException");

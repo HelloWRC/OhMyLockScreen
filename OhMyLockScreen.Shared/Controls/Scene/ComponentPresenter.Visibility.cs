@@ -22,6 +22,8 @@ public sealed partial class ComponentPresenter
     private StripeMaskDecorator? _stripeMask;
     private IDecoratorRegistration? _stripeMaskRegistration;
     internal bool IsHiddenInEditor { get; private set; }
+    public Visibility MissingPluginVisibility =>
+        IsEditing && Content == null && Settings != null ? Visibility.Visible : Visibility.Collapsed;
 
     private void OnIsEditingChanged()
     {
@@ -77,6 +79,7 @@ public sealed partial class ComponentPresenter
 
     private void UpdateContentVisibility()
     {
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(MissingPluginVisibility)));
         ClearContentVisibility();
         if (!_isLoaded)
         {

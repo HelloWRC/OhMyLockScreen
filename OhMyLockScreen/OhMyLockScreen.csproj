@@ -47,11 +47,13 @@
     <PackageReference Include="CommunityToolkit.Uwp.Controls.SettingsControls" Version="8.2.251219" />
     <PackageReference Include="CommunityToolkit.Uwp.Lottie" Version="8.2.250604" />
     <PackageReference Include="Jint" Version="4.18.2" />
+    <PackageReference Include="Markdig" Version="0.40.0" />
     <PackageReference Include="ModelContextProtocol" Version="2.4.0" />
     <PackageReference Include="Sentry.Extensions.Hosting" Version="7.1.0" />
     <PackageReference Include="Microsoft.Windows.CsWin32" Version="0.3.298" PrivateAssets="all" />
     <AdditionalFiles Include="Services/Mcp/NativeMethods.txt;Services/Mcp/NativeMethods.json" />
     <ProjectReference Include="..\OhMyLockScreen.Core\OhMyLockScreen.Core.csproj" />
+    <ProjectReference Include="..\OhMyLockScreen.PluginXamlBridge\OhMyLockScreen.PluginXamlBridge.csproj" />
     <ProjectReference Include="..\OhMyLockScreen.Shared\OhMyLockScreen.Shared.csproj" />
     <ProjectReference Include="..\OhMyLockScreen.VideoSurface\OhMyLockScreen.VideoSurface.csproj" />
   </ItemGroup>

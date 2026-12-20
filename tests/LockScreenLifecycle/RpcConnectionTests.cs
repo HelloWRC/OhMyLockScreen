@@ -25,12 +25,13 @@ public partial interface IRpcTestService
     Task<int> WaitAsync(CancellationToken token);
 }
 
-internal static class RpcConnectionTests
+internal static partial class RpcConnectionTests
 {
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(5);
 
     internal static async Task RunAsync(Func<string, Func<Task>, Task> run)
     {
+        await RunPluginTestsAsync(run);
         await run("RPC registration is idempotent, offline and rejects non-contract types", async () =>
         {
             var services = new ServiceCollection();

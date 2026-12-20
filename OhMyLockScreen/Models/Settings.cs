@@ -1,4 +1,5 @@
 using CommunityToolkit.Mvvm.ComponentModel;
+using OhMyLockScreen.Core.Plugins.Market;
 using OhMyLockScreen.Shared.Models.Weather;
 using System.Text.Json.Serialization;
 
@@ -62,6 +63,22 @@ public partial class Settings : ObservableObject
     private bool _autoCheckUpdates = true;
     [ObservableProperty]
     private bool _autoDownloadUpdates = true;
+    [ObservableProperty]
+    private bool _acceptedPluginNotice;
+    private PluginSource[] _pluginSources = [];
+
+    public PluginSource[] PluginSources
+    {
+        get => _pluginSources;
+        set => SetProperty(ref _pluginSources, value?.Where(s => s != null && !string.IsNullOrWhiteSpace(s.Url)).ToArray() ?? []);
+    }
+
+    [ObservableProperty]
+    private DateTimeOffset _lastPluginIndexRefresh;
+    [ObservableProperty]
+    private bool _notifyPluginUpdates = true;
+    [ObservableProperty]
+    private bool _autoUpdatePlugins;
     [ObservableProperty]
     private bool _isDebugOptionsEnabled;
 }

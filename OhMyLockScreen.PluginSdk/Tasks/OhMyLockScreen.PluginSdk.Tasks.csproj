@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>netstandard2.0</TargetFramework>
+    <PlatformTarget>AnyCPU</PlatformTarget>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../OhMyLockScreen.Core/Plugins/PluginAssemblyPolicy.cs" Link="PluginAssemblyPolicy.cs" />
+    <PackageReference Include="YamlDotNet" Version="16.3.0" PrivateAssets="all" />
+  </ItemGroup>
+  <Target Name="ReferenceBuildHost" BeforeTargets="ResolveAssemblyReferences">
+    <PropertyGroup>
+      <_BuildReferences>$([System.IO.Path]::GetDirectoryName('$(NETCoreSdkBundledVersionsProps)'))/ref</_BuildReferences>
+    </PropertyGroup>
+    <ItemGroup>
+      <Reference Include="Microsoft.Build.Framework" HintPath="$(_BuildReferences)/Microsoft.Build.Framework.dll" Private="false" />
+      <Reference Include="Microsoft.Build.Utilities.Core" HintPath="$(_BuildReferences)/Microsoft.Build.Utilities.Core.dll" Private="false" />
+    </ItemGroup>
+  </Target>
+</Project>

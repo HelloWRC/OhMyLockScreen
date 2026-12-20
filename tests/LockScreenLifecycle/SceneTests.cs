@@ -2692,6 +2692,56 @@ internal static class SceneTests
                 "Reloading lost scene metadata.");
         });
 
+        await runAsync("Missing plugin settings, nested nodes and assets survive editing, backup, duplication and export", async () =>
+        {
+            using var fixture = new Fixture();
+            var original = fixture.Service.Create("保留插件配置");
+            using var image = new MemoryStream("plugin-image"u8.ToArray());
+            var blob = await fixture.Blobs.ImportAsync(original.SceneId, image);
+            var path = Path.Combine(fixture.Service.GetSceneDirectory(original.SceneId), "scene.json");
+            File.Copy(path, path + ".bak", true);
+            var childId = Guid.NewGuid();
+            var json = $$$"""
+                {
+                  "Id": "example.box",
+                  "Settings": {
+                    "$type": "example.box.settings",
+                    "Blob": "{{{blob}}}",
+                    "Children": [
+                      { "NodeId": "{{{childId}}}", "Id": "builtin.child" }
+                    ]
+                  },
+                  "Features": [
+                    { "Id": "example.fx", "Settings": { "$type": "example.fx.settings", "Factor": 7 } }
+                  ]
+                }
+                """;
+            using var data = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(json));
+            original.Layers[0].Children.Add(ConfigureFileHelper.LoadConfigUnWrapped<ComponentSettings>(data));
+            ConfigureFileHelper.SaveConfig(path, original);
+            fixture.Service.Reload();
+            var scene = fixture.Service.Load(original.SceneId);
+            var missing = scene.Layers[0].Children.Last();
+            Check(missing.HasMissingSettings && missing.Features.Single().HasMissingSettings
+                && missing.EnumerateChildren().Single().NodeId == childId, "Missing settings triggered backup recovery");
+            scene.Layers[0].Name = "仍可编辑";
+            fixture.Service.QueueSave(scene);
+            fixture.Service.FlushPending();
+            using var archive = new MemoryStream();
+            await fixture.Service.ExportAsync(scene.SceneId, archive);
+            archive.Position = 0;
+            var imported = await fixture.Service.ImportAsync(archive);
+            foreach (var copy in new[] { imported, fixture.Service.Duplicate(scene.SceneId) })
+            {
+                var node = copy.Layers[0].Children.Last();
+                var saved = File.ReadAllText(Path.Combine(fixture.Service.GetSceneDirectory(copy.SceneId), "scene.json"));
+                Check(copy.Layers[0].Name == "仍可编辑" && node.HasMissingSettings &&
+                    node.EnumerateChildren().Single().NodeId != childId && saved.Contains("example.fx.settings") &&
+                    saved.Contains(blob) && File.Exists(fixture.Blobs.GetBlobFilePath(copy.SceneId, blob)),
+                    "A missing plugin lost its nested nodes, custom settings or asset");
+            }
+        });
+
         await runAsync("Countdown image accents resolve in independently copied and imported scenes", async () =>
         {
             using var fixture = new Fixture();

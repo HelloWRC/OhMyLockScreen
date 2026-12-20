@@ -20,12 +20,14 @@
 - 彩蛋入口仅在关于页版权行累计点击十次后静默触发，系统返回时回到关于页。
 - 应用设置页通过 `SettingsPageInfoAttribute` 与 `AddSettingsPage<T>` 注册，由 UWP `Frame` 实例化具有公开无参构造函数的 `SettingsPageBase` 子类。
 - 设置页通过 `SettingsPageBase.OpenDrawer` / `CloseDrawer` 使用 `OhMyLockScreen.Shared` 中的 `DrawerHost`，每个设置窗口拥有独立抽屉。
-- 系统标题栏返回键的优先级：先关闭当前窗口抽屉，再处理设置内容 `Frame`，最后返回根 `Frame`。
+- 系统标题栏返回键依次处理当前窗口抽屉、插件页的单栏详情、设置内容 `Frame` 和根 `Frame`。
+- 插件管理页沿用 ClassIsland 的列表与详情布局。全宽页保留与设置标题对齐的自适应边距，按扣除边距后的可用宽度切换。超过 800 有效像素时左右等宽，窄屏返回列表时保留选中项和搜索词。管理插件源与更新设置使用当前窗口的抽屉。未配置索引时保留本地管理入口，不自动连接 ClassIsland 的插件源。
 
 ## 设置、日志与未处理异常
 
 - 应用设置通过 `SettingsService` 统一管理，依靠 MVVM 属性变更通知自动持久化。
 - 主应用各视图共享一份 `log.app-*.log`。FutariNo 服务宿主和独立编辑器恢复进程各自写入 `log.futarino-*.log`。两端通过 Core 的 `FileLoggerProvider` 写入同一包的 `LocalState/Logs`，沿用相同的坐标脱敏和日志等级策略。
+- 插件在主机构建期间注册，启动阶段与运行阶段共用本进程的日志文件。排查插件源时先看各源的展示、兼容、跳过和合并数量，再按条目序号查 Debug 明细。API 版本不兼容的有效条目仍会展示和缓存，但不能安装、更新或作为新依赖下载。非空索引中没有有效条目时才回退到旧缓存。日志只记录源及镜像主机，不写入签名链接、RPC 参数、授权选择或包摘要。
 - 每个进程启动时仅压缩本前缀下已关闭的日志，按原修改时间保留 30 天。旧版 `log-*.log` 及其归档由主应用维护。解锁延迟、MCP 队列等专用诊断文件仍在原路径。
 - `App` 在构造阶段订阅 `Application.UnhandledException`：
   - 以 `Critical` 级别记录原异常与堆栈（主宿主尚未建立时在建立后补记）；

@@ -1,12 +1,18 @@
 ﻿using System.Diagnostics.CodeAnalysis;
 using CommunityToolkit.Mvvm.ComponentModel;
-using OhMyLockScreen.Shared.Abstractions.Models.FeatureHost;
+using System.Text.Json.Serialization;
+using OhMyLockScreen.Shared.Helpers.Serialization;
 
 namespace OhMyLockScreen.Shared.Abstractions.Models;
 
 public abstract partial class SettingsWithClientSettingsBase<TSettings> : ObservableObject
 {
-    [ObservableProperty] private TSettings? _settings;
+    [ObservableProperty]
+    [property: JsonConverter(typeof(PluginSettingsConverter))]
+    private TSettings? _settings;
+
+    [JsonIgnore]
+    public bool HasMissingSettings => Settings is IMissingPluginSettings;
     
     public T? TryGetSettings<T>() where T : class, TSettings => Settings as T;
 
@@ -34,4 +40,4 @@ public abstract partial class SettingsWithClientSettingsBase<TSettings> : Observ
         Settings = (TSettings)Activator.CreateInstance(type)!;
         return Settings;
     }
-} 
+}

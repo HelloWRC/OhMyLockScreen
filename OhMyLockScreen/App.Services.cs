@@ -1,4 +1,7 @@
 using OhMyLockScreen.Core.Helpers.Serialization;
+using OhMyLockScreen.Core.Abstractions.Services.Plugins;
+using OhMyLockScreen.Core.Plugins;
+using OhMyLockScreen.Services.Plugins;
 using OhMyLockScreen.Shared.Models.Scene;
 using OhMyLockScreen.Core.Services.Logging;
 using OhMyLockScreen.Services.Rules;
@@ -70,26 +73,54 @@ public sealed partial class App
         StartupTelemetry.RecordPreHostStage(StartupTelemetry.StageHostCreateJsonPolymorphic, polyStart);
 
         var settingsPath = GetSettingsPath();
+        // 插件在 Build 期间注册，此时宿主的 ILoggerFactory 还不可用。与后续服务共用同一个日志文件。
+        var fileLogger = new FileLoggerProvider(
+            Path.Combine(ApplicationData.Current.LocalFolder.Path, FileLoggerProvider.DirectoryName),
+            TimeProvider.System, LogSource.App);
         var builder = new HostBuilder()
             .ConfigureLogging(logging =>
             {
                 logging.AddDebug();
                 logging.AddFilter<FileLoggerProvider>(null, FileLoggerProvider.MinimumLevel);
-                logging.Services.AddSingleton<ILoggerProvider>(provider => new FileLoggerProvider(
-                    Path.Combine(ApplicationData.Current.LocalFolder.Path, FileLoggerProvider.DirectoryName),
-                    provider.GetRequiredService<TimeProvider>(), LogSource.App));
+                logging.Services.AddSingleton<ILoggerProvider>(_ => fileLogger);
             })
-            .ConfigureServices(ConfigureServices);
+            .ConfigureServices(ConfigureServices)
+            .ConfigureServices((context, services) => ConfigurePlugins(context, services, fileLogger));
 
-        var sentryPrecheckStart = Stopwatch.GetTimestamp();
-        ConfigureSentryHost(builder, settingsPath);
-        StartupTelemetry.RecordPreHostStage(StartupTelemetry.StageHostCreateSentryPrecheck, sentryPrecheckStart);
+        try
+        {
+            var sentryPrecheckStart = Stopwatch.GetTimestamp();
+            ConfigureSentryHost(builder, settingsPath);
+            StartupTelemetry.RecordPreHostStage(StartupTelemetry.StageHostCreateSentryPrecheck, sentryPrecheckStart);
 
-        var hostBuildStart = Stopwatch.GetTimestamp();
-        var host = builder.Build();
-        StartupTelemetry.RecordPreHostStage(StartupTelemetry.StageHostCreateBuild, hostBuildStart);
-        StartupTelemetry.RecordPreHostStage(StartupTelemetry.StageHostCreate, hostCreateStart);
-        return host;
+            var hostBuildStart = Stopwatch.GetTimestamp();
+            var host = builder.Build();
+            StartupTelemetry.RecordPreHostStage(StartupTelemetry.StageHostCreateBuild, hostBuildStart);
+            StartupTelemetry.RecordPreHostStage(StartupTelemetry.StageHostCreate, hostCreateStart);
+            return host;
+        }
+        catch
+        {
+            fileLogger.Dispose();
+            throw;
+        }
+    }
+
+    private static void ConfigurePlugins(HostBuilderContext context, IServiceCollection services, ILoggerProvider logging)
+    {
+        var catalog = new PluginCatalog(ApplicationData.Current.LocalFolder.Path,
+            logging.CreateLogger(typeof(PluginCatalog).FullName!));
+        services.AddSingleton(catalog);
+        services.AddSingleton<PluginMarketService>();
+        services.AddSettingsPage<PluginsSettingsPage>();
+        services.AddRpcService<IFutariNoPluginRpc>();
+        catalog.PrepareStartup();
+        var resources = logging.CreateLogger(typeof(PluginXamlResources).FullName!);
+        PluginLoader.Initialize(context, services, catalog.Plugins, catalog.ConfigsPath, false,
+            (assembly, plugin) => PluginXamlResources.Register(plugin.Manifest.Id, plugin.DirectoryPath, assembly, resources),
+            assembly => PluginXamlResources.Unregister(assembly, resources),
+            AutoJsonPolymorphicRegistrationHelper.DiscoverAndRegisterForAssembly,
+            logging.CreateLogger(typeof(PluginLoader).FullName!));
     }
 
     private static void ConfigureServices(HostBuilderContext context, IServiceCollection services)

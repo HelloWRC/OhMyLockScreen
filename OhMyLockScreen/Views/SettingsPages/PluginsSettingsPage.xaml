@@ -1,0 +1,647 @@
+<!-- Adapted from ClassIsland PluginsSettingsPage and ListDetailView, GPL-3.0. -->
+<settings:SettingsPageBase
+    x:Class="OhMyLockScreen.Views.SettingsPages.PluginsSettingsPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:icons="using:FluentIcons.Uwp"
+    xmlns:muxc="using:Microsoft.UI.Xaml.Controls"
+    xmlns:settings="using:OhMyLockScreen.Shared.Abstractions.Controls"
+    xmlns:vm="using:OhMyLockScreen.ViewModels"
+    xmlns:pages="using:OhMyLockScreen.Views.SettingsPages"
+    xmlns:ui="using:OhMyLockScreen.Shared.Controls.UI"
+    xmlns:plugins="using:OhMyLockScreen.Controls.Plugins"
+    xmlns:toolkit="using:CommunityToolkit.WinUI.Controls">
+    <settings:SettingsPageBase.Resources>
+        <Style x:Key="PluginCaption" TargetType="TextBlock" BasedOn="{StaticResource CaptionTextBlockStyle}">
+            <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+        </Style>
+        <DataTemplate x:Key="TabHeader">
+            <TextBlock Text="{Binding}" Style="{StaticResource BodyTextBlockStyle}" />
+        </DataTemplate>
+        <Style x:Key="PluginTabs" TargetType="Pivot" BasedOn="{StaticResource DefaultPivotStyle}">
+            <Setter Property="Height" Value="48" />
+            <Setter Property="IsHeaderItemsCarouselEnabled" Value="False" />
+            <Setter Property="HeaderTemplate" Value="{StaticResource TabHeader}" />
+        </Style>
+        <Style x:Key="PluginTableRow" TargetType="ListViewItem" BasedOn="{StaticResource DefaultListViewItemStyle}">
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="Padding" Value="12,4" />
+        </Style>
+        <Style x:Key="PluginListItem" TargetType="ListViewItem" BasedOn="{StaticResource PluginTableRow}">
+            <Setter Property="Padding" Value="12,8" />
+        </Style>
+        <DataTemplate x:DataType="vm:PluginItemViewModel" x:Key="PluginIcon">
+            <Grid>
+                <icons:FluentIcon
+                    Icon="Apps" FontSize="26"
+                    Visibility="{x:Bind HasIcon, Converter={StaticResource BooleanVisibilityConverter}, ConverterParameter=Inverse}" />
+                <Image Stretch="Uniform" Visibility="{x:Bind HasIcon, Converter={StaticResource BooleanVisibilityConverter}}">
+                    <Image.Source>
+                        <BitmapImage UriSource="{x:Bind Icon}" DecodePixelWidth="128" />
+                    </Image.Source>
+                </Image>
+            </Grid>
+        </DataTemplate>
+        <Style x:Key="PluginRoundAction" TargetType="Button" BasedOn="{StaticResource AccentButtonStyle}">
+            <Setter Property="Width" Value="28" />
+            <Setter Property="Height" Value="28" />
+            <Setter Property="MinWidth" Value="0" />
+            <Setter Property="MinHeight" Value="0" />
+            <Setter Property="CornerRadius" Value="14" />
+            <Setter Property="Padding" Value="0" />
+        </Style>
+        <Style x:Key="PluginFlatAction" TargetType="Button" BasedOn="{StaticResource DefaultButtonStyle}">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Padding" Value="8,4" />
+        </Style>
+        <DataTemplate x:Key="UpdateSettingsDrawer" x:DataType="pages:PluginsSettingsPage">
+            <ScrollViewer Width="320" Margin="16" Loaded="OnDrawerLoaded">
+                <StackPanel Spacing="4">
+                    <Grid Margin="0,0,0,8">
+                        <TextBlock Text="插件更新设置" Style="{StaticResource SubtitleTextBlockStyle}" VerticalAlignment="Center" />
+                        <Button HorizontalAlignment="Right" Style="{StaticResource EditorToolbarIconButtonStyle}"
+                                Click="OnCloseDrawer" AutomationProperties.Name="关闭">
+                            <icons:FluentIcon Icon="Dismiss" FontSize="16" />
+                        </Button>
+                    </Grid>
+                    <CheckBox Content="插件有更新时通知我" IsChecked="{x:Bind Settings.NotifyPluginUpdates, Mode=TwoWay}" />
+                    <CheckBox Content="自动更新插件" IsChecked="{x:Bind Settings.AutoUpdatePlugins, Mode=TwoWay}" />
+                </StackPanel>
+            </ScrollViewer>
+        </DataTemplate>
+        <DataTemplate x:Key="PluginSourcesDrawer" x:DataType="pages:PluginsSettingsPage">
+            <Grid Width="500" Margin="16" Loaded="OnDrawerLoaded" RowSpacing="8">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+                <StackPanel Spacing="8">
+                    <Grid>
+                        <TextBlock Text="管理插件源" Style="{StaticResource SubtitleTextBlockStyle}" VerticalAlignment="Center" />
+                        <Button HorizontalAlignment="Right" Style="{StaticResource EditorToolbarIconButtonStyle}"
+                                Click="OnCloseDrawer" AutomationProperties.Name="关闭">
+                            <icons:FluentIcon Icon="Dismiss" FontSize="16" />
+                        </Button>
+                    </Grid>
+                    <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,8,0,0">
+                        <icons:FluentIcon Icon="Link" FontSize="16" />
+                        <TextBlock Text="自定义插件源" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" Spacing="4">
+                        <Button Click="OnAddSource" Style="{StaticResource PluginFlatAction}">
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                <icons:FluentIcon Icon="Add" FontSize="16" />
+                                <TextBlock Text="添加" />
+                            </StackPanel>
+                        </Button>
+                        <Button Click="OnDeleteSource" Style="{StaticResource PluginFlatAction}">
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                <icons:FluentIcon Icon="Delete" FontSize="16" />
+                                <TextBlock Text="删除" />
+                            </StackPanel>
+                        </Button>
+                    </StackPanel>
+                </StackPanel>
+                <Border Grid.Row="1" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                        BorderThickness="1" CornerRadius="{ThemeResource ControlCornerRadius}">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+                        <Grid Padding="12,8" Background="{ThemeResource ControlFillColorDefaultBrush}" ColumnSpacing="8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="4*" />
+                                <ColumnDefinition Width="*" MinWidth="96" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="URL" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                            <TextBlock Grid.Column="1" Text="镜像" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                        </Grid>
+                        <ListView x:Name="SourceList" Grid.Row="1" SelectionMode="Single" ItemsSource="{x:Bind Sources}"
+                                  ItemContainerStyle="{StaticResource PluginTableRow}"
+                                  AutomationProperties.Name="自定义插件源">
+                            <ListView.ItemTemplate>
+                                <DataTemplate x:DataType="vm:PluginSourceEditor">
+                                    <Grid ColumnSpacing="8" GotFocus="OnSourceFocus">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="4*" />
+                                            <ColumnDefinition Width="*" MinWidth="96" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBox Text="{x:Bind Url, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                 PlaceholderText="索引 ZIP 地址" InputScope="Url" AutomationProperties.Name="插件源地址" />
+                                        <ComboBox Grid.Column="1" HorizontalAlignment="Stretch" PlaceholderText="默认"
+                                                  AutomationProperties.Name="镜像" ItemsSource="{x:Bind Mirrors}"
+                                                  IsEnabled="{x:Bind HasMirrors}" SelectedItem="{x:Bind Mirror, Mode=TwoWay}" />
+                                    </Grid>
+                                </DataTemplate>
+                            </ListView.ItemTemplate>
+                        </ListView>
+                    </Grid>
+                </Border>
+                <StackPanel Grid.Row="2" Spacing="6">
+                    <TextBlock Text="同一个插件出现在多个源时，优先使用排在前面的来源。" Style="{StaticResource PluginCaption}" />
+                    <Button Content="保存并刷新" Click="OnSaveSources" Style="{StaticResource AccentButtonStyle}" />
+                </StackPanel>
+            </Grid>
+        </DataTemplate>
+        <DataTemplate x:Key="PluginDetails" x:DataType="vm:PluginItemViewModel">
+            <Grid Loaded="OnDetailsLoaded" Unloaded="OnDetailsUnloaded">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+                <StackPanel Margin="0,0,0,4">
+                    <Grid ColumnSpacing="12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <ContentControl
+                            Width="52" Height="52" VerticalAlignment="Top"
+                            HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"
+                            Content="{x:Bind}" ContentTemplate="{StaticResource PluginIcon}" />
+                        <StackPanel Grid.Column="1" Spacing="4" VerticalAlignment="Center">
+                            <toolkit:WrapPanel Orientation="Horizontal">
+                                <TextBlock Text="{x:Bind Manifest.Name}" Margin="0,0,10,0"
+                                           Style="{StaticResource SubtitleTextBlockStyle}"
+                                           TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind Metadata}" />
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Spacing="4">
+                                    <icons:FluentIcon Icon="CheckmarkCircle" FontSize="14"
+                                        Foreground="{ThemeResource SystemFillColorSuccessBrush}"
+                                        Visibility="{x:Bind IsLoaded, Converter={StaticResource BooleanVisibilityConverter}}" />
+                                    <icons:FluentIcon Icon="ErrorCircle" FontSize="14"
+                                        Foreground="{ThemeResource SystemFillColorCriticalBrush}"
+                                        Visibility="{x:Bind HasError, Converter={StaticResource BooleanVisibilityConverter}}" />
+                                    <TextBlock Text="{x:Bind Status}" Style="{StaticResource PluginCaption}" />
+                                </StackPanel>
+                            </toolkit:WrapPanel>
+                            <toolkit:WrapPanel Orientation="Horizontal">
+                                <TextBlock Text="{x:Bind PublisherAndVersion}" Style="{StaticResource PluginCaption}"
+                                           VerticalAlignment="Center" IsTextSelectionEnabled="True" />
+                                <HyperlinkButton Content="项目主页" Click="OnWebsite" Margin="12,0,0,0"
+                                                 MinHeight="20" FontSize="12" Padding="0" ToolTipService.ToolTip="{x:Bind Manifest.Url}"
+                                                 Visibility="{x:Bind HasWebsite, Converter={StaticResource BooleanVisibilityConverter}}" />
+                                <StackPanel Orientation="Horizontal" Spacing="4" Margin="12,0,0,0" VerticalAlignment="Center"
+                                            ToolTipService.ToolTip="{x:Bind Statistics}"
+                                            Visibility="{x:Bind HasMarket, Converter={StaticResource BooleanVisibilityConverter}}">
+                                    <icons:FluentIcon Icon="ArrowDownload" FontSize="14" />
+                                    <TextBlock Text="{x:Bind DownloadCountText}" Style="{StaticResource PluginCaption}" />
+                                    <icons:FluentIcon Icon="Star" FontSize="14" Margin="4,0,0,0" />
+                                    <TextBlock Text="{x:Bind StarCountText}" Style="{StaticResource PluginCaption}" />
+                                </StackPanel>
+                            </toolkit:WrapPanel>
+                        </StackPanel>
+                        <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Spacing="8">
+                            <Button Content="安装" Click="OnInstallFromMarket" Style="{StaticResource AccentButtonStyle}"
+                                    Visibility="{x:Bind ShowInstallButton, Converter={StaticResource BooleanVisibilityConverter}}"
+                                    IsEnabled="{x:Bind IsInstallActionEnabled, Mode=OneWay}" />
+                            <ToggleSwitch MinWidth="0" OnContent="" OffContent="" IsOn="{x:Bind IsEnabled}"
+                                          IsEnabled="{x:Bind CanToggle}" Toggled="OnEnabledToggled"
+                                          ToolTipService.ToolTip="启用插件" AutomationProperties.Name="启用插件"
+                                          Visibility="{x:Bind IsInstalled, Converter={StaticResource BooleanVisibilityConverter}}" />
+                            <Button AutomationProperties.Name="更多选项" ToolTipService.ToolTip="更多选项…"
+                                    Style="{StaticResource EditorToolbarIconButtonStyle}"
+                                    Visibility="{x:Bind IsInstalled, Converter={StaticResource BooleanVisibilityConverter}}">
+                                <icons:FluentIcon Icon="MoreHorizontal" FontSize="16" />
+                                <Button.Flyout>
+                                    <MenuFlyout>
+                                        <MenuFlyoutItem Text="打包插件" Click="OnExport" DataContext="{x:Bind}">
+                                            <MenuFlyoutItem.Icon>
+                                                <icons:FluentIcon Icon="Box" />
+                                            </MenuFlyoutItem.Icon>
+                                        </MenuFlyoutItem>
+                                        <MenuFlyoutSeparator />
+                                        <MenuFlyoutItem Text="打开插件文件夹…" Click="OnOpenPluginFolder" DataContext="{x:Bind}">
+                                            <MenuFlyoutItem.Icon>
+                                                <icons:FluentIcon Icon="FolderOpen" />
+                                            </MenuFlyoutItem.Icon>
+                                        </MenuFlyoutItem>
+                                        <MenuFlyoutItem Text="打开配置文件夹…" Click="OnOpenConfigFolder" DataContext="{x:Bind}">
+                                            <MenuFlyoutItem.Icon>
+                                                <icons:FluentIcon Icon="DocumentFolder" />
+                                            </MenuFlyoutItem.Icon>
+                                        </MenuFlyoutItem>
+                                        <MenuFlyoutSeparator />
+                                        <MenuFlyoutItem Text="{x:Bind RemoveLabel}" Click="OnRemovePlugin" DataContext="{x:Bind}">
+                                            <MenuFlyoutItem.Icon>
+                                                <icons:FluentIcon Icon="{x:Bind RemoveIcon}" />
+                                            </MenuFlyoutItem.Icon>
+                                        </MenuFlyoutItem>
+                                    </MenuFlyout>
+                                </Button.Flyout>
+                            </Button>
+                        </StackPanel>
+                    </Grid>
+                    <muxc:InfoBar Margin="0,12,0,0" Severity="Warning" IsClosable="False"
+                                  Title="API 版本不兼容" Message="{x:Bind ApiIncompatibilityReason}"
+                                  IsOpen="{x:Bind IsApiIncompatible}"
+                                  Visibility="{x:Bind IsApiIncompatible, Converter={StaticResource BooleanVisibilityConverter}}" />
+                    <toolkit:WrapPanel Orientation="Horizontal" Margin="0,12,0,0"
+                                       Visibility="{x:Bind ShowPendingActions, Converter={StaticResource BooleanVisibilityConverter}}">
+                        <Button Content="更新" Click="OnInstallFromMarket" Style="{StaticResource AccentButtonStyle}"
+                                Visibility="{x:Bind CanUpdate, Converter={StaticResource BooleanVisibilityConverter}}"
+                                IsEnabled="{x:Bind IsInstallActionEnabled, Mode=OneWay}" />
+                        <Button Content="重启以应用更改" Click="OnRestart" Style="{StaticResource AccentButtonStyle}"
+                                Visibility="{x:Bind RequiresRestart, Converter={StaticResource BooleanVisibilityConverter}}" />
+                        <Button Content="撤销移除" Click="OnRemovePlugin" Margin="8,0,0,0"
+                                Visibility="{x:Bind IsUninstalling, Converter={StaticResource BooleanVisibilityConverter}}" />
+                    </toolkit:WrapPanel>
+                    <ProgressBar
+                        Margin="0,12,0,0" Maximum="1" Value="{x:Bind DownloadProgress, Mode=OneWay}"
+                        Visibility="{x:Bind IsDownloading, Mode=OneWay, Converter={StaticResource BooleanVisibilityConverter}}" />
+                    <muxc:InfoBar
+                        Margin="0,12,0,0" Visibility="{x:Bind HasDownloadError, Mode=OneWay, Converter={StaticResource BooleanVisibilityConverter}}"
+                        Severity="Error" Title="无法安装插件" Message="{x:Bind DownloadError, Mode=OneWay}"
+                        IsOpen="{x:Bind HasDownloadError, Mode=OneWay}">
+                        <muxc:InfoBar.ActionButton>
+                            <HyperlinkButton Content="更换插件镜像源" Click="OnManageSources" />
+                        </muxc:InfoBar.ActionButton>
+                    </muxc:InfoBar>
+                    <toolkit:WrapPanel Orientation="Horizontal" Margin="0,12,0,0"
+                                       Visibility="{x:Bind HasFutariNo, Converter={StaticResource BooleanVisibilityConverter}}">
+                        <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center" Margin="0,0,10,0">
+                            <icons:FluentIcon Icon="Shield" FontSize="16" />
+                            <TextBlock Text="使用系统集成权限" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                        </StackPanel>
+                        <TextBlock Text="{x:Bind Authorization, Mode=OneWay}" TextWrapping="Wrap" VerticalAlignment="Center"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                        <HyperlinkButton Content="管理权限" Click="OnManageAuthorization" Margin="12,0,0,0" Padding="0" MinHeight="24"
+                                         IsEnabled="{x:Bind CanManageAuthorization, Mode=OneWay}" />
+                    </toolkit:WrapPanel>
+                </StackPanel>
+
+                <Pivot Grid.Row="1" Style="{StaticResource PluginTabs}" AutomationProperties.Name="插件信息"
+                       ItemsSource="{x:Bind DetailTabs}" SelectedIndex="{x:Bind DetailTabIndex, Mode=TwoWay}" />
+                <Grid Grid.Row="2">
+                    <plugins:PluginReadme
+                        Text="{x:Bind Readme, Mode=OneWay}" DocumentUri="{x:Bind ReadmeUri}"
+                        IsLoading="{x:Bind IsLoadingReadme, Mode=OneWay}"
+                        Visibility="{x:Bind ShowOverview, Mode=OneWay, Converter={StaticResource BooleanVisibilityConverter}}" />
+                    <ScrollViewer
+                        Margin="6,4,0,0" HorizontalContentAlignment="Stretch"
+                        Visibility="{x:Bind ShowError, Mode=OneWay, Converter={StaticResource BooleanVisibilityConverter}}">
+                        <TextBlock Text="{x:Bind Error}" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
+                    </ScrollViewer>
+                    <Grid Visibility="{x:Bind ShowDependencies, Mode=OneWay, Converter={StaticResource BooleanVisibilityConverter}}">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+                        <Grid Padding="12,8" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="80" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="插件 ID" FontWeight="SemiBold" />
+                            <TextBlock Grid.Column="1" Text="必选？" FontWeight="SemiBold" HorizontalAlignment="Center" />
+                        </Grid>
+                        <ListView
+                            Grid.Row="1" SelectionMode="None" ItemsSource="{x:Bind Manifest.Dependencies}"
+                            ItemContainerStyle="{StaticResource PluginTableRow}"
+                            HorizontalContentAlignment="Stretch" AutomationProperties.Name="插件依赖项">
+                            <ListView.ItemTemplate>
+                                <DataTemplate xmlns:pluginModels="using:OhMyLockScreen.Core.Plugins" x:DataType="pluginModels:PluginDependency">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="80" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock
+                                            Text="{x:Bind Id}" VerticalAlignment="Center" TextWrapping="Wrap"
+                                            IsTextSelectionEnabled="True" ToolTipService.ToolTip="{x:Bind Version}" />
+                                        <CheckBox
+                                            Grid.Column="1" MinWidth="0" HorizontalAlignment="Center"
+                                            IsChecked="{x:Bind IsRequired}" IsHitTestVisible="False" IsTabStop="False"
+                                            AutomationProperties.Name="必选" />
+                                    </Grid>
+                                </DataTemplate>
+                            </ListView.ItemTemplate>
+                        </ListView>
+                    </Grid>
+                </Grid>
+            </Grid>
+        </DataTemplate>
+    </settings:SettingsPageBase.Resources>
+    <Grid Style="{StaticResource SettingsContentPanelStyle}">
+        <VisualStateManager.VisualStateGroups>
+            <VisualStateGroup x:Name="PaneLayout">
+                <VisualState x:Name="Wide" />
+                <VisualState x:Name="CompactList">
+                    <VisualState.Setters>
+                        <Setter Target="ListPane.(Grid.ColumnSpan)" Value="2" />
+                        <Setter Target="DetailsPane.Visibility" Value="Collapsed" />
+                    </VisualState.Setters>
+                </VisualState>
+                <VisualState x:Name="CompactDetails">
+                    <VisualState.Setters>
+                        <Setter Target="ListPane.Visibility" Value="Collapsed" />
+                        <Setter Target="DetailsPane.(Grid.Column)" Value="0" />
+                        <Setter Target="DetailsPane.(Grid.ColumnSpan)" Value="2" />
+                        <Setter Target="DetailsPane.Margin" Value="0" />
+                        <Setter Target="DetailHeader.Visibility" Value="Visible" />
+                    </VisualState.Setters>
+                </VisualState>
+            </VisualStateGroup>
+        </VisualStateManager.VisualStateGroups>
+        <ContentDialog x:Name="RestartDialog" Title="需要重启" PrimaryButtonText="重启" CloseButtonText="取消"
+                       DefaultButton="Close">
+            <TextBlock Text="插件更改将在重启 OhMyLockScreen 后生效。要现在重启吗？" TextWrapping="Wrap" />
+        </ContentDialog>
+        <ContentDialog x:Name="InstallDialog" Title="确认安装插件" PrimaryButtonText="安装"
+                       CloseButtonText="取消" DefaultButton="Close">
+            <StackPanel MaxWidth="440" Spacing="10">
+                <ScrollViewer MaxHeight="400" HorizontalContentAlignment="Stretch">
+                    <ItemsControl x:Name="InstallPreview">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="pages:PluginInstallPreview">
+                                <Border Padding="12" Margin="0,0,0,8" CornerRadius="8" BorderThickness="1"
+                                        Background="{ThemeResource ControlFillColorDefaultBrush}"
+                                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}">
+                                    <Grid ColumnSpacing="12">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="48" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Grid Width="48" Height="48" VerticalAlignment="Top">
+                                            <icons:FluentIcon Icon="Apps" FontSize="28"
+                                                Visibility="{x:Bind HasIcon, Converter={StaticResource BooleanVisibilityConverter}, ConverterParameter=Inverse}" />
+                                            <Image Source="{x:Bind Icon}" Stretch="Uniform" />
+                                        </Grid>
+                                        <StackPanel Grid.Column="1" Spacing="2">
+                                            <Grid ColumnSpacing="8">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Text="{x:Bind Name}" FontSize="16" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                                <TextBlock Grid.Column="1" Text="{x:Bind Version}" Style="{StaticResource PluginCaption}" VerticalAlignment="Center" />
+                                            </Grid>
+                                            <TextBlock Text="{x:Bind Details}" Style="{StaticResource PluginCaption}" />
+                                            <TextBlock Text="{x:Bind Description}" Style="{StaticResource PluginCaption}" />
+                                        </StackPanel>
+                                    </Grid>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </ScrollViewer>
+                <TextBlock x:Name="PreviewWarnings" TextWrapping="Wrap" />
+                <Border Padding="10" CornerRadius="6" Background="{ThemeResource SystemFillColorCautionBackgroundBrush}">
+                    <Grid>
+                        <icons:FluentIcon Icon="Warning" FontSize="16" HorizontalAlignment="Left" />
+                        <TextBlock Text="安装未知来源的插件可能存在风险。" Margin="24,0,0,0" TextWrapping="Wrap" FontWeight="SemiBold" />
+                    </Grid>
+                </Border>
+            </StackPanel>
+        </ContentDialog>
+
+        <ScrollViewer x:Name="Notice" Margin="12" HorizontalContentAlignment="Center" VerticalContentAlignment="Center">
+            <StackPanel MaxWidth="320" HorizontalAlignment="Center" VerticalAlignment="Center">
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Spacing="16">
+                    <Image Source="ms-appx:///Assets/Logo.png" Width="75" Height="75" />
+                    <icons:FluentIcon Icon="Add" FontSize="25" VerticalAlignment="Center" />
+                    <icons:FluentIcon Icon="AppsAddIn" FontSize="75" VerticalAlignment="Center" />
+                </StackPanel>
+                <TextBlock Text="插件" Margin="0,8,0,0" TextAlignment="Center" Style="{StaticResource SubtitleTextBlockStyle}" />
+                <TextBlock Margin="0,6,0,0" TextAlignment="Center" TextWrapping="Wrap"
+                           Text="欢迎使用插件！插件可以扩展 OhMyLockScreen 的功能，比如添加一个锁屏组件，或者和其他软件联动。" />
+                <Border Margin="0,8,0,0" Background="{ThemeResource SystemFillColorCautionBackgroundBrush}" Padding="8" CornerRadius="4">
+                    <StackPanel Spacing="4">
+                        <icons:FluentIcon Icon="Warning" FontSize="18" HorizontalAlignment="Center" />
+                        <TextBlock TextAlignment="Center" TextWrapping="Wrap"
+                                   Text="插件能以 OhMyLockScreen 的身份访问数据和系统资源。部分插件还会申请使用系统集成权限，届时会单独询问你。允许后，插件可使用你的 Windows 帐户权限访问文件、运行程序和更改系统设置。请只安装来自可信开发者的插件，市场中的插件也可能存在风险。" />
+                    </StackPanel>
+                </Border>
+                <Button Margin="0,16,0,0" HorizontalAlignment="Center" Style="{StaticResource AccentButtonStyle}" Click="OnAcceptNotice">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <icons:FluentIcon Icon="Checkmark" FontSize="16" />
+                        <TextBlock Text="同意并开始使用插件" />
+                    </StackPanel>
+                </Button>
+            </StackPanel>
+        </ScrollViewer>
+        <Grid x:Name="Management" Visibility="Collapsed" Background="Transparent" AllowDrop="True"
+              DragEnter="OnDragEnterPackages" DragOver="OnDragOverPackages"
+              DragLeave="OnDragLeavePackages" Drop="OnDropPackages">
+            <Grid x:Name="LayoutRoot" SizeChanged="OnLayoutSizeChanged">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <Grid x:Name="ListPane">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+                    <StackPanel>
+                        <Grid Margin="4,0">
+                            <TextBox x:Name="SearchBox" PlaceholderText="搜索插件…" Padding="30,5,8,5"
+                                     AutomationProperties.Name="搜索插件" TextChanged="OnSearchChanged" KeyDown="OnSearchKeyDown" />
+                            <icons:FluentIcon Icon="Search" FontSize="16" Margin="8,0,0,0"
+                                              VerticalAlignment="Center" HorizontalAlignment="Left" IsHitTestVisible="False" />
+                        </Grid>
+                        <Grid Margin="0,0,4,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <Pivot x:Name="Category" Style="{StaticResource PluginTabs}" SelectedIndex="1"
+                                   AutomationProperties.Name="插件分类" SelectionChanged="OnCategoryChanged">
+                                <PivotItem Header="市场" />
+                                <PivotItem Header="已安装" />
+                            </Pivot>
+                            <Button Grid.Column="1" x:Name="RefreshButton" Click="OnRefresh" Style="{StaticResource PluginFlatAction}"
+                                    AutomationProperties.Name="刷新插件源" VerticalAlignment="Center">
+                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                    <icons:FluentIcon Icon="ArrowClockwise" FontSize="16" />
+                                    <TextBlock Text="刷新" />
+                                </StackPanel>
+                            </Button>
+                            <Button Grid.Column="2" Style="{StaticResource EditorToolbarIconButtonStyle}"
+                                    AutomationProperties.Name="更多选项" ToolTipService.ToolTip="更多选项…" VerticalAlignment="Center">
+                                <icons:FluentIcon Icon="MoreHorizontal" FontSize="16" />
+                                <Button.Flyout>
+                                    <MenuFlyout>
+                                        <MenuFlyoutItem Text="从缓存重载插件源" Click="OnReadCache">
+                                            <MenuFlyoutItem.Icon>
+                                                <icons:FluentIcon Icon="ArrowClockwise" />
+                                            </MenuFlyoutItem.Icon>
+                                        </MenuFlyoutItem>
+                                        <MenuFlyoutItem Text="管理插件源…" Click="OnManageSources">
+                                            <MenuFlyoutItem.Icon>
+                                                <icons:FluentIcon Icon="Link" />
+                                            </MenuFlyoutItem.Icon>
+                                        </MenuFlyoutItem>
+                                        <MenuFlyoutItem Text="插件更新设置…" Click="OnUpdateSettings">
+                                            <MenuFlyoutItem.Icon>
+                                                <icons:FluentIcon Icon="Settings" />
+                                            </MenuFlyoutItem.Icon>
+                                        </MenuFlyoutItem>
+                                        <MenuFlyoutItem Text="更新全部已启用的插件" Click="OnUpdateAll">
+                                            <MenuFlyoutItem.Icon>
+                                                <icons:FluentIcon Icon="ArrowSync" />
+                                            </MenuFlyoutItem.Icon>
+                                        </MenuFlyoutItem>
+                                        <MenuFlyoutSeparator />
+                                        <MenuFlyoutItem Text="从本地安装…" Click="OnPickPackages">
+                                            <MenuFlyoutItem.Icon>
+                                                <icons:FluentIcon Icon="DocumentAdd" />
+                                            </MenuFlyoutItem.Icon>
+                                        </MenuFlyoutItem>
+                                        <MenuFlyoutSeparator />
+                                        <MenuFlyoutItem Text="打开插件文件夹…" Click="OnOpenRootFolder">
+                                            <MenuFlyoutItem.Icon>
+                                                <icons:FluentIcon Icon="FolderOpen" />
+                                            </MenuFlyoutItem.Icon>
+                                        </MenuFlyoutItem>
+                                    </MenuFlyout>
+                                </Button.Flyout>
+                            </Button>
+                        </Grid>
+                        <ProgressBar x:Name="OperationProgress" Height="3" Maximum="1" Visibility="Collapsed" />
+                        <muxc:InfoBar x:Name="ErrorNotice" Severity="Warning" IsClosable="True" />
+                    </StackPanel>
+                    <ListView x:Name="PluginList" Grid.Row="1" SelectionMode="Single" IsItemClickEnabled="True"
+                              ItemContainerStyle="{StaticResource PluginListItem}"
+                              ItemClick="OnPluginClick" SelectionChanged="OnPluginSelectionChanged" AutomationProperties.Name="插件列表">
+                        <ListView.ItemTemplate>
+                            <DataTemplate x:DataType="vm:PluginItemViewModel">
+                                <Grid ColumnSpacing="6" RowSpacing="2" Opacity="{x:Bind RowOpacity}" MinHeight="50">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="48" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                    </Grid.RowDefinitions>
+                                    <ContentControl Grid.RowSpan="2" Width="48" Height="48" VerticalAlignment="Center"
+                                                    HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"
+                                                    Content="{x:Bind}" ContentTemplate="{StaticResource PluginIcon}" />
+                                    <TextBlock Grid.Column="1" FontSize="16" FontWeight="Medium" Text="{x:Bind Manifest.Name}"
+                                               TextWrapping="Wrap" ToolTipService.ToolTip="{x:Bind Metadata}"
+                                               AutomationProperties.HelpText="{x:Bind Status}" />
+                                    <TextBlock Grid.Column="1" Grid.Row="1" Text="{x:Bind Manifest.Description}"
+                                               FontSize="12" TextWrapping="Wrap" />
+                                    <toolkit:WrapPanel Grid.Column="2" HorizontalAlignment="Right" VerticalAlignment="Top"
+                                                       Orientation="Horizontal" MaxWidth="136">
+                                        <StackPanel Orientation="Horizontal" Spacing="2" ToolTipService.ToolTip="下载量">
+                                            <icons:FluentIcon Icon="ArrowDownload" FontSize="16" />
+                                            <TextBlock Text="{x:Bind DownloadCountText}" FontSize="12" />
+                                        </StackPanel>
+                                        <StackPanel Orientation="Horizontal" Spacing="2" Margin="4,0,0,0" ToolTipService.ToolTip="Stars">
+                                            <icons:FluentIcon Icon="Star" FontSize="16" />
+                                            <TextBlock Text="{x:Bind StarCountText}" FontSize="12" />
+                                        </StackPanel>
+                                        <icons:FluentIcon Icon="Delete" Margin="3,0,0,0" FontSize="16"
+                                                          ToolTipService.ToolTip="此插件将在重启后被移除。"
+                                                          Foreground="{ThemeResource SystemFillColorCautionBrush}"
+                                                          Visibility="{x:Bind IsUninstalling, Converter={StaticResource BooleanVisibilityConverter}}" />
+                                        <icons:FluentIcon Icon="ArrowClockwise" Margin="3,0,0,0" FontSize="16"
+                                                          ToolTipService.ToolTip="插件需要重启以应用更改。"
+                                                          Foreground="{ThemeResource SystemFillColorCautionBrush}"
+                                                          Visibility="{x:Bind RequiresRestart, Converter={StaticResource BooleanVisibilityConverter}}" />
+                                        <icons:FluentIcon Icon="ErrorCircle" Margin="3,0,0,0" FontSize="16"
+                                                          ToolTipService.ToolTip="加载此插件时出现错误。"
+                                                          Foreground="{ThemeResource SystemFillColorCriticalBrush}"
+                                                          Visibility="{x:Bind HasError, Converter={StaticResource BooleanVisibilityConverter}}" />
+                                        <icons:FluentIcon Icon="ArrowSync" Margin="3,0,0,0" FontSize="16"
+                                                          ToolTipService.ToolTip="更新可用。"
+                                                          Visibility="{x:Bind HasUpdate, Converter={StaticResource BooleanVisibilityConverter}}" />
+                                        <icons:FluentIcon Icon="CheckmarkCircle" Margin="3,0,0,0" FontSize="16"
+                                                          ToolTipService.ToolTip="此插件已安装。"
+                                                          Visibility="{x:Bind IsInstalled, Converter={StaticResource BooleanVisibilityConverter}}" />
+                                    </toolkit:WrapPanel>
+                                    <StackPanel Grid.Column="2" Grid.Row="1" Orientation="Horizontal" Spacing="4"
+                                                HorizontalAlignment="Right" VerticalAlignment="Bottom">
+                                        <TextBlock Text="API 不兼容" Style="{StaticResource PluginCaption}" VerticalAlignment="Center"
+                                                   ToolTipService.ToolTip="{x:Bind ApiIncompatibilityReason}"
+                                                   Visibility="{x:Bind IsApiIncompatible, Converter={StaticResource BooleanVisibilityConverter}}" />
+                                        <Button Style="{StaticResource PluginRoundAction}" Click="OnInstallFromMarket"
+                                                ToolTipService.ToolTip="{x:Bind InstallLabel}" AutomationProperties.Name="{x:Bind InstallLabel}"
+                                                Visibility="{x:Bind IsInstallActionEnabled, Mode=OneWay, Converter={StaticResource BooleanVisibilityConverter}}">
+                                            <Grid>
+                                                <icons:FluentIcon Icon="ArrowDownload" FontSize="16"
+                                                    Visibility="{x:Bind HasUpdate, Converter={StaticResource BooleanVisibilityConverter}, ConverterParameter=Inverse}" />
+                                                <icons:FluentIcon Icon="ArrowSync" FontSize="16"
+                                                    Visibility="{x:Bind HasUpdate, Converter={StaticResource BooleanVisibilityConverter}}" />
+                                            </Grid>
+                                        </Button>
+                                        <muxc:ProgressRing Width="28" Height="28" MinWidth="0" MinHeight="0" Maximum="1"
+                                                            IsIndeterminate="False" IsActive="{x:Bind IsDownloading, Mode=OneWay}"
+                                                            Value="{x:Bind DownloadProgress, Mode=OneWay}"
+                                                            Visibility="{x:Bind IsDownloading, Mode=OneWay, Converter={StaticResource BooleanVisibilityConverter}}" />
+                                        <Button Style="{StaticResource PluginRoundAction}" Click="OnRestart"
+                                                ToolTipService.ToolTip="重启以应用更改" AutomationProperties.Name="重启以应用更改"
+                                                Visibility="{x:Bind RequiresRestart, Converter={StaticResource BooleanVisibilityConverter}}">
+                                            <icons:FluentIcon Icon="ArrowClockwise" FontSize="16" />
+                                        </Button>
+                                        <CheckBox MinWidth="0" MinHeight="28" Padding="0" VerticalAlignment="Center"
+                                                  ToolTipService.ToolTip="启用插件" AutomationProperties.Name="启用插件"
+                                                  IsChecked="{x:Bind IsEnabled}" IsEnabled="{x:Bind CanToggle}" Click="OnTogglePlugin"
+                                                  Visibility="{x:Bind IsInstalled, Converter={StaticResource BooleanVisibilityConverter}}" />
+                                    </StackPanel>
+                                </Grid>
+                            </DataTemplate>
+                        </ListView.ItemTemplate>
+                    </ListView>
+                    <StackPanel x:Name="EmptyPanel" Grid.Row="1" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                Spacing="8" Margin="8" Visibility="Collapsed">
+                        <Image Source="ms-appx:///Assets/Stickers/光辉矢愿_不可以看.png" Height="72" Width="72"
+                               ToolTipService.ToolTip="光辉矢愿_不可以看" />
+                        <TextBlock x:Name="EmptyTitle" TextAlignment="Center" TextWrapping="Wrap" />
+                        <Button x:Name="EmptyAction" HorizontalAlignment="Center" Click="OnEmptyAction">
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                <icons:FluentIcon Icon="Apps" FontSize="16" />
+                                <TextBlock x:Name="EmptyActionLabel" />
+                            </StackPanel>
+                        </Button>
+                    </StackPanel>
+                </Grid>
+                <Grid Grid.Column="1" x:Name="DetailsPane" Margin="20,0,0,0">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+                    <StackPanel x:Name="DetailHeader" MinHeight="36" Orientation="Horizontal" Spacing="6" Visibility="Collapsed">
+                        <Button Click="OnBackToList" Style="{StaticResource EditorToolbarIconButtonStyle}"
+                                ToolTipService.ToolTip="返回" AutomationProperties.Name="返回插件列表">
+                            <icons:FluentIcon Icon="ArrowLeft" FontSize="16" />
+                        </Button>
+                        <TextBlock Text="插件详细" Style="{StaticResource SubtitleTextBlockStyle}" VerticalAlignment="Center" />
+                    </StackPanel>
+                    <ui:Empty Grid.Row="1" x:Name="NoSelection" />
+                    <ContentControl Grid.Row="1" x:Name="SelectedPlugin" Visibility="Collapsed" ContentTemplate="{StaticResource PluginDetails}"
+                                    HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
+                </Grid>
+            </Grid>
+            <Grid x:Name="ParsingOverlay" Visibility="Collapsed">
+                <Border Background="{ThemeResource SolidBackgroundFillColorBaseBrush}" Opacity="0.8" />
+                <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="16">
+                    <muxc:ProgressRing IsActive="True" Width="64" Height="64" />
+                    <TextBlock Text="正在解析…" FontSize="16" />
+                </StackPanel>
+            </Grid>
+            <Grid x:Name="DragOverlay" Visibility="Collapsed" IsHitTestVisible="False">
+                <Border Background="{ThemeResource SolidBackgroundFillColorBaseBrush}" Opacity="0.75" />
+                <Border Padding="20" MaxWidth="420" VerticalAlignment="Center" HorizontalAlignment="Center"
+                        Background="{ThemeResource ControlFillColorDefaultBrush}" CornerRadius="12"
+                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1">
+                    <StackPanel Spacing="8">
+                        <icons:FluentIcon x:Name="DragIcon" Icon="DocumentAdd" FontSize="80" HorizontalAlignment="Center" />
+                        <TextBlock x:Name="DragHint" FontWeight="Bold" FontSize="16" TextAlignment="Center" TextWrapping="Wrap" />
+                        <TextBlock x:Name="DragSubHint" TextAlignment="Center" TextWrapping="Wrap" Opacity="0.7" />
+                        <TextBlock x:Name="DragCount" TextAlignment="Center" FontSize="12" Opacity="0.55" />
+                    </StackPanel>
+                </Border>
+            </Grid>
+        </Grid>
+    </Grid>
+</settings:SettingsPageBase>

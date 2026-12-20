@@ -12,7 +12,7 @@ public static class SettingsStackPanelLayout
         "UseAdaptiveMargin", typeof(bool), typeof(SettingsStackPanelLayout),
         new PropertyMetadata(false, OnUseAdaptiveMarginChanged));
 
-    private static readonly ConditionalWeakTable<StackPanel, WindowMargin> ActiveMargins = new();
+    private static readonly ConditionalWeakTable<Panel, WindowMargin> ActiveMargins = new();
 
     public static bool GetUseAdaptiveMargin(DependencyObject target) =>
         (bool)target.GetValue(UseAdaptiveMarginProperty);
@@ -22,7 +22,7 @@ public static class SettingsStackPanelLayout
 
     private static void OnUseAdaptiveMarginChanged(DependencyObject sender, DependencyPropertyChangedEventArgs args)
     {
-        if (sender is not StackPanel panel)
+        if (sender is not Panel panel)
         {
             return;
         }
@@ -44,13 +44,13 @@ public static class SettingsStackPanelLayout
         }
     }
 
-    private static void OnLoaded(object sender, RoutedEventArgs args) => Attach((StackPanel)sender);
+    private static void OnLoaded(object sender, RoutedEventArgs args) => Attach((Panel)sender);
 
-    private static void OnUnloaded(object sender, RoutedEventArgs args) => Detach((StackPanel)sender);
+    private static void OnUnloaded(object sender, RoutedEventArgs args) => Detach((Panel)sender);
 
-    private static void Attach(StackPanel panel) => ActiveMargins.GetValue(panel, target => new WindowMargin(target));
+    private static void Attach(Panel panel) => ActiveMargins.GetValue(panel, target => new WindowMargin(target));
 
-    private static void Detach(StackPanel panel)
+    private static void Detach(Panel panel)
     {
         if (ActiveMargins.TryGetValue(panel, out var margin))
         {
@@ -61,13 +61,13 @@ public static class SettingsStackPanelLayout
 
     private sealed class WindowMargin : IDisposable
     {
-        private readonly StackPanel _panel;
+        private readonly Panel _panel;
         private readonly Window _window;
         private readonly double _expandedThreshold;
         private readonly Thickness _expandedMargin;
         private bool _hasExpandedMargin;
 
-        public WindowMargin(StackPanel panel)
+        public WindowMargin(Panel panel)
         {
             _panel = panel;
             _window = Window.Current;

@@ -1,3 +1,5 @@
+using Microsoft.Extensions.Logging;
+
 namespace OhMyLockScreen.Core.Services.Rpc;
 
 /// <summary>在一次主机生命周期中共享建连任务。业务调用的取消只结束本次等待。</summary>
@@ -5,6 +7,7 @@ public sealed class RpcConnection : IDisposable
 {
     private readonly object _sync = new();
     private readonly IRpcRegistration[] _registrations;
+    private readonly ILogger<RpcSession>? _sessionLogger;
     private readonly CancellationTokenSource _stop = new();
     private Func<CancellationToken, Task<RpcSession>>? _connect;
     private readonly TaskCompletionSource _started = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -14,8 +17,11 @@ public sealed class RpcConnection : IDisposable
     private bool _suspended;
     private bool _disposed;
 
-    internal RpcConnection(IEnumerable<IRpcRegistration> registrations) =>
+    internal RpcConnection(IEnumerable<IRpcRegistration> registrations, ILogger<RpcSession>? sessionLogger)
+    {
         _registrations = registrations.ToArray();
+        _sessionLogger = sessionLogger;
+    }
 
     public event EventHandler? Connected;
     public event EventHandler? Disconnected;
@@ -32,7 +38,10 @@ public sealed class RpcConnection : IDisposable
         }
     }
 
-    public RpcSession CreateSession(Stream stream) => new(stream, _registrations);
+    public RpcSession CreateSession(Stream stream) => new(stream, _registrations, _sessionLogger);
+
+    internal bool IsPluginService<T>() =>
+        _registrations.Any(registration => registration.Contract == typeof(T) && registration.Plugin != null);
 
     public void Start(Func<CancellationToken, Task<RpcSession>> connect)
     {

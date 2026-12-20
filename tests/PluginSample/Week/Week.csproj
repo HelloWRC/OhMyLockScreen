@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows10.0.26100.0</TargetFramework>
+    <TargetPlatformMinVersion>10.0.18362.0</TargetPlatformMinVersion>
+    <UseUwp>true</UseUwp>
+    <DefaultLanguage>zh-CN</DefaultLanguage>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="OhMyLockScreen.PluginSdk" Version="$(OmlsSdkVersion)" />
+    <PackageReference Include="Humanizer.Core" Version="2.14.1" />
+    <ProjectReference Include="../Week.Contracts/Week.Contracts.csproj" />
+    <ProjectReference Include="../Week.FutariNo/Week.FutariNo.csproj" ReferenceOutputAssembly="false" OmlsFutariNo="true" />
+  </ItemGroup>
+</Project>

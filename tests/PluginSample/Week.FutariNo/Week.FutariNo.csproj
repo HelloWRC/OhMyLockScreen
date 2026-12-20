@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows10.0.26100.0</TargetFramework>
+    <TargetPlatformMinVersion>10.0.18362.0</TargetPlatformMinVersion>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="OhMyLockScreen.PluginSdk.Core" Version="$(OmlsSdkVersion)" />
+    <ProjectReference Include="../Week.Contracts/Week.Contracts.csproj" />
+  </ItemGroup>
+</Project>

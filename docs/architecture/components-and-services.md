@@ -18,6 +18,7 @@
 ### 网页组件
 
 - 使用 WinUI 2 `WebView2` 呈现网页，支持「网站（HTTP/HTTPS）」与「本地网页（ZIP 资源包）」两种来源模式。
+- [WinUI 2 的 WebView2 底色](https://learn.microsoft.com/en-us/microsoft-edge/webview2/platforms/winui2-uwp#setting-transparency)由创建控制器时的进程环境决定，仅将 HTML 背景设为透明仍可能露出不透明底色。插件说明与场景网页通过 `WebView2Initialization` 协调初始化，仅在创建说明视图期间设置透明底色，随后恢复原值。
 - 本地网页包以场景 SHA-256 Blob 资产存储（随 `.omls` 导出/导入及场景复制迁移）；运行时映射为虚拟地址 `https://{ComponentNodeId:N}.webview-component/{路径}`，通过 `CoreWebView2.WebResourceRequested` 全量拦截请求，按需将对应 ZIP 条目以内容 **SHA-512** 原子解压至 `TemporaryFolder/wvc` 缓存后返回磁盘流（支持 HTTP `Range` 分片响应）。
 - 兼容 Wallpaper Engine 网页壁纸格式：导入 ZIP 时自动检测 `project.json`（`type == "web"`）并设置入口 HTML，同时完整解析 `general.supportsaudioprocessing`、`general.properties`（含分组、排序、`condition` 条件显隐）与 `general.localization`；
   - 设置面板检测到 Wallpaper Engine 网页壁纸时，以分割线区分组件基础设置与壁纸附加选项，提供报告运行模式（默认 `Screensaver`，可选 `Wallpaper`）、FPS 限制、壁纸语言以及基于 XAML `DataTemplateSelector` 动态渲染的自定义壁纸属性（`file` 属性复用 `BlobPicker` 存入场景 Blob 并经虚拟主机 `__omls_blob__/` 与垫片 `file:///` 重写访问，`directory` 属性提供只读提示与占位 API）；

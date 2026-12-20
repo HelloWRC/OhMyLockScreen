@@ -24,6 +24,7 @@ using OhMyLockScreen.Abstractions.Services.Mcp;
 using OhMyLockScreen.Abstractions.Services.Update;
 using OhMyLockScreen.Services;
 using OhMyLockScreen.Services.Mcp;
+using OhMyLockScreen.Services.Plugins;
 using OhMyLockScreen.Services.Scene;
 using OhMyLockScreen.Services.Update;
 using OhMyLockScreen.Shared.Abstractions.Services.Scene;
@@ -621,6 +622,7 @@ public sealed partial class App : Application
             }
 
             rootFrame = toastHost.Frame;
+            PluginXamlResources.AttachToView(rootFrame);
             if (isLockScreen)
             {
                 activation.DesktopBackdropSubscription?.Dispose();
@@ -740,6 +742,7 @@ public sealed partial class App : Application
 
                 StartEditorWindowProbe(window, activation);
                 StartDesktopWeatherLocation(window, activation);
+                IAppHost.TryGetService<PluginMarketService>()?.NotifyDesktopActivated(window);
                 IAppHost.TryGetService<McpServerService>()?.NotifyDesktopActivated();
             }
         }

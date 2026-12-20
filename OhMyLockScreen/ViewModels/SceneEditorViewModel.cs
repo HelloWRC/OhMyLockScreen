@@ -1203,7 +1203,9 @@ public sealed partial class SceneTreeItem(object model, SceneTreeItem? parent, C
     {
         SceneSettings scene => scene.Name,
         LayerSettings layer => string.IsNullOrWhiteSpace(layer.Name) ? "图层" : layer.Name,
-        ComponentSettings component => string.IsNullOrWhiteSpace(component.Name) ? $"[{components.Find(component.Id)?.Name ?? component.Id}]" : component.Name,
+        ComponentSettings component when component.HasMissingSettings || components.Find(component.Id) == null =>
+            $"[缺少插件] {(string.IsNullOrWhiteSpace(component.Name) ? component.Id : component.Name)}",
+        ComponentSettings component => string.IsNullOrWhiteSpace(component.Name) ? $"[{components.Find(component.Id)?.Name}]" : component.Name,
         _ => ""
     };
     public FontIconSource? IconSource => Model switch
