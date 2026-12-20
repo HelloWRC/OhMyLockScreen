@@ -6,6 +6,7 @@
     <authors>OhMyLockScreen</authors>
     <description>OhMyLockScreen UWP 插件开发引用、XAML 编译与插件打包工具。</description>
     <readme>README.md</readme>
+    <repository type="git" url="https://github.com/HelloWRC/OhMyLockScreen" commit="$commit$" />
     <dependencies>
       <group targetFramework="net10.0-windows10.0.26100.0">
         <dependency id="OhMyLockScreen.PluginSdk.Core" version="[$version$]" />

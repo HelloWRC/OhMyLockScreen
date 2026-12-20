@@ -2,12 +2,15 @@
 param(
     [ValidateSet('Debug', 'Release')] [string] $Configuration = 'Release',
     [ValidateSet('x64', 'x86')] [string] $Platform = 'x64',
-    [string] $Source
+    [string] $Source,
+    [string] $VersionSuffix,
+    [string] $PackageOutputPath
 )
 
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
-$work = Join-Path $root ('ci_tmp/bin/PluginSampleChecks/' + [Guid]::NewGuid().ToString('N'))
+$workRoot = $env:RUNNER_TEMP ?? (Join-Path $root 'ci_tmp/bin/PluginSampleChecks')
+$work = Join-Path $workRoot ([Guid]::NewGuid().ToString('N'))
 $feed = Join-Path $work 'feed'
 $project = Join-Path $work 'Week/Week.csproj'
 $vswhere = Join-Path ([Environment]::GetFolderPath('ProgramFilesX86')) 'Microsoft Visual Studio/Installer/vswhere.exe'
@@ -25,14 +28,18 @@ function Invoke-PluginBuild([string] $Path, [string[]] $Options) {
 
 foreach ($name in 'OhMyLockScreen.PluginSdk.Core', 'OhMyLockScreen.PluginSdk') {
     Invoke-PluginBuild (Join-Path $root "$name/$name.csproj") @(
-        '/restore', '/t:Pack', '/p:Platform=AnyCPU', "/p:PackageOutputPath=$feed"
+        '/restore', '/t:Pack', '/p:Platform=AnyCPU', "/p:PackageOutputPath=$feed", "/p:VersionSuffix=$VersionSuffix"
     )
 }
 
 $core = Get-ChildItem -LiteralPath $feed -Filter 'OhMyLockScreen.PluginSdk.Core.*.nupkg'
 $version = $core.BaseName.Substring('OhMyLockScreen.PluginSdk.Core.'.Length)
-if (!(Test-Path -LiteralPath (Join-Path $feed "OhMyLockScreen.PluginSdk.$version.nupkg"))) {
+$sdk = Join-Path $feed "OhMyLockScreen.PluginSdk.$version.nupkg"
+if (!(Test-Path -LiteralPath $sdk)) {
     throw '两个 SDK 包的版本不一致。'
+}
+if ($VersionSuffix -and !$version.EndsWith("-$VersionSuffix")) {
+    throw "SDK 包版本 $version 缺少预发布后缀 $VersionSuffix。"
 }
 
 # 使用独立副本检验增量编译，不改动示例工程和已安装插件。
@@ -93,4 +100,8 @@ Test-PluginPackage 'dev.example.updated'
     Set-Content -LiteralPath $manifest
 Invoke-PluginBuild $project $build
 Test-PluginPackage 'dEv.Example.UpDated'
+if ($PackageOutputPath) {
+    New-Item -ItemType Directory -Force -Path $PackageOutputPath | Out-Null
+    Copy-Item -LiteralPath $core.FullName, $sdk -Destination $PackageOutputPath
+}
 Write-Output "插件 SDK 验证通过。$work"

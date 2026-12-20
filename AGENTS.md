@@ -45,6 +45,7 @@
 - 本项目是 Windows UWP 自定义锁屏应用，负责锁屏页面与系统解锁请求；账户凭据验证由 Windows 完成。
 - 构建需要 UWP/XAML 构建工具、对应 Windows SDK 和 VC++ 14 UWP 运行库 SDK，沿用项目现有签名配置；默认剥离 `Microsoft.WindowsDesktop.App` 框架引用（主应用与 `FutariNo` 均不得依赖 WPF/WinForms 调度器）。
 - 正式项目默认从当前 `HEAD` 可达的最近本地 Git 标签（四段无前导零十进制数字，每段 `0`–`65534`）设置程序集与 MSIX 版本，无可达标签时使用 `0.0.0.0`。
+- 插件 SDK 的两个 NuGet 包保持同版，分支推送发布测试包到 GitHub Packages，版本标签推送通过 Trusted Publishing 发布正式包到 NuGet.org。详见[构建、版本与打包](docs/architecture/build-and-packaging.md)。
 - 主应用与 FutariNo 各自拥有独立的通用主机，通过 `OhMyLockScreen.Core` 共享平台无关的模型、配置和双向 RPC 接口。UWP 专属框架与序列化扩展保留在 `OhMyLockScreen.Shared`。
 - 详细子系统设计、运行机制与兼容性知识见 [docs/architecture/README.md](docs/architecture/README.md)；重要架构决策及其原因见 [docs/adr/README.md](docs/adr/README.md)；模块专属约定见对应 C# 项目根目录的 `AGENTS.md`（`OhMyLockScreen/`、`OhMyLockScreen.Core/`、`OhMyLockScreen.Shared/`、`OhMyLockScreen.VideoSurface/`、`OhMyLockScreen.FutariNo/`、`tests/LockScreenLifecycle/`）。
 

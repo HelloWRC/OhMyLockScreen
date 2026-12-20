@@ -63,6 +63,105 @@ jobs:
 
           echo "Mode: is_release_tag=$is_release_tag, release_version=$release_version, checkout_ref=$checkout_ref"
 
+  build_nupkg:
+    name: Pack and Verify Plugin SDKs
+    needs: [prepare]
+    if: >-
+      github.event_name == 'push' && !github.event.deleted &&
+      (github.ref_type == 'branch' || needs.prepare.outputs.is_release_tag == 'true')
+    runs-on: windows-2025
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: ${{ env.DOTNET_SDK_VERSION }}
+
+      - name: Pack SDKs and build the sample plugin
+        shell: pwsh
+        run: |
+          $suffix = ''
+          if ($env:GITHUB_REF_TYPE -eq 'branch') {
+            $count = git rev-list --count HEAD
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            $suffix = "dev$count-g$($env:GITHUB_SHA.Substring(0, 7))"
+          }
+          ./tests/PluginSample/Verify-Sdk.ps1 -VersionSuffix $suffix -PackageOutputPath artifacts/nuget
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: plugin_sdks
+          path: artifacts/nuget/*.nupkg
+          if-no-files-found: error
+
+  publish_github_packages:
+    name: Publish Plugin SDKs to GitHub Packages
+    needs: [build_nupkg]
+    if: github.ref_type == 'branch'
+    runs-on: ubuntu-latest
+    permissions:
+      packages: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: plugin_sdks
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: ${{ env.DOTNET_SDK_VERSION }}
+
+      - name: Publish development packages to GitHub Packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          dotnet nuget add source "https://nuget.pkg.github.com/$GITHUB_REPOSITORY_OWNER/index.json" --name github
+          export NuGetPackageSourceCredentials_github="Username=$GITHUB_ACTOR;Password=$GH_TOKEN"
+          for package in OhMyLockScreen.PluginSdk.Core.*-dev*.nupkg OhMyLockScreen.PluginSdk.[0-9]*-dev*.nupkg; do
+            dotnet nuget push "$package" --source github --api-key "$GH_TOKEN" --skip-duplicate
+          done
+
+  publish_nupkg:
+    name: Publish Plugin SDKs to NuGet.org
+    needs: [prepare, build_nupkg]
+    if: >-
+      github.event_name == 'push' && github.ref_type == 'tag' &&
+      needs.prepare.outputs.is_release_tag == 'true'
+    runs-on: ubuntu-latest
+    environment: nuget
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: plugin_sdks
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: ${{ env.DOTNET_SDK_VERSION }}
+
+      - name: Sign in to NuGet.org with GitHub OIDC
+        id: login
+        uses: NuGet/login@v1
+        with:
+          user: ${{ vars.NUGET_USER }}
+
+      - name: Publish release packages to NuGet.org
+        env:
+          RELEASE_VERSION: ${{ needs.prepare.outputs.release_version }}
+          NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
+        run: |
+          : "${NUGET_API_KEY:?NuGet Trusted Publishing did not return an API key}"
+          # NuGet removes a zero fourth component from the package file name.
+          version="${RELEASE_VERSION%.0}"
+          for id in OhMyLockScreen.PluginSdk.Core OhMyLockScreen.PluginSdk; do
+            dotnet nuget push "$id.$version.nupkg" --source https://api.nuget.org/v3/index.json --api-key "$NUGET_API_KEY" --skip-duplicate
+          done
+
   build_package:
     name: Build Package (x64)
     needs: [prepare]

@@ -22,7 +22,8 @@
   <Target Name="SetSdkPackageProperties" BeforeTargets="_GetOutputItemsFromPack;GenerateNuspec" DependsOnTargets="ResolveGitBuildVersion">
     <PropertyGroup>
       <PackageVersion>$(Version)</PackageVersion>
-      <NuspecProperties>version=$(PackageVersion);output=$(TargetDir);yaml=$(PkgYamlDotNet)</NuspecProperties>
+      <PackageVersion Condition="'$(VersionSuffix)' != ''">$(Version)-$(VersionSuffix)</PackageVersion>
+      <NuspecProperties>version=$(PackageVersion);commit=$(GitCommitHash);output=$(TargetDir);yaml=$(PkgYamlDotNet)</NuspecProperties>
     </PropertyGroup>
   </Target>
 </Project>

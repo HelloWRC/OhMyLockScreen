@@ -17,6 +17,21 @@ Windows SDK 10.0.26100.8249 的 UWP XAML 编译器调用 `HashForWinMD` 计算�
 - 标签格式必须为四段无前导零的十进制数字，每段范围 `0`–`65534`；无可达标签时回退为 `0.0.0.0`。
 - 程序集信息版本格式为 `版本+完整提交哈希`；关于页与启动日志通过公开 API 展示 `版本-代号-七位提交哈希(分支)`。
 
+## 插件 SDK 的 NuGet 发布
+
+- `OhMyLockScreen.PluginSdk.Core` 提供 Core 编译引用。UWP 使用的 `OhMyLockScreen.PluginSdk` 精确依赖同版通用 SDK，另附 Shared、VideoSurface 编译引用和构建工具。宿主提供运行时程序集，这些库无需分包发布。
+- 分支推送以最近的版本标签为基础，附加 `-dev<提交总数>-g<七位提交哈希>`，仅发布到 [GitHub Packages](https://nuget.pkg.github.com/HelloWRC/index.json)。哈希用于区分提交总数相同的分支。工作流使用自带的 `GITHUB_TOKEN` 和 `packages: write` 权限。
+- 推送符合版本号规则的标签时，仅向 NuGet.org 发布正式包。NuGet 会省略为零的第四段，例如 `0.2.8.0` 对应 `0.2.8`。手动运行应用发布流程不会发布 SDK。
+- 发布独立于应用签名和商店草稿。CI 通过 `tests/PluginSample/Verify-Sdk.ps1` 从本次打包的本地源编译示例插件，验证双入口合包、资源映射和增量构建。验证通过后，依次发布同一份构建产物中的通用和 UWP 包。
+
+### NuGet.org Trusted Publishing
+
+仅正式发布任务具有 `id-token: write` 权限。它在推送前通过 [NuGet/login](https://github.com/NuGet/login) 用 GitHub OIDC 令牌换取短期 API 密钥，两个包共用这次登录，无需保存长期密钥。
+
+1. 打开 [GitHub Environments](https://github.com/HelloWRC/OhMyLockScreen/settings/environments) 中的 `nuget` 环境，在 **Environment variables** 中设置普通变量 `NUGET_USER=HelloWRC`。工作流通过 `vars.NUGET_USER` 读取创建策略的个人 NuGet.org 用户名。建议仅允许匹配 `*.*.*.*` 的标签部署。
+2. 在 NuGet.org 的 [Trusted Publishing](https://learn.microsoft.com/nuget/nuget-org/trusted-publishing#github-actions-setup) 中为包所有者创建 GitHub 策略。Repository Owner 填 `HelloWRC`，Repository 填 `OhMyLockScreen`，Workflow File 只填 `build_release.yml`，Environment 填 `nuget`。
+3. 将策略的包范围限定为 `OhMyLockScreen.PluginSdk` 和 `OhMyLockScreen.PluginSdk.Core`，允许首次发布和后续版本更新。更改工作流文件名或环境名时，同步更新信任策略。
+
 ## AppX 布局与实机复测
 
 - 开发环境下的系统锁屏实际运行已注册包的 AppX 布局。
