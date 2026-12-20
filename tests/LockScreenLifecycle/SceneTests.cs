@@ -350,6 +350,48 @@ internal static class SceneTests
         .ContinueWith(async previous =>
         {
             await previous;
+            await runAsync("Switching scenes only updates the active cards in a large filtered list", async () =>
+            {
+                using var fixture = new Fixture();
+                var scenes = fixture.Service;
+                for (var index = 0; index < 64; index++)
+                {
+                    scenes.Create($"切换测试 {index:D2}");
+                }
+
+                var manager = fixture.Manager();
+                manager.RefreshScenes();
+                var original = manager.FilteredScenes.Single(card => card.IsActive);
+                manager.FilterText = "切换测试";
+                var cards = manager.FilteredScenes.ToArray();
+                var collectionChanges = 0;
+                manager.FilteredScenes.CollectionChanged += (_, _) => collectionChanges++;
+                SceneChangedEventArgs? change = null;
+                scenes.ActiveSceneChanged += (_, args) => change = args;
+
+                // 已发布的预览应由单卡刷新显示，切换场景不应重新读取其他卡片。
+                var pending = scenes.GetPendingPreviews().Single(request => request.SceneId == cards[1].Id);
+                Check(await scenes.PublishPreviewAsync(pending, [1, 2], default), "Failed to stage a preview.");
+                manager.SetActive(cards[^1].Id);
+                Check(change is { IsActivationOnly: true } && !original.IsActive && cards[^1].IsActive,
+                    "Activation did not signal a selection-only change or missed the filtered-out selection.");
+                Check(!cards[1].HasPreviewImage, "Activation refreshed an unrelated preview.");
+                manager.SetActive(cards[0].Id);
+                manager.SetActive(cards[0].Id);
+                Check(collectionChanges == 0 && manager.FilteredScenes.SequenceEqual(cards)
+                    && manager.FilteredScenes.Single(card => card.IsActive) == cards[0],
+                    "Repeated activation changed the filtered list or left the wrong card active.");
+                manager.RefreshPreview(cards[1].Id);
+                Check(cards[1].HasPreviewImage, "The pending preview could not be refreshed independently.");
+
+                scenes.SetActive(original.Id);
+                manager.RefreshActiveScene();
+                Check(original.IsActive && cards.All(card => !card.IsActive) && collectionChanges == 0,
+                    "External activation changed the filtered list or missed the hidden active card.");
+                scenes.Reload();
+                Check(change is { IsActivationOnly: false }, "Reload must still request a full list refresh.");
+            });
+
             await runAsync("Scene metadata persists to metadata.json, silently migrates legacy scenes, and manager refreshes asynchronously with skeleton states", async () =>
             {
                 using var fixture = new Fixture();

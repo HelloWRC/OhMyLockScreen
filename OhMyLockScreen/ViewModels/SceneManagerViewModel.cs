@@ -11,6 +11,7 @@ public sealed partial class SceneManagerViewModel : ObservableObject
     private readonly ISceneBlobStorageService _blobs;
     private readonly Dictionary<Guid, SceneCardItem> _itemsById = [];
     private List<SceneCardItem> _allItems = [];
+    private SceneCardItem? _activeItem;
     private CancellationTokenSource? _refreshCancellation;
     private int _refreshGeneration;
 
@@ -127,7 +128,6 @@ public sealed partial class SceneManagerViewModel : ObservableObject
 
                 showingEnumerationSkeleton = false;
                 IsEnumerating = false;
-                var activeId = _scenes.ActiveSceneId;
                 var seen = new HashSet<Guid>(ids.Count);
                 var nextAll = new List<SceneCardItem>(ids.Count);
 
@@ -146,12 +146,11 @@ public sealed partial class SceneManagerViewModel : ObservableObject
 
                     if (_scenes.TryGetCachedSceneInfo(id) is { } cached)
                     {
-                        ApplyInfo(item, cached, activeId);
+                        ApplyInfo(item, cached);
                         item.IsLoading = false;
                     }
                     else
                     {
-                        item.IsActive = id == activeId;
                         item.IsLoading = true;
                         pendingLoadIds.Add(id);
                     }
@@ -165,6 +164,7 @@ public sealed partial class SceneManagerViewModel : ObservableObject
                 }
 
                 _allItems = nextAll;
+                RefreshActiveScene();
                 ApplyFilter();
             }).ConfigureAwait(false);
 
@@ -236,7 +236,7 @@ public sealed partial class SceneManagerViewModel : ObservableObject
             {
                 if (_itemsById.TryGetValue(id, out var item))
                 {
-                    ApplyInfo(item, info, _scenes.ActiveSceneId);
+                    ApplyInfo(item, info);
                     item.IsLoading = false;
                     if (!string.IsNullOrWhiteSpace(FilterText))
                     {
@@ -258,7 +258,6 @@ public sealed partial class SceneManagerViewModel : ObservableObject
     private void ApplySceneInfos(IReadOnlyList<SceneInfo> sceneInfos)
     {
         IsEnumerating = false;
-        var activeId = _scenes.ActiveSceneId;
         var seen = new HashSet<Guid>(sceneInfos.Count);
         var nextAll = new List<SceneCardItem>(sceneInfos.Count);
 
@@ -271,7 +270,7 @@ public sealed partial class SceneManagerViewModel : ObservableObject
                 _itemsById.Add(info.Id, item);
             }
 
-            ApplyInfo(item, info, activeId);
+            ApplyInfo(item, info);
             item.IsLoading = false;
             nextAll.Add(item);
         }
@@ -282,10 +281,11 @@ public sealed partial class SceneManagerViewModel : ObservableObject
         }
 
         _allItems = nextAll;
+        RefreshActiveScene();
         ApplyFilter();
     }
 
-    private void ApplyInfo(SceneCardItem item, SceneInfo info, Guid activeId)
+    private void ApplyInfo(SceneCardItem item, SceneInfo info)
     {
         item.Name = info.Name;
         item.Description = info.Description;
@@ -293,7 +293,6 @@ public sealed partial class SceneManagerViewModel : ObservableObject
         item.License = info.License;
         item.PreviewImageBlobId = info.PreviewImageBlobId;
         item.PreviewImageUri = _blobs.GetPreviewImageUri(info.Id, info.PreviewImageBlobId);
-        item.IsActive = info.Id == activeId;
     }
 
     internal void RefreshPreview(Guid id)
@@ -307,7 +306,20 @@ public sealed partial class SceneManagerViewModel : ObservableObject
     public void SetActive(Guid id)
     {
         _scenes.SetActive(id);
-        RefreshScenes();
+        RefreshActiveScene();
+    }
+
+    internal void RefreshActiveScene()
+    {
+        var activeItem = _itemsById.GetValueOrDefault(_scenes.ActiveSceneId);
+        if (ReferenceEquals(_activeItem, activeItem))
+        {
+            return;
+        }
+
+        _activeItem?.IsActive = false;
+        _activeItem = activeItem;
+        _activeItem?.IsActive = true;
     }
 
     public SceneSettings CreateScene(string name)

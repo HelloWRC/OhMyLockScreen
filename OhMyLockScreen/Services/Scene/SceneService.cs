@@ -486,7 +486,7 @@ public sealed partial class SceneService : ISceneService, IDisposable
             _settings.Settings.ActiveSceneId = id;
         }
 
-        ActiveSceneChanged?.Invoke(this, new SceneChangedEventArgs(id));
+        ActiveSceneChanged?.Invoke(this, new SceneChangedEventArgs(id) { IsActivationOnly = true });
     }
 
     public void QueueSave(SceneSettings scene)

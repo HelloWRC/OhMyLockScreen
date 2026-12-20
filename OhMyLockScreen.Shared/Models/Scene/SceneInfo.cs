@@ -11,4 +11,5 @@ public sealed class SceneChangedEventArgs(Guid sceneId, Exception? error = null)
 {
     public Guid SceneId { get; } = sceneId;
     public Exception? Error { get; } = error;
+    public bool IsActivationOnly { get; init; }
 }
