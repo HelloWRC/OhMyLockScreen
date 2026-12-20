@@ -1,0 +1,29 @@
+<Project>
+  <PropertyGroup>
+    <_NativeStackSource>$(MSBuildThisFileDirectory)NativeDispatch.cpp</_NativeStackSource>
+    <_NativeStackName>OhMyLockScreen.NativeStack.dll</_NativeStackName>
+  </PropertyGroup>
+
+  <Target Name="CompileNativeStack"
+          Inputs="$(_NativeStackSource);$(MSBuildThisFileFullPath)"
+          Outputs="$(IntermediateOutputPath)$(_NativeStackName)">
+    <PropertyGroup>
+      <_NativeStackArch Condition="'$(RuntimeIdentifier)' == 'win-x64'">amd64</_NativeStackArch>
+      <_NativeStackArch Condition="'$(RuntimeIdentifier)' == 'win-x86'">amd64_x86</_NativeStackArch>
+    </PropertyGroup>
+    <Error Condition="'$(_NativeStackArch)' == ''" Text="Unsupported native stack architecture $(RuntimeIdentifier)." />
+    <MakeDir Directories="$(IntermediateOutputPath)" />
+    <Exec WorkingDirectory="$(IntermediateOutputPath)"
+          Command="call &quot;$(VSInstallRoot)\VC\Auxiliary\Build\vcvarsall.bat&quot; $(_NativeStackArch) &amp;&amp; cl.exe /nologo /LD /std:c++20 /EHsc /O2 /MT /W4 /DWINAPI_FAMILY=WINAPI_FAMILY_APP &quot;$(_NativeStackSource)&quot; windowsapp.lib /link /APPCONTAINER /OUT:$(_NativeStackName)" />
+  </Target>
+
+  <Target Name="IncludeNativeStack"
+          BeforeTargets="AssignTargetPaths;GetCopyToOutputDirectoryItems;ComputeFilesToPublish"
+          DependsOnTargets="CompileNativeStack" Condition="'$(DesignTimeBuild)' != 'true'">
+    <ItemGroup>
+      <Content Include="$(IntermediateOutputPath)$(_NativeStackName)" Link="$(_NativeStackName)"
+               CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+      <FileWrites Include="$(IntermediateOutputPath)$(_NativeStackName)" />
+    </ItemGroup>
+  </Target>
+</Project>

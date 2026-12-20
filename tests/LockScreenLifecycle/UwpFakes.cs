@@ -690,6 +690,7 @@ namespace Windows.UI.Xaml.Navigation
 
 namespace Windows.UI.Xaml
 {
+    using OhMyLockScreen.Services.Diagnostics;
     using Windows.ApplicationModel;
     using Windows.ApplicationModel.Activation;
     using Windows.UI.Core;
@@ -731,9 +732,9 @@ namespace Windows.UI.Xaml
         public void Launch(LaunchActivatedEventArgs args) => OnLaunched(args);
         public void Activate(IActivatedEventArgs args) => OnActivated(args);
         public void ActivateFile(FileActivatedEventArgs args) => OnFileActivated(args);
-        public UnhandledExceptionEventArgs RaiseUnhandledException(Exception exception)
+        internal UnhandledExceptionEventArgs RaiseUnhandledException(Exception exception, SentryNativeStack? nativeStack = null)
         {
-            var args = new UnhandledExceptionEventArgs(exception);
+            var args = new UnhandledExceptionEventArgs(exception) { NativeStack = nativeStack };
             UnhandledException?.Invoke(this, args);
             return args;
         }
@@ -750,6 +751,7 @@ namespace Windows.UI.Xaml
     public sealed class UnhandledExceptionEventArgs(Exception exception) : EventArgs
     {
         public Exception Exception { get; } = exception;
+        internal SentryNativeStack? NativeStack { get; init; }
         public bool Handled { get; set; }
         public string Message => Exception.Message;
     }
@@ -1260,6 +1262,17 @@ namespace Windows.UI.Xaml.Controls
             get => (Windows.UI.Xaml.Media.Brush?)GetValue(ForegroundProperty);
             set => SetValue(ForegroundProperty, value);
         }
+    }
+}
+
+namespace OhMyLockScreen.Services.Diagnostics
+{
+    internal static class NativeStackCapture
+    {
+        internal static bool TryStartDispatch() => true;
+
+        internal static SentryNativeStack? Capture(Exception exception, Windows.UI.Xaml.UnhandledExceptionEventArgs? args) =>
+            args?.NativeStack;
     }
 }
 

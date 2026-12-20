@@ -12,13 +12,14 @@ using Sentry;
 using Windows.ApplicationModel.Core;
 using OhMyLockScreen.Core;
 using OhMyLockScreen.Shared.Abstractions.Services.Scene;
+using OhMyLockScreen.Services.Diagnostics;
 
 namespace OhMyLockScreen;
 
 public sealed partial class App
 {
     private readonly Lazy<Task> _initializeHost;
-    private readonly Queue<Exception> _earlyUnhandledExceptions = new();
+    private readonly Queue<(Exception Exception, SentryNativeStack? Stack)> _earlyUnhandledExceptions = new();
     private readonly object _exitSync = new();
     private IHost? _host;
     private Task? _exitTask;
@@ -33,11 +34,12 @@ public sealed partial class App
         {
             lock (_earlyUnhandledExceptions)
             {
-                while (_earlyUnhandledExceptions.TryDequeue(out var exception))
+                while (_earlyUnhandledExceptions.TryDequeue(out var pending))
                 {
+                    var (exception, nativeStack) = pending;
                     MarkUnhandledExceptionForSentry(exception);
                     _host.Services.GetService<ILogger<App>>()?.LogCritical(exception, UnhandledExceptionToastTitle);
-                    CaptureUnhandledExceptionForSentry(exception);
+                    CaptureUnhandledExceptionForSentry(exception, nativeStack);
                 }
             }
             var settingsService = _host.Services.GetRequiredService<SettingsService>();
@@ -206,7 +208,7 @@ public sealed partial class App
         }
     }
 
-    private void LogUnhandledException(Exception exception)
+    private void LogUnhandledException(Exception exception, SentryNativeStack? nativeStack)
     {
         MarkUnhandledExceptionForSentry(exception);
         ILogger<App>? logger;
@@ -215,7 +217,7 @@ public sealed partial class App
             if (_host == null && !_isExiting)
             {
                 // XAML can report an exception before the first activation creates the host.
-                _earlyUnhandledExceptions.Enqueue(exception);
+                _earlyUnhandledExceptions.Enqueue((exception, nativeStack));
                 Debug.WriteLine($"{UnhandledExceptionToastTitle}: {exception}");
                 return;
             }
@@ -223,7 +225,7 @@ public sealed partial class App
         }
 
         logger?.LogCritical(exception, UnhandledExceptionToastTitle);
-        CaptureUnhandledExceptionForSentry(exception);
+        CaptureUnhandledExceptionForSentry(exception, nativeStack);
     }
 
     private void LogLifecycleError(Exception exception, string message)

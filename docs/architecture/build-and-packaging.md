@@ -3,6 +3,7 @@
 ## 构建环境与签名
 
 - 构建需要 UWP / XAML 构建工具、对应 Windows SDK 与 VC++ 14 UWP 运行库 SDK，并沿用项目现有签名配置。
+- 主应用与 `NativeStackProbe` 还需要 Visual Studio 的 MSVC x86/x64 编译工具和 C++/WinRT 头文件。`NativeStack.targets` 按目标 RID 构建并打包原生 XAML 异常回调库 `OhMyLockScreen.NativeStack.dll`。
 - 从 Visual Studio 开发者命令行使用 `MSBuild.exe OhMyLockScreen.slnx -restore -p:Configuration=Debug -p:Platform=x64` 构建。若 `dotnet build` 集中报告 Shared 中的 `InitializeComponent` 和 XAML 命名元素缺失，先用安装了 UWP 工具的 Visual Studio MSBuild 验证。
 
 ## 版本号规则

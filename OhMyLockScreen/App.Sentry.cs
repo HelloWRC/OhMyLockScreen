@@ -5,6 +5,7 @@ using System.Text.Json;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using OhMyLockScreen.Models;
+using OhMyLockScreen.Services.Diagnostics;
 using OhMyLockScreen.Core.Services.Logging;
 using Sentry;
 using Sentry.Extensions.Hosting;
@@ -295,7 +296,7 @@ public sealed partial class App
         }
 
         options.AddLogEntryFilter(ShouldFilterSentryLogEntry);
-        options.SetBeforeSend(static (sentryEvent, _) => ScrubSentryEvent(sentryEvent));
+        options.SetBeforeSend(static (sentryEvent, hint) => ScrubSentryEvent(sentryEvent, hint));
         options.SetBeforeBreadcrumb(static (breadcrumb, _) => ScrubSentryBreadcrumb(breadcrumb));
         options.SetBeforeSendLog(static log => FileLoggerProvider.ContainsCoordinates(log.Message) ? null : log);
         var initialLifetime = _currentSentryLifetime;
@@ -317,7 +318,7 @@ public sealed partial class App
         }
     }
 
-    internal static SentryEvent ScrubSentryEvent(SentryEvent sentryEvent)
+    internal static SentryEvent ScrubSentryEvent(SentryEvent sentryEvent, SentryHint? hint = null)
     {
         if (_currentSentryLifetime is { } lifetime && !sentryEvent.Tags.ContainsKey(SentryLifetimeTagKey))
         {
@@ -345,6 +346,7 @@ public sealed partial class App
         {
             foreach (var exception in exceptions)
             {
+                exception.Mechanism?.Data.Remove(SentryNativeStack.RestrictedReferenceKey);
                 if (exception.Value is not null && FileLoggerProvider.ContainsCoordinates(exception.Value))
                 {
                     exception.Value = FileLoggerProvider.RedactCoordinates(exception.Value);
@@ -361,6 +363,9 @@ public sealed partial class App
                 sentryException.Mechanism.Type = UnhandledExceptionMechanism;
                 sentryException.Mechanism.Handled = false;
             }
+
+            if (hint != null)
+                SentryNativeStack.Attach(sentryEvent, hint);
         }
 
         return sentryEvent;
@@ -433,11 +438,14 @@ public sealed partial class App
         }
     }
 
-    private static void CaptureUnhandledExceptionForSentry(Exception exception)
+    private static void CaptureUnhandledExceptionForSentry(Exception exception, SentryNativeStack? nativeStack)
     {
         if (SentrySdk.IsEnabled)
         {
-            SentrySdk.CaptureException(exception);
+            if (nativeStack == null)
+                SentrySdk.CaptureException(exception);
+            else
+                SentrySdk.CaptureEvent(new SentryEvent(exception), scope: null, hint: nativeStack.CreateHint());
         }
     }
 }

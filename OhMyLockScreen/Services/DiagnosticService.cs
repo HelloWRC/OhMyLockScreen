@@ -56,7 +56,7 @@ public sealed class DiagnosticService(SettingsService settingsService)
         return BuildBugReportUri(stacktrace, diagnostics);
     }
 
-    internal static Uri BuildBugReportUri(string? stacktrace, string? diagnostics)
+    internal static Uri BuildBugReportUri(string? stacktrace, string? diagnostics, string? nativeStack = null)
     {
         var builder = new StringBuilder(BugReportTemplateBaseUrl);
         if (!string.IsNullOrWhiteSpace(diagnostics))
@@ -68,12 +68,11 @@ public sealed class DiagnosticService(SettingsService settingsService)
         if (!string.IsNullOrWhiteSpace(stacktrace))
         {
             const int maxUriLength = 7500;
-            const string truncationNotice = "\n...(truncated)";
             const string prefix = "&stacktrace=";
             var remainingBudget = maxUriLength - builder.Length - prefix.Length;
             if (remainingBudget > 0)
             {
-                var encodedStacktrace = EscapeWithLengthLimit(stacktrace, remainingBudget, truncationNotice);
+                var encodedStacktrace = EscapeStacktrace(stacktrace, nativeStack, remainingBudget);
                 if (encodedStacktrace.Length > 0)
                 {
                     builder.Append(prefix);
@@ -91,17 +90,33 @@ public sealed class DiagnosticService(SettingsService settingsService)
         return FormatExceptionDetails(exception, GetDiagnosticInfo());
     }
 
-    internal static string FormatExceptionDetails(Exception exception, string? diagnostics)
+    internal static string FormatExceptionDetails(Exception exception, string? diagnostics, string? nativeStack = null)
     {
         ArgumentNullException.ThrowIfNull(exception);
         var stacktrace = exception.ToString();
+        if (!string.IsNullOrEmpty(nativeStack))
+            stacktrace += Environment.NewLine + Environment.NewLine + nativeStack;
         return string.IsNullOrWhiteSpace(diagnostics)
             ? stacktrace
             : $"{stacktrace}{Environment.NewLine}{Environment.NewLine}{diagnostics}";
     }
 
-    private static string EscapeWithLengthLimit(string value, int maxEncodedLength, string truncationNotice)
+    private static string EscapeStacktrace(string exception, string? nativeStack, int budget)
     {
+        if (string.IsNullOrEmpty(nativeStack))
+            return EscapeWithLengthLimit(exception, budget);
+
+        // Keep the top native frames even if the exception message alone exceeds the URL limit.
+        var separator = Uri.EscapeDataString(Environment.NewLine + Environment.NewLine);
+        var reserved = Math.Min(budget / 2, separator.Length + Uri.EscapeDataString(nativeStack).Length);
+        var encodedException = EscapeWithLengthLimit(exception, budget - reserved);
+        var encodedNative = EscapeWithLengthLimit(nativeStack, budget - encodedException.Length - separator.Length);
+        return encodedNative.Length == 0 ? encodedException : encodedException + separator + encodedNative;
+    }
+
+    private static string EscapeWithLengthLimit(string value, int maxEncodedLength)
+    {
+        const string truncationNotice = "\n...(truncated)";
         var escaped = Uri.EscapeDataString(value);
         if (escaped.Length <= maxEncodedLength)
         {

@@ -18,6 +18,7 @@ using OhMyLockScreen.Hosting;
 using OhMyLockScreen.Models;
 using OhMyLockScreen.Models.Features.Layout;
 using OhMyLockScreen.Services;
+using OhMyLockScreen.Services.Diagnostics;
 using OhMyLockScreen.Services.Scene;
 using OhMyLockScreen.Shared.Abstractions.Services.Scene;
 using OhMyLockScreen.Shared.Extensions.Registry;
@@ -986,6 +987,67 @@ internal static class InfrastructureTests
             await app.ExitAsync();
         });
 
+        await runAsync("Exception Toast preserves the matching native stack for clipboard and Issue feedback without telemetry", async () =>
+        {
+            var app = new App(() => BuildHost(new HostedProbe(), configureServices: services => services.AddSingleton<DiagnosticService>()));
+            var frames = new Sentry.SentryStackTrace
+            {
+                Frames =
+                [
+                    new Sentry.SentryStackFrame { Package = "combase.dll", ImageAddress = 0x10000000, InstructionAddress = 0x100000AB },
+                    new Sentry.SentryStackFrame { Package = "Windows.UI.Xaml.dll", ImageAddress = 0x20000000, InstructionAddress = 0x20001234 }
+                ]
+            };
+            var startupError = new InvalidOperationException("启动异常 & 测试");
+            app.RaiseUnhandledException(startupError, new SentryNativeStack("winrt_origin", frames, []));
+            app.Launch(new LaunchActivatedEventArgs());
+            var host = (WindowToastHost)Window.Current.Content!;
+            var activeError = new InvalidOperationException("布局异常");
+            app.RaiseUnhandledException(activeError, new SentryNativeStack("xaml_dispatch", frames, []));
+            var contents = host.Toasts.Messages.Select(message => message.Content)
+                .OfType<OhMyLockScreen.Controls.UI.UnhandledExceptionToastContent>().ToList();
+            Check(contents.Count == 2 && !Sentry.SentrySdk.IsEnabled, "Expected two independent local exception Toasts.");
+
+            var launcher = Windows.System.Launcher.LaunchHandler;
+            try
+            {
+                Uri? uri = null;
+                Windows.System.Launcher.LaunchHandler = value =>
+                {
+                    uri = value;
+                    return Task.FromResult(true);
+                };
+                foreach (var content in contents)
+                {
+                    uri = null;
+                    Windows.ApplicationModel.DataTransfer.Clipboard.Reset();
+                    await content.CopyDetailsAsync();
+                    await content.CreateIssueAsync();
+                    var copied = Windows.ApplicationModel.DataTransfer.Clipboard.LastText!;
+                    var stack = Uri.UnescapeDataString(uri!.Query.Split("&stacktrace=", 2)[1]);
+                    Check(copied.StartsWith($"{stack}{Environment.NewLine}{Environment.NewLine}AppVersion:", StringComparison.Ordinal) &&
+                          stack.EndsWith($"Windows.UI.Xaml.dll+0x1234{Environment.NewLine}combase.dll+0xAB", StringComparison.Ordinal) &&
+                          !stack.Contains("20001234") && !stack.Contains("100000AB"),
+                        "Native frames must match in both outputs, newest first and without process addresses.");
+                    Check((stack.StartsWith(startupError.ToString()) && stack.Contains("winrt_origin")) ||
+                          (stack.StartsWith(activeError.ToString()) && stack.Contains("xaml_dispatch")),
+                        "A Toast lost its stack source or reused another exception's stack.");
+                }
+
+                var nativeStack = new SentryNativeStack("xaml_dispatch", frames, []).FormatForReport();
+                var longError = new Exception(new string('长', 10000));
+                var limited = DiagnosticService.BuildBugReportUri(longError.ToString(), "AppVersion: 1", nativeStack);
+                Check(limited.AbsoluteUri.Length <= 7500 && Uri.UnescapeDataString(limited.Query).EndsWith(nativeStack!) &&
+                      DiagnosticService.FormatExceptionDetails(longError, null, nativeStack).Contains(longError.Message),
+                    "Long messages must not displace native frames in the URL or truncate clipboard details.");
+            }
+            finally
+            {
+                Windows.System.Launcher.LaunchHandler = launcher;
+                await app.ExitAsync();
+            }
+        });
+
         await runAsync("Desktop activation restores the system title bar and retains settings on reactivation", async () =>
         {
             TestEnvironment.SeedCompletedOobe();
@@ -1152,6 +1214,19 @@ internal static class InfrastructureTests
 
                 var debugPage = new DebugSettingsPage();
                 Check(ReferenceEquals(debugPage.Settings, settings), "DebugSettingsPage should bind to host Settings.");
+                var application = new Application();
+                var target = debugPage.LayoutCycleTarget;
+                debugPage.ClickLayoutCycle();
+                Check(target.Width == 20, "Layout probe did not start.");
+                target.Resize(20, 1);
+                Check(target.Width == 10, "Layout probe did not invalidate its own width.");
+                var error = application.RaiseUnhandledException(new Exception("Simulated layout cycle"));
+                target.Resize(10, 1);
+                Check(!error.Handled && target.Width == 10, "Layout probe swallowed the error or kept resizing.");
+                debugPage.ClickLayoutCycle();
+                target.Unload();
+                target.Resize(20, 1);
+                Check(target.Width == 20, "Layout probe kept resizing after navigation.");
                 Throws<Exception>(DebugSettingsPage.TriggerCrash);
                 var faultedTask = DebugSettingsPage.TriggerTaskCrash();
                 var caughtTaskCrash = false;
@@ -1762,6 +1837,8 @@ internal static class InfrastructureTests
                     unhandledPayload.Contains("\"handled\":false", StringComparison.Ordinal) &&
                     unhandledPayload.Contains("\"lifetime\":\"lockscreen\"", StringComparison.Ordinal),
                     "Direct unhandled exception capture did not preserve Application.UnhandledException, handled=false, and lockscreen lifetime tag.");
+
+                VerifyNativeStackEvent(client, transport);
             }
             finally
             {
@@ -2485,6 +2562,46 @@ internal static class InfrastructureTests
         public Task<SceneSettings> ImportAsync(Stream source, CancellationToken cancellationToken = default) => inner.ImportAsync(source, cancellationToken);
         public void QueueSave(SceneSettings scene) => inner.QueueSave(scene);
         public void FlushPending() => inner.FlushPending();
+    }
+
+    private static void VerifyNativeStackEvent(Sentry.SentryClient client, RecordingSentryTransport transport)
+    {
+        var stack = new SentryNativeStack("xaml_dispatch", new Sentry.SentryStackTrace
+        {
+            Frames = [new Sentry.SentryStackFrame { Platform = "native", InstructionAddress = 0x1234, ImageAddress = 0x1000 }],
+            AddressAdjustment = Sentry.InstructionAddressAdjustment.All
+        }, [new Sentry.Protocol.DebugImage
+        {
+            Type = "pe", CodeFile = "test.dll", DebugFile = "test.pdb", ImageAddress = 0x1000,
+            ImageSize = 0x1000, CodeId = "123456781000", DebugId = "12345678-1234-5678-1234-567812345678-1"
+        }]);
+        var error = new InvalidOperationException("StacklessNativeProbe", new Exception("InnerProbe"));
+        error.Data[SentryNativeStack.RestrictedReferenceKey] = "private reference";
+        App.MarkUnhandledExceptionForSentry(error);
+        var evt = new Sentry.SentryEvent(error)
+        {
+            DebugImages = [new Sentry.Protocol.DebugImage { Type = "pe", CodeFile = "existing.dll", ImageAddress = 0x5000 }]
+        };
+        client.CaptureEvent(evt, hint: stack.CreateHint());
+        client.FlushAsync(TimeSpan.FromSeconds(2)).GetAwaiter().GetResult();
+        var payload = transport.Payloads.Single(p => p.Contains("StacklessNativeProbe"));
+        Check(payload.Contains("\"platform\":\"native\"") && payload.Contains("\"instruction_addr\":\"0x1234\"") &&
+              payload.Contains("\"native_stack_source\":\"xaml_dispatch\"") && payload.Contains("test.pdb") &&
+              payload.Contains("existing.dll") && payload.Contains("12345678-1234-5678-1234-567812345678-1") &&
+              !payload.Contains("private reference") && !payload.Contains(SentryNativeStack.RestrictedReferenceKey),
+            "The native event must retain existing images and omit the CsWinRT reference.");
+        Check(evt.SentryExceptions!.First().Stacktrace?.Frames.Count is null or 0 &&
+              evt.SentryExceptions!.Last().Stacktrace == stack.Stack,
+            "Only the outer exception should receive the native stack.");
+
+        var managed = new Sentry.SentryStackTrace { Frames = [new Sentry.SentryStackFrame { Function = "Managed" }] };
+        var preserved = new Sentry.SentryEvent(error)
+        {
+            SentryExceptions = [new Sentry.Protocol.SentryException { Stacktrace = managed }]
+        };
+        App.ScrubSentryEvent(preserved, stack.CreateHint());
+        Check(preserved.SentryExceptions.Single().Stacktrace == managed && !preserved.Tags.ContainsKey("native_stack_source"),
+            "A pre-existing managed stack was overwritten.");
     }
 
     private sealed class RecordingSentryTransport : Sentry.Extensibility.ITransport

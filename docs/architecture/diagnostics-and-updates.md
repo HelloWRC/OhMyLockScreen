@@ -7,13 +7,39 @@
 - 隐私与脱敏：
   - 默认关闭 `SendDefaultPii`，并复用 `FileLoggerProvider` 对事件、面包屑与结构化日志执行坐标脱敏；
   - 实例唯一匿名 `SentryUid`（GUID）持久化在 `Settings.SentryUid` 中，在主机构建前预读或生成并绑定为 Sentry `User.Id`。
-- 异常去重：`Application.UnhandledException` 通过 `ILogEntryFilter` 避开 `SentryLogger` 重复上报，改为由 `SentrySdk.CaptureException` 以 `Application.UnhandledException`（`handled: false`）直接捕获。
+- `Application.UnhandledException` 通过 `ILogEntryFilter` 避开 `SentryLogger` 重复上报，直接捕获一次事件，机制保留为 `Application.UnhandledException`（`handled: false`）。
 - 冷启动分段遥测：`StartupTelemetry` 追踪从 `[ModuleInitializer]` 到首屏就绪的完整冷启动链路，以 `app.startup.lockscreen` / `app.startup.editor`（`op = app.startup`）上报 Sentry Transaction、Child Spans、Custom Measurements、Metrics（`app.startup.duration`、`app.startup.total_duration`、`app.startup.stage.duration`）与 Breadcrumb，并在本地日志输出汇总耗时：
   - 主机创建前阶段（模块初始化到 `App` 构造、`App.xaml` 初始化、激活等待、锁屏加载层展示与低优先级渲染让出、多态 JSON 注册、Sentry 预检与 `HostBuilder.Build`）通过高精度计时器采集，并在事务启动后作为 Measurement / Data / Metric 附着；
   - 主机启动与首屏阶段（配置加载、Sentry UID 同步、`SceneService.Initialize` 及是否全量扫描、`IHostedService` 逐服务启动、UI 线程调度、窗口准备、页面导航、窗口激活、页面 `Loaded`、锁屏场景加载/挂载布局/初始背景就绪与超时/低优先级入场揭示、桌面场景列表刷新）作为实时 Child Spans 与 Metrics 记录，并在早期退场、关窗、挂起、退出或启动失败时兜底收尾；
   - 所有标签与属性仅记录低基数枚举、布尔与计数（如 `lifetime`、`startup.activation_kind`、`startup.target_page`、`startup.outcome`、`startup.jit_profile`、`startup.scene_list_scanned`、`startup.background_mode`、`startup.background_timeout`），不含本地路径或用户内容。
 - 符号与源码：`OhMyLockScreen` 与 `OhMyLockScreen.Shared` 启用 `DebugType=embedded`，Release 构建启用 Source Link（设置 `SENTRY_AUTH_TOKEN` 时自动启用 `SentryUploadSources`）。
 - 测试隔离：`TestEnvironment` 显式置空 `App.SentryDsnOverride` 与 `App.CurrentSentryUid` 以隔离测试遥测。
+
+## WinRT 原生堆栈
+
+主应用只为缺少托管堆栈的 `Application.UnhandledException` 补充原生帧。原生回调须先于首个托管处理器注册，否则 CsWinRT 合并处理器后可能先进入 C#。各 UI 线程分别保存当前事件的分发栈。主应用不安装 VEH，不读取其他进程，也不生成转储。
+
+- `native_stack_source=winrt_origin` 表示来自 CsWinRT 保留的受限错误对象。主应用核对 HRESULT，不取走线程的 COM 错误信息。
+- `native_stack_source=xaml_dispatch` 表示原始帧不可用时，改用当前线程上同一 XAML 事件的分发栈。布局循环常需结合布局变更记录排查，分发栈无法证明是哪次修改导致循环。
+- 本地采集独立于 Sentry 遥测开关。每条异常 Toast 保存本次采集的堆栈文本，复制详细信息和 GitHub Issue 的 `stacktrace` 字段都包含来源和按最近调用在前排列的 `模块名+偏移量`，不含进程绝对地址。Issue 链接超长时为原生帧保留空间，剪贴板不受链接长度限制。
+- 回调内完成采集，启动早期的异常随原事件排队。通过 `SentryHint` 将快照传给 `BeforeSend`，仅填充最外层异常的空栈。帧按从最早到最近排列，保留事件的 .NET 平台，每帧标记为 `native`。按模块基址合并 [PE 调试镜像](https://develop.sentry.dev/sdk/data-model/event-payloads/debugmeta/)，只使用文件名，不发送文件路径或 CsWinRT 对象。系统模块的符号化依赖 Sentry 的 [Microsoft 符号源](https://docs.sentry.io/platforms/native/data-management/debug-files/symbol-servers/) 和对应版本的 PDB。
+
+调试页面的「原生堆栈测试」通过系统异常分发触发真实的 `Application.UnhandledException`。WinRT 错误与 XAML 解析失败用于检查 `winrt_origin`，布局循环用于检查 `xaml_dispatch`。启用遥测时，这些操作会沿用正常的 Sentry 上报流程。测试错误上报后必须清理线程的 WinRT 错误状态，避免后续 XAML 异常复用上一次的错误对象。
+
+### 独立验证
+
+[`tests/NativeStackProbe`](../../tests/NativeStackProbe) 是独立的 x64 UWP 测试包，不连接 Sentry 或 FutariNo。从 x64 Visual Studio Developer PowerShell（PowerShell 7.4+）运行以下命令。脚本按需注册测试包，报告写入该包的 `LocalState\probe.txt`。
+
+```powershell
+MSBuild.exe tests/NativeStackProbe/NativeStackProbe.csproj -restore -p:Platform=x64 -p:Configuration=Debug
+./tests/NativeStackProbe/Run.ps1
+./tests/NativeStackProbe/Run.ps1 -NativeDispatch -FirstChance -CompareDesktop
+```
+
+- 默认在 AppContainer 内对比线程错误对象和 CsWinRT 保存在 `Exception.Data["__RestrictedErrorObjectReference"]` 中的引用。后者是投影实现细节。读取前核对 HRESULT，保留并恢复线程的 COM 错误信息。即使 [RoInspectCapturedStackBackTrace](https://learn.microsoft.com/windows/win32/api/roerrorapi/nf-roerrorapi-roinspectcapturedstackbacktrace) 返回成功，帧数也可能为零。微软仅声明支持桌面应用。[RoGetMatchingRestrictedErrorInfo](https://learn.microsoft.com/windows/win32/api/roerrorapi/nf-roerrorapi-rogetmatchingrestrictederrorinfo) 遇到不匹配的 HRESULT 会创建新错误对象，不能据此认定找到原始栈。
+- `-CompareDesktop` 让桌面端在限定时间内对照本次启动的测试进程的线程栈记录。两端读到的线程错误都可能属于先前的调用。只有异常对象仍持有错误引用时，线程状态清空后仍可通过该引用尝试读取。
+- `-NativeDispatch` 检查主应用的 C++/WinRT 回调和 Sentry 帧转换，使用真实的 XAML 布局循环触发分发栈兜底。
+- `-FirstChance` 在测试进程内临时开启 `RO_ERROR_REPORTING_FORCEEXCEPTIONS`，通过原生 VEH 观察当前 UI 线程最近一次 WinRT 错误通知。相同 HRESULT 只表示候选关联。此选项改变进程异常行为，独立于原生 XAML 回调。
 
 ## 诊断信息与反馈入口
 

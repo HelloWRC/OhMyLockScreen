@@ -283,7 +283,11 @@ namespace OhMyLockScreen.Views.SettingsPages
 
     public sealed partial class DebugSettingsPage
     {
+        internal Border LayoutCycleTarget { get; } = new() { Width = 10 };
+
         private void InitializeComponent() { }
+
+        internal void ClickLayoutCycle() => OnLayoutCycleClick(this, new());
     }
 
     public sealed partial class SystemStatusIconsSettingsPage

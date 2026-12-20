@@ -23,6 +23,7 @@ using Microsoft.UI.Xaml.Controls;
 using OhMyLockScreen.Abstractions.Services.Mcp;
 using OhMyLockScreen.Abstractions.Services.Update;
 using OhMyLockScreen.Services;
+using OhMyLockScreen.Services.Diagnostics;
 using OhMyLockScreen.Services.Mcp;
 using OhMyLockScreen.Services.Scene;
 using OhMyLockScreen.Services.Update;
@@ -53,6 +54,7 @@ public sealed partial class App : Application
     private readonly bool _deferStartupUntilLoadingOverlayRendered;
     private int _lockScreenColdStartInitialLoadPending = 1;
     private volatile bool _desktopActivated;
+    private readonly bool _nativeDispatchEnabled;
 
     private sealed class ViewActivation
     {
@@ -78,7 +80,7 @@ public sealed partial class App : Application
 
     private sealed class PendingUnhandledException
     {
-        internal Exception? Exception { get; set; }
+        internal (Exception Exception, string? NativeStack)? Details { get; set; }
     }
 
     /// <summary>
@@ -89,6 +91,8 @@ public sealed partial class App : Application
     {
         StartupTelemetry.MarkAppConstructorStarted();
         UwpConfiguration.Initialize();
+        // Register before CsWinRT installs its shared managed event handler.
+        _nativeDispatchEnabled = NativeStackCapture.TryStartDispatch();
         UnhandledException += OnUnhandledException;
         _deferStartupUntilLoadingOverlayRendered = true;
         _initializeHost = new Lazy<Task>(() => StartHostAsync(CreateHost));
@@ -102,6 +106,7 @@ public sealed partial class App : Application
     {
         StartupTelemetry.MarkAppConstructorStarted();
         UwpConfiguration.Initialize();
+        _nativeDispatchEnabled = NativeStackCapture.TryStartDispatch();
         UnhandledException += OnUnhandledException;
         _deferStartupUntilLoadingOverlayRendered = deferStartupUntilLoadingOverlayRendered;
         _initializeHost = new Lazy<Task>(() => StartHostAsync(hostFactory));
@@ -116,9 +121,13 @@ public sealed partial class App : Application
         // Keep the UI process alive so the user can see and dismiss the failure.
         args.Handled = true;
 
+        Exception? error = null;
+        SentryNativeStack? nativeStack = null;
         try
         {
-            LogUnhandledException(args.Exception);
+            error = args.Exception;
+            nativeStack = NativeStackCapture.Capture(error, _nativeDispatchEnabled ? args : null);
+            LogUnhandledException(error, nativeStack);
         }
         catch (Exception exception)
         {
@@ -127,7 +136,7 @@ public sealed partial class App : Application
 
         try
         {
-            ShowUnhandledExceptionToast(Window.Current, args.Exception);
+            ShowUnhandledExceptionToast(Window.Current, error ?? args.Exception, nativeStack?.FormatForReport());
         }
         catch (Exception exception)
         {
@@ -135,7 +144,7 @@ public sealed partial class App : Application
         }
     }
 
-    private void ShowUnhandledExceptionToast(Window window, Exception exception)
+    private void ShowUnhandledExceptionToast(Window window, Exception exception, string? nativeStack)
     {
         if (window.Content is not WindowToastHost)
         {
@@ -144,28 +153,28 @@ public sealed partial class App : Application
                 currentWindow =>
                 {
                     var state = new PendingUnhandledException();
-                    currentWindow.Closed += (_, _) => state.Exception = null;
+                    currentWindow.Closed += (_, _) => state.Details = null;
                     return state;
                 });
-            pending.Exception = exception;
+            pending.Details = (exception, nativeStack);
             return;
         }
 
-        window.ShowToast(CreateUnhandledExceptionToast(window, exception));
+        window.ShowToast(CreateUnhandledExceptionToast(window, exception, nativeStack));
     }
 
     private void ShowPendingUnhandledException(Window window)
     {
         if (!_pendingUnhandledExceptions.TryGetValue(window, out var pending) ||
-            pending.Exception is not { } exception)
+            pending.Details is not { } details)
         {
             return;
         }
 
-        pending.Exception = null;
+        pending.Details = null;
         try
         {
-            window.ShowToast(CreateUnhandledExceptionToast(window, exception));
+            window.ShowToast(CreateUnhandledExceptionToast(window, details.Exception, details.NativeStack));
         }
         catch (Exception toastException)
         {
@@ -180,12 +189,12 @@ public sealed partial class App : Application
         return $"{exception.GetType().Name}: {exception.Message}{Environment.NewLine}{Environment.NewLine}{telemetryNotice}你也可以前往 GitHub 创建 Bug 反馈。";
     }
 
-    private static ToastMessage CreateUnhandledExceptionToast(Window window, Exception exception) =>
+    private static ToastMessage CreateUnhandledExceptionToast(Window window, Exception exception, string? nativeStack) =>
         new(UnhandledExceptionToastTitle, BuildUnhandledExceptionMessage(exception, SentrySdk.IsEnabled))
         {
             Severity = InfoBarSeverity.Error,
             AutoClose = false,
-            Content = new UnhandledExceptionToastContent(window, exception)
+            Content = new UnhandledExceptionToastContent(window, exception, nativeStack)
         };
 
     private void AttachFutariNoLaunchWarning(Window window, ViewActivation activation)
