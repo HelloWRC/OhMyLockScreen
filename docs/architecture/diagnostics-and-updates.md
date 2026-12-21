@@ -49,6 +49,12 @@ MSBuild.exe tests/NativeStackProbe/NativeStackProbe.csproj -restore -p:Platform=
   - Discussions。
 - 由场景管理器工具栏反馈下拉菜单与关于页「遇到问题？」分组（含「查看诊断信息」弹窗）共用。
 
+## 回环代理警告
+
+桌面窗口打开和 Windows 通知网络状态变化时，应用按目标站点查询系统代理，以兼容 PAC 分流规则。只有检测到回环代理才从 UWP 进程发起 HTTPS 探测。微软站点和天气服务均无法连接时，每个桌面窗口提示一次，警告保留至用户手动关闭。站点返回的 HTTP 错误也可证明连接已建立，代理要求身份验证的响应除外。
+
+探测沿用应用的默认代理路径，不修改系统代理或回环豁免。锁屏视图不发起检测，也不显示这条警告。
+
 ## Microsoft Store 应用内更新
 
 - 通过 `IStoreUpdateSource` / `WindowsStoreUpdateSource` 封装 Microsoft Store `StoreContext`（`CanSilentlyDownloadStorePackageUpdates`、`GetAppAndOptionalStorePackageUpdatesAsync`、`TrySilentDownloadStorePackageUpdatesAsync`、`TrySilentDownloadAndInstallStorePackageUpdatesAsync`）。

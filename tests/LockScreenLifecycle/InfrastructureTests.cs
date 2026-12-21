@@ -28,6 +28,7 @@ using OhMyLockScreen.Views;
 using OhMyLockScreen.Views.SettingsPages;
 using Windows.ApplicationModel.Activation;
 using Windows.ApplicationModel.Core;
+using Windows.Networking.Connectivity;
 using Windows.Storage;
 using Windows.UI;
 using Windows.UI.Xaml;
@@ -96,6 +97,122 @@ internal static class InfrastructureTests
             Storyboard.LastCreated!.Advance(TimeSpan.FromMilliseconds(300));
             await app.ExitAsync();
         });
+
+    internal static async Task RunLoopbackProxyAsync(Func<string, Func<Task>, Task> runAsync)
+    {
+        await runAsync("Only a loopback proxy and failed connections to both sites trigger a warning", async () =>
+        {
+            var http = new ProbeHandler();
+            using var detector = new LoopbackProxyDetector(new HttpClient(http));
+            Task<bool> CheckAsync() => detector.CheckAsync(CancellationToken.None);
+
+            Check(!await CheckAsync(), "A direct connection triggered a warning.");
+            NetworkInformation.GetProxyConfigurationAsync = _ => new([new("http://192.168.1.1:8080")]);
+            Check(!await CheckAsync(), "A remote proxy triggered a warning.");
+            NetworkInformation.GetProxyConfigurationAsync = _ => throw new InvalidOperationException();
+            Check(!await CheckAsync() && http.Requests.Count == 0, "A missing proxy configuration initiated a probe.");
+
+            foreach (var host in new[] { "localhost", "127.0.0.1", "127.0.0.2", "[::1]", "[::ffff:127.0.0.1]" })
+            {
+                NetworkInformation.GetProxyConfigurationAsync = _ => new([new($"http://{host}:7890")]);
+                Check(await CheckAsync(), $"Missed loopback proxy {host}.");
+            }
+
+            http.Requests.Clear();
+            NetworkInformation.GetProxyConfigurationAsync = target => target.Host == "www.microsoft.com"
+                ? new([]) : new([new("http://localhost:7890")]);
+            http.Respond = () => new HttpResponseMessage(System.Net.HttpStatusCode.MethodNotAllowed);
+            Check(!await CheckAsync() && http.Requests.Count == 1, "An HTTP response was mistaken for a network failure.");
+            http.Requests.Clear();
+            http.Respond = () => http.Requests.Count == 1 ? throw new TaskCanceledException() : new HttpResponseMessage();
+            Check(!await CheckAsync() && http.Requests.Distinct().Count() == 2, "A single timeout triggered a warning.");
+            http.Respond = () => throw new TaskCanceledException();
+            Check(await CheckAsync(), "Repeated timeouts behind a site-specific loopback proxy were ignored.");
+        });
+
+        await runAsync("A desktop network change shows one persistent, dismissible proxy warning", async () =>
+        {
+            var http = new ProbeHandler();
+            var app = new App(() => BuildHost(new HostedProbe(), configureServices: services =>
+                services.AddSingleton(_ => new LoopbackProxyDetector(new HttpClient(http)))));
+            var desktop = new ViewContext(useSynchronizationContext: false);
+            desktop.Window.EnforceThreadAccess = true;
+            LockScreenHosting.IsHosted = () => !ReferenceEquals(Window.Current, desktop.Window);
+            app.Launch(new LaunchActivatedEventArgs());
+            Check(NetworkInformation.Subscribers == 0, "The lock screen started a network check.");
+            var initialLookup = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            NetworkInformation.GetProxyConfigurationAsync = target =>
+            {
+                if (target.Host == "weatherapi.market.xiaomi.com")
+                {
+                    initialLookup.TrySetResult();
+                }
+                return new([]);
+            };
+            desktop.Invoke(() => app.Launch(new LaunchActivatedEventArgs()));
+            desktop.Invoke(() => app.Launch(new LaunchActivatedEventArgs()));
+            Check(NetworkInformation.Subscribers == 1, "Desktop activation duplicated the network subscription.");
+            await initialLookup.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Check(http.Requests.Count == 0, "Direct desktop startup initiated an HTTP request.");
+            desktop.Drain();
+            NetworkInformation.GetProxyConfigurationAsync = _ => new([new("http://localhost:7890")]);
+            NetworkInformation.Notify();
+            NetworkInformation.Notify();
+            await WaitForDispatchAsync(desktop.Window.Dispatcher);
+            desktop.Drain();
+            desktop.Invoke(() =>
+            {
+                var host = (WindowToastHost)desktop.Window.Content!;
+                var message = host.Toasts.Messages.Single();
+                Check(message.Severity == Microsoft.UI.Xaml.Controls.InfoBarSeverity.Warning &&
+                      !message.AutoClose && message.CanUserClose && message.Message.Contains("回环代理"),
+                    "The proxy warning cannot be dismissed manually or closes automatically.");
+                message.Close();
+                app.Launch(new LaunchActivatedEventArgs());
+                Check(NetworkInformation.Subscribers == 0, "A dismissed warning was rearmed.");
+                desktop.Window.Close();
+            });
+            Check(http.Requests.Count == 2 && desktop.Window.WrongThreadContentAccesses == 0,
+                "Network changes duplicated checks or delivered the warning outside the desktop UI thread.");
+            await app.ExitAsync();
+        });
+
+        await runAsync("Closing a window drops its queued proxy warning and cancels pending checks", async () =>
+        {
+            NetworkInformation.GetProxyConfigurationAsync = _ => new([new("http://[::1]:7890")]);
+            LockScreenHosting.IsHosted = () => false;
+            var app = new App(() => BuildHost(new HostedProbe(), configureServices: services =>
+                services.AddSingleton(_ => new LoopbackProxyDetector(new HttpClient(new ProbeHandler())))));
+            var view = new ViewContext(useSynchronizationContext: false);
+            view.Invoke(() => app.Launch(new LaunchActivatedEventArgs()));
+            view.Drain();
+            await WaitForDispatchAsync(view.Window.Dispatcher);
+            view.Invoke(view.Window.Close);
+            view.Drain();
+            view.Invoke(() => Check(((WindowToastHost)view.Window.Content!).Toasts.Messages.Count == 0,
+                "A queued warning reached the closed window."));
+
+            var pending = new ViewContext(useSynchronizationContext: false);
+            pending.Invoke(() => app.Launch(new LaunchActivatedEventArgs()));
+            Check(NetworkInformation.Subscribers == 1, "A new window did not start a check.");
+            pending.Invoke(pending.Window.Close);
+            Check(NetworkInformation.Subscribers == 0, "Closing a window leaked its network listener.");
+            await app.ExitAsync();
+        });
+    }
+
+    private sealed class ProbeHandler : HttpMessageHandler
+    {
+        internal List<Uri> Requests { get; } = [];
+        internal Func<HttpResponseMessage> Respond { get; set; } = () => throw new HttpRequestException();
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Check(request.Method == HttpMethod.Head, "Connectivity check requested a response body.");
+            Requests.Add(request.RequestUri!);
+            return Task.FromResult(Respond());
+        }
+    }
 
     internal static async Task RunOobeAsync(Func<string, Func<Task>, Task> runAsync)
     {

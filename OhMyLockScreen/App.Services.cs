@@ -18,6 +18,7 @@ using OhMyLockScreen.ViewModels;
 using OhMyLockScreen.Hosting;
 using OhMyLockScreen.Services.FeatureHost;
 using OhMyLockScreen.Services;
+using OhMyLockScreen.Services.Diagnostics;
 using OhMyLockScreen.Shared.Abstractions.Services.FeatureHost;
 using OhMyLockScreen.Shared.Abstractions.Services.Scene;
 using OhMyLockScreen.Shared.Extensions.Scene;
@@ -111,6 +112,14 @@ public sealed partial class App
         services.AddSingleton<LockScreenReplacementService>();
         services.AddSingleton(provider => new SettingsService(provider.GetRequiredService<ILogger<SettingsService>>(), GetSettingsPath()));
         services.AddSingleton<DiagnosticService>();
+        services.AddSingleton(_ => new LoopbackProxyDetector(new HttpClient(new HttpClientHandler
+        {
+            AllowAutoRedirect = false,
+            UseCookies = false
+        })
+        {
+            Timeout = TimeSpan.FromSeconds(5)
+        }));
         services.AddSingleton(provider => new SceneService(provider.GetRequiredService<SettingsService>(), provider.GetRequiredService<ILogger<SceneService>>(), ApplicationData.Current.LocalFolder.Path));
         services.AddSingleton<ISceneService>(provider => provider.GetRequiredService<SceneService>());
         services.AddSingleton<ISceneBlobStorageService, SceneBlobStorageService>();

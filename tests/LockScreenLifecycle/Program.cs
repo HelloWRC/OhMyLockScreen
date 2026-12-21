@@ -83,6 +83,7 @@ if (args.Contains("--converter-only"))
 if (args.Contains("--toast-only"))
 {
     ToastTests.Run(Run);
+    await InfrastructureTests.RunLoopbackProxyAsync(RunAsync);
     Console.WriteLine($"All {passed} toast checks passed using simulated UWP views and a manual clock.");
     return;
 }
@@ -312,6 +313,7 @@ await MediaTests.RunAsync(RunAsync);
 BrushSerializationTests.Run(Run);
 BrushEditorTests.Run(Run);
 ToastTests.Run(Run);
+await InfrastructureTests.RunLoopbackProxyAsync(RunAsync);
 await AppUpdateTests.RunAsync(Run, RunAsync);
 ComponentTests.Run(Run);
 ChainedDecoratorTests.Run(Run);

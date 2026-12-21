@@ -48,6 +48,7 @@ internal sealed class TestEnvironment : IDisposable
         var assets = Directory.CreateDirectory(Path.Combine(packagePath, "Assets"));
         File.WriteAllText(Path.Combine(assets.FullName, "DefaultScene.json"), DefaultSceneJson);
         Window.Current = new Window();
+        Windows.Networking.Connectivity.NetworkInformation.GetProxyConfigurationAsync = _ => new([]);
         Windows.System.UserProfile.LockScreen.OpenImage =
             () => throw new InvalidOperationException("No simulated lock screen image was configured.");
         LockScreenHosting.IsHosted = () => true;

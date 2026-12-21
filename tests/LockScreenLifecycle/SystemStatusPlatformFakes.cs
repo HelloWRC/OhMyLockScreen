@@ -32,6 +32,12 @@ namespace Windows.System.Power
 
 namespace Windows.Networking.Connectivity
 {
+    public sealed record ProxyConfiguration(IReadOnlyList<Uri> ProxyUris)
+    {
+        public Task<ProxyConfiguration> AsTask(CancellationToken token) =>
+            Task.FromResult(this).WaitAsync(token);
+    }
+
     public enum NetworkConnectivityLevel { None, LocalAccess, ConstrainedInternetAccess, InternetAccess }
     public sealed class NetworkAdapter
     {
@@ -58,6 +64,7 @@ namespace Windows.Networking.Connectivity
 
     public static class NetworkInformation
     {
+        public static Func<Uri, ProxyConfiguration> GetProxyConfigurationAsync { get; set; } = _ => new([]);
         public static ConnectionProfile? Default { get; set; }
         public static ConnectionProfile[] Profiles { get; set; } = [];
         public static ConnectionProfile? GetInternetConnectionProfile() => Default;

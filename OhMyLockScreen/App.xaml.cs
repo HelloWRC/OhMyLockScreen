@@ -73,6 +73,7 @@ public sealed partial class App : Application
         internal Queue<IReadOnlyList<IStorageItem>> PendingFileImports { get; } = new();
         internal IDisposable? DesktopMcpWindowRegistration { get; set; }
         internal AppUpdateToastPresenter? DesktopUpdatePresenter { get; set; }
+        internal IDisposable? ProxyWarningSubscription { get; set; }
         internal IDisposable? DesktopCloseHooks { get; set; }
         internal IDisposable? DesktopBackdropSubscription { get; set; }
         internal LockScreenLoadingOverlay? StartupLoadingOverlay { get; set; }
@@ -313,6 +314,8 @@ public sealed partial class App : Application
                 state.DesktopMcpWindowRegistration = null;
                 state.DesktopUpdatePresenter?.Dispose();
                 state.DesktopUpdatePresenter = null;
+                state.ProxyWarningSubscription?.Dispose();
+                state.ProxyWarningSubscription = null;
                 state.DesktopCloseHooks?.Dispose();
                 state.DesktopCloseHooks = null;
                 state.DesktopBackdropSubscription?.Dispose();
@@ -600,6 +603,8 @@ public sealed partial class App : Application
                 _ = NotifyMcpIfLastDesktopWindowClosed(window);
                 activation.DesktopUpdatePresenter?.Dispose();
                 activation.DesktopUpdatePresenter = null;
+                activation.ProxyWarningSubscription?.Dispose();
+                activation.ProxyWarningSubscription = null;
                 activation.DesktopCloseHooks?.Dispose();
                 activation.DesktopCloseHooks = null;
                 StopEditorWindowProbe(activation);
@@ -736,6 +741,7 @@ public sealed partial class App : Application
                 activation.DesktopMcpWindowRegistration ??=
                     IAppHost.TryGetService<ISceneEditorSessionService>()?.RegisterDesktopWindow(window, rootFrame);
                 activation.DesktopCloseHooks ??= AttachDesktopCloseLifecycle(window, activation);
+                activation.ProxyWarningSubscription ??= WatchLoopbackProxy(window, activation);
                 var updateService = IAppHost.TryGetService<IAppUpdateService>();
                 if (updateService is not null)
                 {
@@ -756,6 +762,36 @@ public sealed partial class App : Application
         if (trackColdStart)
         {
             StartupTelemetry.MarkShowMainPageCompleted(window, pageType.Name);
+        }
+    }
+
+    private IDisposable? WatchLoopbackProxy(Window window, ViewActivation activation)
+    {
+        var dispatcher = window.Dispatcher;
+        return IAppHost.TryGetService<LoopbackProxyDetector>()?.Watch(() => _ = ShowWarningAsync());
+
+        async Task ShowWarningAsync()
+        {
+            try
+            {
+                await dispatcher.TryRunAsync(CoreDispatcherPriority.Normal, () =>
+                {
+                    if (!_isExiting && !activation.IsClosed && activation.IsDesktop &&
+                        window.Content is WindowToastHost host)
+                    {
+                        host.TryShow(new ToastMessage("应用无法连接到网络",
+                            "检测到系统正在使用回环代理。请检查代理设置，或在代理工具中为 OhMyLockScreen 启用 UWP 回环豁免。")
+                        {
+                            Severity = InfoBarSeverity.Warning,
+                            AutoClose = false
+                        });
+                    }
+                });
+            }
+            catch (Exception error)
+            {
+                Debug.WriteLine($"显示回环代理警告失败：{error}");
+            }
         }
     }
 
