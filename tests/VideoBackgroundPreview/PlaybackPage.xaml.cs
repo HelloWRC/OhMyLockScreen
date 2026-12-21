@@ -204,12 +204,16 @@ public sealed partial class PlaybackPage : Page
         await WaitAsync(() => First.Statistics.PresentedFrames >= 10);
         var view = CoreApplication.CreateNewView();
         var dispatcher = view.Dispatcher;
+        var opened = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var resumed = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         int id = 0;
         PlaybackPage? page = null;
         await dispatcher.RunAsync(CoreDispatcherPriority.Normal, () =>
         {
             page = new PlaybackPage();
             page.Loaded -= page.Run;
+            page.First.Opened += (_, _) => opened.TrySetResult(dispatcher.HasThreadAccess);
+            page.First.Failed += (_, error) => opened.TrySetException(error);
             page.First.Clock = clock;
             page.First.Source = Path.Combine(folder, "vp9.webm");
             Window.Current.Content = page;
@@ -223,6 +227,11 @@ public sealed partial class PlaybackPage : Page
                 throw new InvalidOperationException("Cannot show second view.");
             }
 
+            if (!await opened.Task.WaitAsync(TimeSpan.FromSeconds(10)))
+            {
+                throw new InvalidOperationException("Second view opened on another view's UI thread.");
+            }
+
             await Task.Delay(1800);
             First.Pause();
             await Task.Delay(150);
@@ -234,6 +243,18 @@ public sealed partial class PlaybackPage : Page
             {
                 throw new InvalidOperationException("Cross-window synchronization failed.");
             }
+
+            First.Close();
+            await dispatcher.RunAsync(CoreDispatcherPriority.Normal, () =>
+            {
+                page!.First.LoopBoundary += (_, _) => resumed.TrySetResult(dispatcher.HasThreadAccess);
+            });
+            clock.Play();
+            if (!await resumed.Task.WaitAsync(TimeSpan.FromSeconds(10)))
+            {
+                throw new InvalidOperationException("Remaining view resumed on another view's UI thread.");
+            }
+            Report("Cross-window rendering stayed on the owning UI thread after close and resume");
         }
         finally
         {

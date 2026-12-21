@@ -29,7 +29,7 @@ public sealed partial class VideoSurface : UserControl
     private int _softwareRecoveryAttempts;
     private bool _startOnReady;
     private bool _opened;
-    private bool _listening;
+    private WinRT.EventRegistrationToken? _renderingToken;
     private Action? _clockChanged;
     private bool _loaded;
     private bool _resizing;
@@ -399,21 +399,18 @@ public sealed partial class VideoSurface : UserControl
 
     private void Listen(bool active)
     {
-        if (active == _listening || (active && _queue == null))
-        {
-            return;
-        }
-
         if (active)
         {
-            CompositionTarget.Rendering += Render;
+            if (_queue != null)
+            {
+                _renderingToken ??= RenderingEvent.Subscribe(Render);
+            }
         }
-        else
+        else if (_renderingToken is { } token)
         {
-            CompositionTarget.Rendering -= Render;
+            RenderingEvent.Unsubscribe(token);
+            _renderingToken = null;
         }
-
-        _listening = active;
     }
 
     private void Render(object? sender, object args)
