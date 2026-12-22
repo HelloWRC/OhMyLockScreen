@@ -19,9 +19,10 @@
 
 ## Microsoft Store 草稿
 
-- CI 仅暂存应用包，不送审。[Microsoft Store CLI 维护者确认](https://github.com/microsoft/msstore-cli/issues/129#issuecomment-5788582823)，通过 API 暂存的新包在草稿中可显示为 `PendingUpload`，此时 Partner Center 网页看不到新包。
+- 发布工作流将 `.msixupload` 保存为 GitHub Actions 产物 `store_package_x64`，不自动上传到合作伙伴中心。
+- 单独运行 `tools/Publish-PartnerCenterDraft.ps1` 仅暂存应用包，不送审。[Microsoft Store CLI 维护者确认](https://github.com/microsoft/msstore-cli/issues/129#issuecomment-5788582823)，通过 API 暂存的新包在草稿中可显示为 `PendingUpload`，此时 Partner Center 网页看不到新包。
 - [微软文档](https://learn.microsoft.com/en-us/windows/uwp/monetize/commit-an-app-submission)说明 API `commit` 成功后，Partner Center 才会显示提交的更改。不能据此推断在网页点击送审也会包含 API 暂存的新包。
-- 在 GitHub Actions 运行摘要中核对草稿包列表和校验结果。校验通过表示暂存 ZIP 内的同名应用包与本次构建产物的 SHA-256 一致。
+- 脚本校验通过表示暂存 ZIP 内的同名应用包与本地应用包的 SHA-256 一致。
 
 ## 依赖、预编译与视频打包
 
