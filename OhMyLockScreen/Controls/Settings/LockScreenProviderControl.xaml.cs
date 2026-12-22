@@ -10,7 +10,9 @@ namespace OhMyLockScreen.Controls.Settings;
 
 public sealed partial class LockScreenProviderControl : UserControl
 {
+    private const string SwitcherInstructions = "下载并运行 LockScreenSwitcher.exe，在“锁屏提供方”中选择 OhMyLockScreen，点击“确认”。";
     private readonly LockScreenReplacementService _service;
+    private readonly bool _supportsExcludedKey;
     private Window? _window;
     private int _revision;
     private bool _changing;
@@ -20,21 +22,31 @@ public sealed partial class LockScreenProviderControl : UserControl
     private Thickness WarningMargin => IsSetup ? new Thickness(0, 0, 0, 6) : new Thickness(0, 6, 0, 0);
     public event EventHandler? SetupCompleted;
 
-    public LockScreenProviderControl() : this(IAppHost.GetRequiredService<LockScreenReplacementService>())
+    public LockScreenProviderControl() : this(
+        IAppHost.GetRequiredService<LockScreenReplacementService>(),
+        OperatingSystem.IsWindowsVersionAtLeast(10, 0, LockScreenProviderProtocol.ExcludedKeyMinBuild))
     {
     }
 
-    internal LockScreenProviderControl(LockScreenReplacementService service)
+    internal LockScreenProviderControl(LockScreenReplacementService service, bool supportsExcludedKey = true)
     {
         _service = service;
+        _supportsExcludedKey = supportsExcludedKey;
         InitializeComponent();
+        if (!supportsExcludedKey)
+        {
+            ProviderCard.Description = SwitcherInstructions;
+            SwitcherLink.Visibility = Visibility.Visible;
+            EnableButton.Visibility = Visibility.Collapsed;
+        }
+
         Loaded += OnLoaded;
         Unloaded += OnUnloaded;
     }
 
     private void OnLoaded(object sender, RoutedEventArgs args)
     {
-        ProviderCard.Visibility = IsSetup ? Visibility.Collapsed : Visibility.Visible;
+        ProviderCard.Visibility = IsSetup && _supportsExcludedKey ? Visibility.Collapsed : Visibility.Visible;
         SetupActions.Visibility = IsSetup ? Visibility.Visible : Visibility.Collapsed;
         if (!IsSetup || _setupActive)
         {
@@ -117,7 +129,7 @@ public sealed partial class LockScreenProviderControl : UserControl
 
     private void Refresh(bool? enable = null)
     {
-        if (_window == null || _changing)
+        if (_window == null || _changing || (enable.HasValue && !_supportsExcludedKey))
         {
             return;
         }
@@ -149,6 +161,11 @@ public sealed partial class LockScreenProviderControl : UserControl
                 }
 
                 ProviderToggle.Visibility = Visibility.Collapsed;
+                if (!_supportsExcludedKey)
+                {
+                    ProviderCard.Description = SwitcherInstructions;
+                }
+
                 EnvironmentWarning.Message = $"无法读取系统锁屏设置：{exception.Message}";
                 EnvironmentWarning.IsOpen = true;
                 RetryButton.Visibility = Visibility.Visible;
@@ -160,8 +177,18 @@ public sealed partial class LockScreenProviderControl : UserControl
         await DispatchAsync(dispatcher, revision, () =>
         {
             RetryButton.Visibility = Visibility.Collapsed;
-            ProviderToggle.Visibility = Visibility.Visible;
-            ProviderToggle.IsOn = response.IsEnabled;
+            if (_supportsExcludedKey)
+            {
+                ProviderToggle.Visibility = Visibility.Visible;
+                ProviderToggle.IsOn = response.IsEnabled;
+            }
+            else
+            {
+                ProviderCard.Description = response.IsEnabled
+                    ? "已启用 OhMyLockScreen。要恢复默认锁屏，请在 LockScreenSwitcher 中选择 Windows 默认锁屏并确认。"
+                    : SwitcherInstructions;
+            }
+
             EnvironmentWarning.Message = response.EnableWarning ?? string.Empty;
             EnvironmentWarning.IsOpen = response.EnableWarning != null;
             if (response.NeedsExplorerRestart)
@@ -212,8 +239,8 @@ public sealed partial class LockScreenProviderControl : UserControl
             return;
         }
 
-        ProviderToggle.IsEnabled = response.IsEnabled || response.EnableWarning == null;
-        EnableButton.IsEnabled = response.EnableWarning == null;
+        ProviderToggle.IsEnabled = _supportsExcludedKey && (response.IsEnabled || response.EnableWarning == null);
+        EnableButton.IsEnabled = _supportsExcludedKey && response.EnableWarning == null;
         NotNowButton.IsEnabled = true;
     }
 

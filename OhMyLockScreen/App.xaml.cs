@@ -23,6 +23,7 @@ using Microsoft.UI.Xaml.Controls;
 using OhMyLockScreen.Abstractions.Services.Mcp;
 using OhMyLockScreen.Abstractions.Services.Update;
 using OhMyLockScreen.Services;
+using OhMyLockScreen.Services.Diagnostics;
 using OhMyLockScreen.Services.Mcp;
 using OhMyLockScreen.Services.Plugins;
 using OhMyLockScreen.Services.Scene;
@@ -54,6 +55,7 @@ public sealed partial class App : Application
     private readonly bool _deferStartupUntilLoadingOverlayRendered;
     private int _lockScreenColdStartInitialLoadPending = 1;
     private volatile bool _desktopActivated;
+    private readonly bool _nativeDispatchEnabled;
 
     private sealed class ViewActivation
     {
@@ -72,6 +74,7 @@ public sealed partial class App : Application
         internal Queue<IReadOnlyList<IStorageItem>> PendingFileImports { get; } = new();
         internal IDisposable? DesktopMcpWindowRegistration { get; set; }
         internal AppUpdateToastPresenter? DesktopUpdatePresenter { get; set; }
+        internal IDisposable? ProxyWarningSubscription { get; set; }
         internal IDisposable? DesktopCloseHooks { get; set; }
         internal IDisposable? DesktopBackdropSubscription { get; set; }
         internal LockScreenLoadingOverlay? StartupLoadingOverlay { get; set; }
@@ -79,7 +82,7 @@ public sealed partial class App : Application
 
     private sealed class PendingUnhandledException
     {
-        internal Exception? Exception { get; set; }
+        internal (Exception Exception, string? NativeStack)? Details { get; set; }
     }
 
     /// <summary>
@@ -90,6 +93,8 @@ public sealed partial class App : Application
     {
         StartupTelemetry.MarkAppConstructorStarted();
         UwpConfiguration.Initialize();
+        // Register before CsWinRT installs its shared managed event handler.
+        _nativeDispatchEnabled = NativeStackCapture.TryStartDispatch();
         UnhandledException += OnUnhandledException;
         _deferStartupUntilLoadingOverlayRendered = true;
         _initializeHost = new Lazy<Task>(() => StartHostAsync(CreateHost));
@@ -103,6 +108,7 @@ public sealed partial class App : Application
     {
         StartupTelemetry.MarkAppConstructorStarted();
         UwpConfiguration.Initialize();
+        _nativeDispatchEnabled = NativeStackCapture.TryStartDispatch();
         UnhandledException += OnUnhandledException;
         _deferStartupUntilLoadingOverlayRendered = deferStartupUntilLoadingOverlayRendered;
         _initializeHost = new Lazy<Task>(() => StartHostAsync(hostFactory));
@@ -117,9 +123,13 @@ public sealed partial class App : Application
         // Keep the UI process alive so the user can see and dismiss the failure.
         args.Handled = true;
 
+        Exception? error = null;
+        SentryNativeStack? nativeStack = null;
         try
         {
-            LogUnhandledException(args.Exception);
+            error = args.Exception;
+            nativeStack = NativeStackCapture.Capture(error, _nativeDispatchEnabled ? args : null);
+            LogUnhandledException(error, nativeStack);
         }
         catch (Exception exception)
         {
@@ -128,7 +138,7 @@ public sealed partial class App : Application
 
         try
         {
-            ShowUnhandledExceptionToast(Window.Current, args.Exception);
+            ShowUnhandledExceptionToast(Window.Current, error ?? args.Exception, nativeStack?.FormatForReport());
         }
         catch (Exception exception)
         {
@@ -136,7 +146,7 @@ public sealed partial class App : Application
         }
     }
 
-    private void ShowUnhandledExceptionToast(Window window, Exception exception)
+    private void ShowUnhandledExceptionToast(Window window, Exception exception, string? nativeStack)
     {
         if (window.Content is not WindowToastHost)
         {
@@ -145,28 +155,28 @@ public sealed partial class App : Application
                 currentWindow =>
                 {
                     var state = new PendingUnhandledException();
-                    currentWindow.Closed += (_, _) => state.Exception = null;
+                    currentWindow.Closed += (_, _) => state.Details = null;
                     return state;
                 });
-            pending.Exception = exception;
+            pending.Details = (exception, nativeStack);
             return;
         }
 
-        window.ShowToast(CreateUnhandledExceptionToast(window, exception));
+        window.ShowToast(CreateUnhandledExceptionToast(window, exception, nativeStack));
     }
 
     private void ShowPendingUnhandledException(Window window)
     {
         if (!_pendingUnhandledExceptions.TryGetValue(window, out var pending) ||
-            pending.Exception is not { } exception)
+            pending.Details is not { } details)
         {
             return;
         }
 
-        pending.Exception = null;
+        pending.Details = null;
         try
         {
-            window.ShowToast(CreateUnhandledExceptionToast(window, exception));
+            window.ShowToast(CreateUnhandledExceptionToast(window, details.Exception, details.NativeStack));
         }
         catch (Exception toastException)
         {
@@ -181,12 +191,12 @@ public sealed partial class App : Application
         return $"{exception.GetType().Name}: {exception.Message}{Environment.NewLine}{Environment.NewLine}{telemetryNotice}你也可以前往 GitHub 创建 Bug 反馈。";
     }
 
-    private static ToastMessage CreateUnhandledExceptionToast(Window window, Exception exception) =>
+    private static ToastMessage CreateUnhandledExceptionToast(Window window, Exception exception, string? nativeStack) =>
         new(UnhandledExceptionToastTitle, BuildUnhandledExceptionMessage(exception, SentrySdk.IsEnabled))
         {
             Severity = InfoBarSeverity.Error,
             AutoClose = false,
-            Content = new UnhandledExceptionToastContent(window, exception)
+            Content = new UnhandledExceptionToastContent(window, exception, nativeStack)
         };
 
     private void AttachFutariNoLaunchWarning(Window window, ViewActivation activation)
@@ -305,6 +315,8 @@ public sealed partial class App : Application
                 state.DesktopMcpWindowRegistration = null;
                 state.DesktopUpdatePresenter?.Dispose();
                 state.DesktopUpdatePresenter = null;
+                state.ProxyWarningSubscription?.Dispose();
+                state.ProxyWarningSubscription = null;
                 state.DesktopCloseHooks?.Dispose();
                 state.DesktopCloseHooks = null;
                 state.DesktopBackdropSubscription?.Dispose();
@@ -592,6 +604,8 @@ public sealed partial class App : Application
                 _ = NotifyMcpIfLastDesktopWindowClosed(window);
                 activation.DesktopUpdatePresenter?.Dispose();
                 activation.DesktopUpdatePresenter = null;
+                activation.ProxyWarningSubscription?.Dispose();
+                activation.ProxyWarningSubscription = null;
                 activation.DesktopCloseHooks?.Dispose();
                 activation.DesktopCloseHooks = null;
                 StopEditorWindowProbe(activation);
@@ -729,6 +743,7 @@ public sealed partial class App : Application
                 activation.DesktopMcpWindowRegistration ??=
                     IAppHost.TryGetService<ISceneEditorSessionService>()?.RegisterDesktopWindow(window, rootFrame);
                 activation.DesktopCloseHooks ??= AttachDesktopCloseLifecycle(window, activation);
+                activation.ProxyWarningSubscription ??= WatchLoopbackProxy(window, activation);
                 var updateService = IAppHost.TryGetService<IAppUpdateService>();
                 if (updateService is not null)
                 {
@@ -750,6 +765,36 @@ public sealed partial class App : Application
         if (trackColdStart)
         {
             StartupTelemetry.MarkShowMainPageCompleted(window, pageType.Name);
+        }
+    }
+
+    private IDisposable? WatchLoopbackProxy(Window window, ViewActivation activation)
+    {
+        var dispatcher = window.Dispatcher;
+        return IAppHost.TryGetService<LoopbackProxyDetector>()?.Watch(() => _ = ShowWarningAsync());
+
+        async Task ShowWarningAsync()
+        {
+            try
+            {
+                await dispatcher.TryRunAsync(CoreDispatcherPriority.Normal, () =>
+                {
+                    if (!_isExiting && !activation.IsClosed && activation.IsDesktop &&
+                        window.Content is WindowToastHost host)
+                    {
+                        host.TryShow(new ToastMessage("应用无法连接到网络",
+                            "检测到系统正在使用回环代理。请检查代理设置，或在代理工具中为 OhMyLockScreen 启用 UWP 回环豁免。")
+                        {
+                            Severity = InfoBarSeverity.Warning,
+                            AutoClose = false
+                        });
+                    }
+                });
+            }
+            catch (Exception error)
+            {
+                Debug.WriteLine($"显示回环代理警告失败：{error}");
+            }
         }
     }
 

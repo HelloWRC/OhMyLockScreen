@@ -60,6 +60,7 @@
     <Compile Remove="../../OhMyLockScreen.Shared/Controls/Scene/ScenePresenter.Capture.cs" />
     <Compile Remove="../../OhMyLockScreen.Shared/Controls/UI/MaskedBackdropBlurBrush.cs" />
     <Compile Remove="../../OhMyLockScreen/Services/Audio/AudioInterop.cs" />
+    <Compile Remove="../../OhMyLockScreen/Services/Diagnostics/NativeStackCapture.cs" />
     <Compile Include="../../OhMyLockScreen.FutariNo/Services/Audio/AudioSpectrumHost.cs" Link="FutariNo/Services/Audio/AudioSpectrumHost.cs" />
     <Compile Include="../../OhMyLockScreen.FutariNo/Services/Mcp/McpHttpQueueHost.cs" Link="FutariNo/Services/Mcp/McpHttpQueueHost.cs" />
     <Compile Remove="../../OhMyLockScreen/Controls/Components/AudioSpectrum*.cs" />

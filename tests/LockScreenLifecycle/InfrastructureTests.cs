@@ -18,6 +18,7 @@ using OhMyLockScreen.Hosting;
 using OhMyLockScreen.Models;
 using OhMyLockScreen.Models.Features.Layout;
 using OhMyLockScreen.Services;
+using OhMyLockScreen.Services.Diagnostics;
 using OhMyLockScreen.Services.Scene;
 using OhMyLockScreen.Shared.Abstractions.Services.Scene;
 using OhMyLockScreen.Shared.Extensions.Registry;
@@ -27,6 +28,7 @@ using OhMyLockScreen.Views;
 using OhMyLockScreen.Views.SettingsPages;
 using Windows.ApplicationModel.Activation;
 using Windows.ApplicationModel.Core;
+using Windows.Networking.Connectivity;
 using Windows.Storage;
 using Windows.UI;
 using Windows.UI.Xaml;
@@ -95,6 +97,122 @@ internal static class InfrastructureTests
             Storyboard.LastCreated!.Advance(TimeSpan.FromMilliseconds(300));
             await app.ExitAsync();
         });
+
+    internal static async Task RunLoopbackProxyAsync(Func<string, Func<Task>, Task> runAsync)
+    {
+        await runAsync("Only a loopback proxy and failed connections to both sites trigger a warning", async () =>
+        {
+            var http = new ProbeHandler();
+            using var detector = new LoopbackProxyDetector(new HttpClient(http));
+            Task<bool> CheckAsync() => detector.CheckAsync(CancellationToken.None);
+
+            Check(!await CheckAsync(), "A direct connection triggered a warning.");
+            NetworkInformation.GetProxyConfigurationAsync = _ => new([new("http://192.168.1.1:8080")]);
+            Check(!await CheckAsync(), "A remote proxy triggered a warning.");
+            NetworkInformation.GetProxyConfigurationAsync = _ => throw new InvalidOperationException();
+            Check(!await CheckAsync() && http.Requests.Count == 0, "A missing proxy configuration initiated a probe.");
+
+            foreach (var host in new[] { "localhost", "127.0.0.1", "127.0.0.2", "[::1]", "[::ffff:127.0.0.1]" })
+            {
+                NetworkInformation.GetProxyConfigurationAsync = _ => new([new($"http://{host}:7890")]);
+                Check(await CheckAsync(), $"Missed loopback proxy {host}.");
+            }
+
+            http.Requests.Clear();
+            NetworkInformation.GetProxyConfigurationAsync = target => target.Host == "www.microsoft.com"
+                ? new([]) : new([new("http://localhost:7890")]);
+            http.Respond = () => new HttpResponseMessage(System.Net.HttpStatusCode.MethodNotAllowed);
+            Check(!await CheckAsync() && http.Requests.Count == 1, "An HTTP response was mistaken for a network failure.");
+            http.Requests.Clear();
+            http.Respond = () => http.Requests.Count == 1 ? throw new TaskCanceledException() : new HttpResponseMessage();
+            Check(!await CheckAsync() && http.Requests.Distinct().Count() == 2, "A single timeout triggered a warning.");
+            http.Respond = () => throw new TaskCanceledException();
+            Check(await CheckAsync(), "Repeated timeouts behind a site-specific loopback proxy were ignored.");
+        });
+
+        await runAsync("A desktop network change shows one persistent, dismissible proxy warning", async () =>
+        {
+            var http = new ProbeHandler();
+            var app = new App(() => BuildHost(new HostedProbe(), configureServices: services =>
+                services.AddSingleton(_ => new LoopbackProxyDetector(new HttpClient(http)))));
+            var desktop = new ViewContext(useSynchronizationContext: false);
+            desktop.Window.EnforceThreadAccess = true;
+            LockScreenHosting.IsHosted = () => !ReferenceEquals(Window.Current, desktop.Window);
+            app.Launch(new LaunchActivatedEventArgs());
+            Check(NetworkInformation.Subscribers == 0, "The lock screen started a network check.");
+            var initialLookup = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            NetworkInformation.GetProxyConfigurationAsync = target =>
+            {
+                if (target.Host == "weatherapi.market.xiaomi.com")
+                {
+                    initialLookup.TrySetResult();
+                }
+                return new([]);
+            };
+            desktop.Invoke(() => app.Launch(new LaunchActivatedEventArgs()));
+            desktop.Invoke(() => app.Launch(new LaunchActivatedEventArgs()));
+            Check(NetworkInformation.Subscribers == 1, "Desktop activation duplicated the network subscription.");
+            await initialLookup.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Check(http.Requests.Count == 0, "Direct desktop startup initiated an HTTP request.");
+            desktop.Drain();
+            NetworkInformation.GetProxyConfigurationAsync = _ => new([new("http://localhost:7890")]);
+            NetworkInformation.Notify();
+            NetworkInformation.Notify();
+            await WaitForDispatchAsync(desktop.Window.Dispatcher);
+            desktop.Drain();
+            desktop.Invoke(() =>
+            {
+                var host = (WindowToastHost)desktop.Window.Content!;
+                var message = host.Toasts.Messages.Single();
+                Check(message.Severity == Microsoft.UI.Xaml.Controls.InfoBarSeverity.Warning &&
+                      !message.AutoClose && message.CanUserClose && message.Message.Contains("回环代理"),
+                    "The proxy warning cannot be dismissed manually or closes automatically.");
+                message.Close();
+                app.Launch(new LaunchActivatedEventArgs());
+                Check(NetworkInformation.Subscribers == 0, "A dismissed warning was rearmed.");
+                desktop.Window.Close();
+            });
+            Check(http.Requests.Count == 2 && desktop.Window.WrongThreadContentAccesses == 0,
+                "Network changes duplicated checks or delivered the warning outside the desktop UI thread.");
+            await app.ExitAsync();
+        });
+
+        await runAsync("Closing a window drops its queued proxy warning and cancels pending checks", async () =>
+        {
+            NetworkInformation.GetProxyConfigurationAsync = _ => new([new("http://[::1]:7890")]);
+            LockScreenHosting.IsHosted = () => false;
+            var app = new App(() => BuildHost(new HostedProbe(), configureServices: services =>
+                services.AddSingleton(_ => new LoopbackProxyDetector(new HttpClient(new ProbeHandler())))));
+            var view = new ViewContext(useSynchronizationContext: false);
+            view.Invoke(() => app.Launch(new LaunchActivatedEventArgs()));
+            view.Drain();
+            await WaitForDispatchAsync(view.Window.Dispatcher);
+            view.Invoke(view.Window.Close);
+            view.Drain();
+            view.Invoke(() => Check(((WindowToastHost)view.Window.Content!).Toasts.Messages.Count == 0,
+                "A queued warning reached the closed window."));
+
+            var pending = new ViewContext(useSynchronizationContext: false);
+            pending.Invoke(() => app.Launch(new LaunchActivatedEventArgs()));
+            Check(NetworkInformation.Subscribers == 1, "A new window did not start a check.");
+            pending.Invoke(pending.Window.Close);
+            Check(NetworkInformation.Subscribers == 0, "Closing a window leaked its network listener.");
+            await app.ExitAsync();
+        });
+    }
+
+    private sealed class ProbeHandler : HttpMessageHandler
+    {
+        internal List<Uri> Requests { get; } = [];
+        internal Func<HttpResponseMessage> Respond { get; set; } = () => throw new HttpRequestException();
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Check(request.Method == HttpMethod.Head, "Connectivity check requested a response body.");
+            Requests.Add(request.RequestUri!);
+            return Task.FromResult(Respond());
+        }
+    }
 
     internal static async Task RunOobeAsync(Func<string, Func<Task>, Task> runAsync)
     {
@@ -986,6 +1104,67 @@ internal static class InfrastructureTests
             await app.ExitAsync();
         });
 
+        await runAsync("Exception Toast preserves the matching native stack for clipboard and Issue feedback without telemetry", async () =>
+        {
+            var app = new App(() => BuildHost(new HostedProbe(), configureServices: services => services.AddSingleton<DiagnosticService>()));
+            var frames = new Sentry.SentryStackTrace
+            {
+                Frames =
+                [
+                    new Sentry.SentryStackFrame { Package = "combase.dll", ImageAddress = 0x10000000, InstructionAddress = 0x100000AB },
+                    new Sentry.SentryStackFrame { Package = "Windows.UI.Xaml.dll", ImageAddress = 0x20000000, InstructionAddress = 0x20001234 }
+                ]
+            };
+            var startupError = new InvalidOperationException("启动异常 & 测试");
+            app.RaiseUnhandledException(startupError, new SentryNativeStack("winrt_origin", frames, []));
+            app.Launch(new LaunchActivatedEventArgs());
+            var host = (WindowToastHost)Window.Current.Content!;
+            var activeError = new InvalidOperationException("布局异常");
+            app.RaiseUnhandledException(activeError, new SentryNativeStack("xaml_dispatch", frames, []));
+            var contents = host.Toasts.Messages.Select(message => message.Content)
+                .OfType<OhMyLockScreen.Controls.UI.UnhandledExceptionToastContent>().ToList();
+            Check(contents.Count == 2 && !Sentry.SentrySdk.IsEnabled, "Expected two independent local exception Toasts.");
+
+            var launcher = Windows.System.Launcher.LaunchHandler;
+            try
+            {
+                Uri? uri = null;
+                Windows.System.Launcher.LaunchHandler = value =>
+                {
+                    uri = value;
+                    return Task.FromResult(true);
+                };
+                foreach (var content in contents)
+                {
+                    uri = null;
+                    Windows.ApplicationModel.DataTransfer.Clipboard.Reset();
+                    await content.CopyDetailsAsync();
+                    await content.CreateIssueAsync();
+                    var copied = Windows.ApplicationModel.DataTransfer.Clipboard.LastText!;
+                    var stack = Uri.UnescapeDataString(uri!.Query.Split("&stacktrace=", 2)[1]);
+                    Check(copied.StartsWith($"{stack}{Environment.NewLine}{Environment.NewLine}AppVersion:", StringComparison.Ordinal) &&
+                          stack.EndsWith($"Windows.UI.Xaml.dll+0x1234{Environment.NewLine}combase.dll+0xAB", StringComparison.Ordinal) &&
+                          !stack.Contains("20001234") && !stack.Contains("100000AB"),
+                        "Native frames must match in both outputs, newest first and without process addresses.");
+                    Check((stack.StartsWith(startupError.ToString()) && stack.Contains("winrt_origin")) ||
+                          (stack.StartsWith(activeError.ToString()) && stack.Contains("xaml_dispatch")),
+                        "A Toast lost its stack source or reused another exception's stack.");
+                }
+
+                var nativeStack = new SentryNativeStack("xaml_dispatch", frames, []).FormatForReport();
+                var longError = new Exception(new string('长', 10000));
+                var limited = DiagnosticService.BuildBugReportUri(longError.ToString(), "AppVersion: 1", nativeStack);
+                Check(limited.AbsoluteUri.Length <= 7500 && Uri.UnescapeDataString(limited.Query).EndsWith(nativeStack!) &&
+                      DiagnosticService.FormatExceptionDetails(longError, null, nativeStack).Contains(longError.Message),
+                    "Long messages must not displace native frames in the URL or truncate clipboard details.");
+            }
+            finally
+            {
+                Windows.System.Launcher.LaunchHandler = launcher;
+                await app.ExitAsync();
+            }
+        });
+
         await runAsync("Desktop activation restores the system title bar and retains settings on reactivation", async () =>
         {
             TestEnvironment.SeedCompletedOobe();
@@ -1152,6 +1331,19 @@ internal static class InfrastructureTests
 
                 var debugPage = new DebugSettingsPage();
                 Check(ReferenceEquals(debugPage.Settings, settings), "DebugSettingsPage should bind to host Settings.");
+                var application = new Application();
+                var target = debugPage.LayoutCycleTarget;
+                debugPage.ClickLayoutCycle();
+                Check(target.Width == 20, "Layout probe did not start.");
+                target.Resize(20, 1);
+                Check(target.Width == 10, "Layout probe did not invalidate its own width.");
+                var error = application.RaiseUnhandledException(new Exception("Simulated layout cycle"));
+                target.Resize(10, 1);
+                Check(!error.Handled && target.Width == 10, "Layout probe swallowed the error or kept resizing.");
+                debugPage.ClickLayoutCycle();
+                target.Unload();
+                target.Resize(20, 1);
+                Check(target.Width == 20, "Layout probe kept resizing after navigation.");
                 Throws<Exception>(DebugSettingsPage.TriggerCrash);
                 var faultedTask = DebugSettingsPage.TriggerTaskCrash();
                 var caughtTaskCrash = false;
@@ -1762,6 +1954,8 @@ internal static class InfrastructureTests
                     unhandledPayload.Contains("\"handled\":false", StringComparison.Ordinal) &&
                     unhandledPayload.Contains("\"lifetime\":\"lockscreen\"", StringComparison.Ordinal),
                     "Direct unhandled exception capture did not preserve Application.UnhandledException, handled=false, and lockscreen lifetime tag.");
+
+                VerifyNativeStackEvent(client, transport);
             }
             finally
             {
@@ -2485,6 +2679,46 @@ internal static class InfrastructureTests
         public Task<SceneSettings> ImportAsync(Stream source, CancellationToken cancellationToken = default) => inner.ImportAsync(source, cancellationToken);
         public void QueueSave(SceneSettings scene) => inner.QueueSave(scene);
         public void FlushPending() => inner.FlushPending();
+    }
+
+    private static void VerifyNativeStackEvent(Sentry.SentryClient client, RecordingSentryTransport transport)
+    {
+        var stack = new SentryNativeStack("xaml_dispatch", new Sentry.SentryStackTrace
+        {
+            Frames = [new Sentry.SentryStackFrame { Platform = "native", InstructionAddress = 0x1234, ImageAddress = 0x1000 }],
+            AddressAdjustment = Sentry.InstructionAddressAdjustment.All
+        }, [new Sentry.Protocol.DebugImage
+        {
+            Type = "pe", CodeFile = "test.dll", DebugFile = "test.pdb", ImageAddress = 0x1000,
+            ImageSize = 0x1000, CodeId = "123456781000", DebugId = "12345678-1234-5678-1234-567812345678-1"
+        }]);
+        var error = new InvalidOperationException("StacklessNativeProbe", new Exception("InnerProbe"));
+        error.Data[SentryNativeStack.RestrictedReferenceKey] = "private reference";
+        App.MarkUnhandledExceptionForSentry(error);
+        var evt = new Sentry.SentryEvent(error)
+        {
+            DebugImages = [new Sentry.Protocol.DebugImage { Type = "pe", CodeFile = "existing.dll", ImageAddress = 0x5000 }]
+        };
+        client.CaptureEvent(evt, hint: stack.CreateHint());
+        client.FlushAsync(TimeSpan.FromSeconds(2)).GetAwaiter().GetResult();
+        var payload = transport.Payloads.Single(p => p.Contains("StacklessNativeProbe"));
+        Check(payload.Contains("\"platform\":\"native\"") && payload.Contains("\"instruction_addr\":\"0x1234\"") &&
+              payload.Contains("\"native_stack_source\":\"xaml_dispatch\"") && payload.Contains("test.pdb") &&
+              payload.Contains("existing.dll") && payload.Contains("12345678-1234-5678-1234-567812345678-1") &&
+              !payload.Contains("private reference") && !payload.Contains(SentryNativeStack.RestrictedReferenceKey),
+            "The native event must retain existing images and omit the CsWinRT reference.");
+        Check(evt.SentryExceptions!.First().Stacktrace?.Frames.Count is null or 0 &&
+              evt.SentryExceptions!.Last().Stacktrace == stack.Stack,
+            "Only the outer exception should receive the native stack.");
+
+        var managed = new Sentry.SentryStackTrace { Frames = [new Sentry.SentryStackFrame { Function = "Managed" }] };
+        var preserved = new Sentry.SentryEvent(error)
+        {
+            SentryExceptions = [new Sentry.Protocol.SentryException { Stacktrace = managed }]
+        };
+        App.ScrubSentryEvent(preserved, stack.CreateHint());
+        Check(preserved.SentryExceptions.Single().Stacktrace == managed && !preserved.Tags.ContainsKey("native_stack_source"),
+            "A pre-existing managed stack was overwritten.");
     }
 
     private sealed class RecordingSentryTransport : Sentry.Extensibility.ITransport

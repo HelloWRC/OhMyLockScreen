@@ -92,5 +92,6 @@
     </ItemGroup>
   </Target>
   <Import Project="GenerateDependenciesManifest.targets" />
+  <Import Project="Native/NativeStack.targets" />
   <Import Project="..\OhMyLockScreen.FutariNo\PackageFutariNo.targets" />
 </Project>

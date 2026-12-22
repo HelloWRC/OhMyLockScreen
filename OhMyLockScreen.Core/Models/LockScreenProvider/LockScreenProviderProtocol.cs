@@ -2,6 +2,7 @@ namespace OhMyLockScreen.Core.Models.LockScreenProvider;
 
 public static class LockScreenProviderProtocol
 {
+    public const int ExcludedKeyMinBuild = 20348;
     public const string DefaultLockAppAumId = "Microsoft.LockApp_cw5n1h2txyewy!WindowsDefaultLockScreen";
     public const string DiagnosticDirectoryName = "LockScreenProvider";
     public const string DiagnosticFileName = "last-operation.txt";

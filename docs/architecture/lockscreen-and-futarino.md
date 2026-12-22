@@ -44,7 +44,8 @@ FutariNo 从主应用本次启动的启用清单中选取候选插件，独立�
 ## 锁屏提供方切换
 
 - 首次引导和通用设置共用锁屏提供方控件，场景管理页引导用户前往通用设置。实际状态以当前用户的 `LockAppAumId` 为准，不在应用配置中保存开关副本。
-- 应用最低支持 Windows 10 1903。主包使用 `unvirtualizedResources` 和 `desktop6:RegistryWriteVirtualization` 禁用注册表写入虚拟化，文件系统虚拟化保持默认。
+- 应用最低支持 Windows 10 1903。主包保留 `unvirtualizedResources`，仅通过 [`virtualization:ExcludedKey`](https://learn.microsoft.com/uwp/schemas/appxpackage/uapmanifestschema/element-virtualization-excludedkey) 排除 `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Lock Screen`，其他注册表路径和文件系统保持默认虚拟化。
+- Windows 内部版本低于 20348 时不支持按键排除。为避免写入包内私有注册表后误报切换成功，FutariNo 只查询锁屏提供方，拒绝启用和禁用请求。首次引导与通用设置引导用户使用 [LockScreenSwitcher](../activating-lockscreen.md#windows-10)，窗口重新激活时刷新状态。
 - FutariNo 串行处理提供方 RPC，在查询和启用时检查 UAC、内置 Administrator 的令牌筛选策略及当前会话的提升令牌。不满足条件时显示具体原因，仍可关闭已启用的替换。
 - 启用写入本包 AUMID。禁用仅将仍指向本包的注册表视图恢复为 Windows 默认锁屏。兼容 64 位与 32 位视图，写入后逐一验证，失败时仅回滚仍保留本次写入值的视图。
 - 切换后仅清理本应用的 `CShellExperienceDispatcher` 残留路由。未注册视为无需清理。修复失败时保留已保存的设置，用户确认后另发一次请求重启当前会话的 Explorer。切换流程保留当前应用窗口，不执行编辑器恢复中的终止和重新拉起步骤。

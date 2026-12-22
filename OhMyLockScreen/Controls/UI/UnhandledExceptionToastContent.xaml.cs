@@ -16,13 +16,15 @@ public sealed partial class UnhandledExceptionToastContent : UserControl
 {
     private readonly Window _window;
     private readonly Exception _exception;
+    private readonly string? _nativeStack;
 
-    public UnhandledExceptionToastContent(Window window, Exception exception)
+    public UnhandledExceptionToastContent(Window window, Exception exception, string? nativeStack = null)
     {
         ArgumentNullException.ThrowIfNull(window);
         ArgumentNullException.ThrowIfNull(exception);
         _window = window;
         _exception = exception;
+        _nativeStack = nativeStack;
         InitializeComponent();
     }
 
@@ -36,9 +38,8 @@ public sealed partial class UnhandledExceptionToastContent : UserControl
     {
         try
         {
-            var stacktrace = _exception.ToString();
-            var uri = IAppHost.TryGetService<DiagnosticService>()?.BuildBugReportUri(stacktrace)
-                ?? DiagnosticService.BuildBugReportUri(stacktrace, diagnostics: null);
+            var diagnostics = IAppHost.TryGetService<DiagnosticService>()?.GetDiagnosticInfo();
+            var uri = DiagnosticService.BuildBugReportUri(_exception.ToString(), diagnostics, _nativeStack);
             await Launcher.LaunchUriAsync(uri);
         }
         catch (Exception exception)
@@ -51,8 +52,8 @@ public sealed partial class UnhandledExceptionToastContent : UserControl
     {
         try
         {
-            var details = IAppHost.TryGetService<DiagnosticService>()?.FormatExceptionDetails(_exception)
-                ?? DiagnosticService.FormatExceptionDetails(_exception, diagnostics: null);
+            var diagnostics = IAppHost.TryGetService<DiagnosticService>()?.GetDiagnosticInfo();
+            var details = DiagnosticService.FormatExceptionDetails(_exception, diagnostics, _nativeStack);
             await ClipboardHelper.CopyTextAsync(_window.Dispatcher, details);
         }
         catch (Exception exception)

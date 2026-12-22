@@ -219,6 +219,12 @@ public sealed partial class SceneManagerPage : Page
             return;
         }
 
+        if (args.IsActivationOnly)
+        {
+            await OnViewAsync(ViewModel.RefreshActiveScene);
+            return;
+        }
+
         await RefreshScenesAsync(showErrors: false, showEnumerationSkeleton: false);
         await OnViewAsync(QueuePreviewCapture);
     }

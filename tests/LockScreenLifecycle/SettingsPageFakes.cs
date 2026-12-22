@@ -159,14 +159,20 @@ namespace OhMyLockScreen.Controls.Settings
 {
     public sealed partial class LockScreenProviderControl
     {
-        internal Grid ProviderCard { get; } = new();
-        internal ToggleSwitch ProviderToggle { get; } = new() { IsEnabled = false };
+        internal ProviderSettingsCard ProviderCard { get; } = new();
+        internal Button SwitcherLink { get; } = new() { Visibility = Visibility.Collapsed };
+        internal ToggleSwitch ProviderToggle { get; } = new() { IsEnabled = false, Visibility = Visibility.Collapsed };
         internal StackPanel SetupActions { get; } = new();
         internal Button EnableButton { get; } = new() { IsEnabled = false };
         internal Button RetryButton { get; } = new() { Visibility = Visibility.Collapsed };
         internal Button NotNowButton { get; } = new();
         internal ContentDialog RestartExplorerDialog { get; } = new();
         internal WarningBar EnvironmentWarning { get; } = new();
+
+        internal sealed class ProviderSettingsCard : Grid
+        {
+            public string Description { get; set; } = "";
+        }
 
         internal sealed class WarningBar
         {
@@ -283,7 +289,11 @@ namespace OhMyLockScreen.Views.SettingsPages
 
     public sealed partial class DebugSettingsPage
     {
+        internal Border LayoutCycleTarget { get; } = new() { Width = 10 };
+
         private void InitializeComponent() { }
+
+        internal void ClickLayoutCycle() => OnLayoutCycleClick(this, new());
     }
 
     public sealed partial class SystemStatusIconsSettingsPage

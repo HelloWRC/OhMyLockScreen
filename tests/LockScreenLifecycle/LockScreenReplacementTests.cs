@@ -130,7 +130,7 @@ internal static class LockScreenReplacementTests
             ShellExperienceRecoveryResult result = new(false, 0, false, false, [], "clean");
             LockScreenProviderResponse Execute(LockScreenProviderOperation operation) =>
                 LockScreenProviderCommand.Execute(new("id", operation), "omls",
-                    new([view], "key", "name"), () => warning, target =>
+                    new([view], "key", "name"), true, () => warning, target =>
                     {
                         recovered.Add(target);
                         return result;
@@ -155,6 +155,55 @@ internal static class LockScreenReplacementTests
             result = new(true, 0, true, false, [1], "recovered");
             Check(!Execute(LockScreenProviderOperation.Enable).NeedsExplorerRestart &&
                   recovered.SequenceEqual(["omls", "omls", "omls"]), "Wrong recovery target or redundant restart.");
+        });
+
+        run("Systems without key exclusions can query but cannot write either provider state", () =>
+        {
+            var view = new FakeRegistryView();
+            LockScreenProviderResponse Execute(LockScreenProviderOperation operation) =>
+                LockScreenProviderCommand.Execute(new("id", operation), "omls",
+                    new([view], "key", "name"), false, () => null,
+                    _ => throw new Exception("Unexpected activation recovery."),
+                    () => throw new Exception("Unexpected Explorer restart."));
+
+            Check(!Execute(LockScreenProviderOperation.Enable).Success, "Legacy enable succeeded.");
+            view.Value = "omls";
+            Check(Execute(LockScreenProviderOperation.Query) is { Success: true, IsEnabled: true },
+                "The external provider selection was not detected.");
+            Check(!Execute(LockScreenProviderOperation.Disable).Success && view.Writes == 0,
+                "Legacy provider changes must not write to a private registry hive.");
+        });
+
+        run("Legacy setup and settings guide users to LockScreenSwitcher and recheck external changes", () =>
+        {
+            foreach (var setup in new[] { false, true })
+            {
+                var enabled = false;
+                var client = new FakeClient(_ => Task.FromResult(Response(enabled, true)));
+                var control = new LockScreenProviderControl(new LockScreenReplacementService(client), false)
+                {
+                    IsSetup = setup
+                };
+                var completed = 0;
+                control.SetupCompleted += (_, _) => completed++;
+                control.Load();
+                if (setup)
+                {
+                    control.BeginSetup();
+                }
+
+                Check(control.ProviderCard.Visibility == Visibility.Visible &&
+                      control.SwitcherLink.Visibility == Visibility.Visible &&
+                      control.ProviderToggle.Visibility == Visibility.Collapsed &&
+                      control.EnableButton.Visibility == Visibility.Collapsed &&
+                      control.NotNowButton.IsEnabled && completed == 0, "Legacy actions were incorrect.");
+                enabled = true;
+                Window.Current.Activate();
+                Check(completed == (setup ? 1 : 0) && control.ProviderCard.Description.Contains("Windows 默认锁屏") &&
+                      client.Operations.SequenceEqual([LockScreenProviderOperation.Query, LockScreenProviderOperation.Query]),
+                    "Returning from the switcher did not refresh the provider without writes.");
+                control.Unload();
+            }
         });
 
         run("Provider settings allow disable even while the environment blocks enable", () =>

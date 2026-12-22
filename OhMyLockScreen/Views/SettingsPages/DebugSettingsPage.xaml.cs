@@ -1,6 +1,7 @@
 using FluentIcons.Common;
 using OhMyLockScreen.Models;
 using OhMyLockScreen.Services;
+using OhMyLockScreen.Services.Diagnostics;
 using OhMyLockScreen.Core;
 using OhMyLockScreen.Shared.Abstractions.Controls;
 using OhMyLockScreen.Shared.Attributes;
@@ -19,6 +20,15 @@ public sealed partial class DebugSettingsPage : SettingsPageBase
         Settings = IAppHost.GetRequiredService<SettingsService>().Settings;
         InitializeComponent();
     }
+
+    private void OnWinRtErrorClick(object sender, RoutedEventArgs args) =>
+        DebugExceptionTriggers.ReportWinRtError(parseXaml: false);
+
+    private void OnXamlParseErrorClick(object sender, RoutedEventArgs args) =>
+        DebugExceptionTriggers.ReportWinRtError(parseXaml: true);
+
+    private void OnLayoutCycleClick(object sender, RoutedEventArgs args) =>
+        DebugExceptionTriggers.TriggerLayoutCycle(LayoutCycleTarget);
 
     private void OnCrashClick(object sender, RoutedEventArgs args)
     {

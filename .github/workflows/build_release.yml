@@ -11,7 +11,6 @@ on:
 
 env:
   DOTNET_SDK_VERSION: '10.0.x'
-  STORE_APP_ID: '9PNH2X9K2V25'
 
 jobs:
   prepare:
@@ -296,80 +295,19 @@ jobs:
           if-no-files-found: warn
 
   publish:
-    name: Publish Draft to Partner Center & GitHub Release
+    name: Publish Draft GitHub Release
     needs: [prepare, build_package]
     if: ${{ needs.prepare.outputs.is_release_tag == 'true' }}
     runs-on: windows-2025
     permissions:
       contents: write
     concurrency:
-      group: publish-partner-center
-    environment:
-      name: partner-center
+      group: publish-github-release
     steps:
       - name: Checkout
         uses: actions/checkout@v4
         with:
           ref: ${{ needs.prepare.outputs.checkout_ref }}
-
-      - name: Download Store Package Artifact
-        uses: actions/download-artifact@v4
-        with:
-          name: store_package_x64
-          path: ./out_store
-
-      - name: Setup Microsoft Store Developer CLI
-        uses: microsoft/microsoft-store-apppublisher@v1
-
-      - name: Configure Partner Center Credentials
-        shell: pwsh
-        env:
-          AZURE_AD_TENANT_ID: ${{ secrets.AZURE_AD_TENANT_ID }}
-          PARTNER_CENTER_SELLER_ID: ${{ secrets.PARTNER_CENTER_SELLER_ID }}
-          AZURE_AD_CLIENT_ID: ${{ secrets.AZURE_AD_CLIENT_ID }}
-          AZURE_AD_CLIENT_SECRET: ${{ secrets.AZURE_AD_CLIENT_SECRET }}
-        run: |
-          Set-StrictMode -Version Latest
-          $ErrorActionPreference = 'Stop'
-
-          foreach ($varName in @('AZURE_AD_TENANT_ID', 'PARTNER_CENTER_SELLER_ID', 'AZURE_AD_CLIENT_ID', 'AZURE_AD_CLIENT_SECRET')) {
-            if ([string]::IsNullOrWhiteSpace((Get-Item "Env:$varName").Value)) {
-              throw "Required environment secret '$varName' is not configured."
-            }
-          }
-
-          & msstore reconfigure `
-            --tenantId $env:AZURE_AD_TENANT_ID `
-            --sellerId $env:PARTNER_CENTER_SELLER_ID `
-            --clientId $env:AZURE_AD_CLIENT_ID `
-            --clientSecret $env:AZURE_AD_CLIENT_SECRET
-          if ($LASTEXITCODE -ne 0) {
-            exit $LASTEXITCODE
-          }
-
-      - name: Push Draft Submission to Partner Center
-        shell: pwsh
-        env:
-          RELEASE_VERSION: ${{ needs.prepare.outputs.release_version }}
-          STORE_APP_ID: ${{ env.STORE_APP_ID }}
-        run: |
-          Set-StrictMode -Version Latest
-          $ErrorActionPreference = 'Stop'
-
-          $package = Get-ChildItem -Path './out_store' -Filter '*.msixupload' -File -Recurse | Select-Object -First 1
-          if ($null -eq $package) {
-            throw 'No .msixupload package found in ./out_store.'
-          }
-
-          $changelogPath = Join-Path $PWD "docs\changelogs\$($env:RELEASE_VERSION).md"
-
-          & ./tools/Publish-PartnerCenterDraft.ps1 `
-            -AppId $env:STORE_APP_ID `
-            -PackagePath $package.FullName `
-            -ChangelogPath $changelogPath
-          if ($LASTEXITCODE -ne 0) {
-            exit $LASTEXITCODE
-          }
 
       - name: Create Draft GitHub Release (without sideload package)
         shell: pwsh

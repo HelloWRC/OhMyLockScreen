@@ -3,6 +3,7 @@
 ## 构建环境与签名
 
 - 构建需要 UWP / XAML 构建工具、对应 Windows SDK 与 VC++ 14 UWP 运行库 SDK，并沿用项目现有签名配置。
+- 主应用与 `NativeStackProbe` 还需要 Visual Studio 的 MSVC x86/x64 编译工具和 C++/WinRT 头文件。`NativeStack.targets` 按目标 RID 构建并打包原生 XAML 异常回调库 `OhMyLockScreen.NativeStack.dll`。
 - 从 Visual Studio 开发者命令行使用 `MSBuild.exe OhMyLockScreen.slnx -restore -p:Configuration=Debug -p:Platform=x64` 构建。若 `dotnet build` 集中报告 Shared 中的 `InitializeComponent` 和 XAML 命名元素缺失，先用安装了 UWP 工具的 Visual Studio MSBuild 验证。
 
 ## 本机 Debug 的 XAML 增量构建
@@ -40,9 +41,10 @@ Windows SDK 10.0.26100.8249 的 UWP XAML 编译器调用 `HashForWinMD` 计算�
 
 ## Microsoft Store 草稿
 
-- CI 仅暂存应用包，不送审。[Microsoft Store CLI 维护者确认](https://github.com/microsoft/msstore-cli/issues/129#issuecomment-5788582823)，通过 API 暂存的新包在草稿中可显示为 `PendingUpload`，此时 Partner Center 网页看不到新包。
+- 发布工作流将 `.msixupload` 保存为 GitHub Actions 产物 `store_package_x64`，不自动上传到合作伙伴中心。
+- 单独运行 `tools/Publish-PartnerCenterDraft.ps1` 仅暂存应用包，不送审。[Microsoft Store CLI 维护者确认](https://github.com/microsoft/msstore-cli/issues/129#issuecomment-5788582823)，通过 API 暂存的新包在草稿中可显示为 `PendingUpload`，此时 Partner Center 网页看不到新包。
 - [微软文档](https://learn.microsoft.com/en-us/windows/uwp/monetize/commit-an-app-submission)说明 API `commit` 成功后，Partner Center 才会显示提交的更改。不能据此推断在网页点击送审也会包含 API 暂存的新包。
-- 在 GitHub Actions 运行摘要中核对草稿包列表和校验结果。校验通过表示暂存 ZIP 内的同名应用包与本次构建产物的 SHA-256 一致。
+- 脚本校验通过表示暂存 ZIP 内的同名应用包与本地应用包的 SHA-256 一致。
 
 ## 依赖、预编译与视频打包
 

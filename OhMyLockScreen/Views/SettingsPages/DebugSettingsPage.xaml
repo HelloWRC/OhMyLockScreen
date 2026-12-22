@@ -8,6 +8,14 @@
     xmlns:settings="using:OhMyLockScreen.Shared.Abstractions.Controls">
     <ScrollViewer HorizontalContentAlignment="Stretch">
         <Grid>
+            <Border
+                x:Name="LayoutCycleTarget"
+                Width="10"
+                Height="1"
+                HorizontalAlignment="Left"
+                VerticalAlignment="Top"
+                IsHitTestVisible="False"
+                Opacity="0" />
             <StackPanel Style="{StaticResource SettingsStackPanelStyle}">
                 <muxc:InfoBar
                     Severity="Error"
@@ -24,6 +32,30 @@
                         AutomationProperties.Name="启用调试菜单"
                         IsOn="{x:Bind Settings.IsDebugOptionsEnabled, Mode=TwoWay}" />
                 </toolkit:SettingsCard>
+                <toolkit:SettingsExpander
+                    Header="原生堆栈测试"
+                    Description="启用 Sentry 遥测后，以下测试会向 Sentry 上报异常。">
+                    <toolkit:SettingsExpander.HeaderIcon>
+                        <icons:FluentIcon Icon="Pulse" />
+                    </toolkit:SettingsExpander.HeaderIcon>
+                    <toolkit:SettingsExpander.Items>
+                        <toolkit:SettingsCard
+                            Header="触发 WinRT 错误"
+                            Description="检查 COMException 的原始栈（winrt_origin）。"
+                            IsClickEnabled="True"
+                            Click="OnWinRtErrorClick" />
+                        <toolkit:SettingsCard
+                            Header="触发 XAML 解析失败"
+                            Description="检查 XamlParseException 的原始栈和系统符号（winrt_origin）。"
+                            IsClickEnabled="True"
+                            Click="OnXamlParseErrorClick" />
+                        <toolkit:SettingsCard
+                            Header="触发 XAML 布局循环"
+                            Description="检查 LayoutCycleException 的分发栈（xaml_dispatch）。"
+                            IsClickEnabled="True"
+                            Click="OnLayoutCycleClick" />
+                    </toolkit:SettingsExpander.Items>
+                </toolkit:SettingsExpander>
                 <toolkit:SettingsExpander
                     Header="危险操作"
                     Description="没事别按。"

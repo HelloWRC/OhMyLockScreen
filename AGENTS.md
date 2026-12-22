@@ -43,7 +43,7 @@
 ## 全局项目事实与构建约定
 
 - 本项目是 Windows UWP 自定义锁屏应用，负责锁屏页面与系统解锁请求；账户凭据验证由 Windows 完成。
-- 构建需要 UWP/XAML 构建工具、对应 Windows SDK 和 VC++ 14 UWP 运行库 SDK，沿用项目现有签名配置；默认剥离 `Microsoft.WindowsDesktop.App` 框架引用（主应用与 `FutariNo` 均不得依赖 WPF/WinForms 调度器）。
+- 构建需要 UWP/XAML 构建工具、MSVC x86/x64 编译工具、对应 Windows SDK（含 C++/WinRT 头文件）和 VC++ 14 UWP 运行库 SDK，沿用项目现有签名配置；默认剥离 `Microsoft.WindowsDesktop.App` 框架引用（主应用与 `FutariNo` 均不得依赖 WPF/WinForms 调度器）。
 - 正式项目默认从当前 `HEAD` 可达的最近本地 Git 标签（四段无前导零十进制数字，每段 `0`–`65534`）设置程序集与 MSIX 版本，无可达标签时使用 `0.0.0.0`。
 - 插件 SDK 的两个 NuGet 包保持同版，分支推送发布测试包到 GitHub Packages，版本标签推送通过 Trusted Publishing 发布正式包到 NuGet.org。详见[构建、版本与打包](docs/architecture/build-and-packaging.md)。
 - 两个插件 SDK（含构建任务）、Core、Shared 和 VideoSurface 采用 LGPLv3。宿主保留 GPLv3 与独立插件链接例外。引入第三方代码时须核对相应授权，详见[许可范围](LICENSING.md)。
