@@ -64,6 +64,7 @@ internal sealed class LockScreenProviderService(ILogger<LockScreenProviderServic
                 request,
                 Package.Current.Id.FamilyName + "!App",
                 _registry,
+                OperatingSystem.IsWindowsVersionAtLeast(10, 0, LockScreenProviderProtocol.ExcludedKeyMinBuild),
                 LockScreenEnvironment.Check,
                 ShellExperienceDispatcherRecovery.TryRecover,
                 LockScreenProcessRefresher.RestartExplorer);

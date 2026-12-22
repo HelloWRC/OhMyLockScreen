@@ -21,12 +21,19 @@
                 <toolkit:SettingsCard.HeaderIcon>
                     <icons:FluentIcon Icon="LockClosed" />
                 </toolkit:SettingsCard.HeaderIcon>
-                <ToggleSwitch
-                    x:Name="ProviderToggle"
-                    AutomationProperties.Name="替换系统锁屏"
-                    IsEnabled="False"
-                    Visibility="Collapsed"
-                    Toggled="OnProviderToggled" />
+                <Grid>
+                    <ToggleSwitch
+                        x:Name="ProviderToggle"
+                        AutomationProperties.Name="替换系统锁屏"
+                        IsEnabled="False"
+                        Visibility="Collapsed"
+                        Toggled="OnProviderToggled" />
+                    <HyperlinkButton
+                        x:Name="SwitcherLink"
+                        Content="下载 LockScreenSwitcher"
+                        NavigateUri="https://github.com/HelloWRC/LockScreenSwitcher/releases/latest"
+                        Visibility="Collapsed" />
+                </Grid>
             </toolkit:SettingsCard>
             <muxc:InfoBar
                 x:Name="EnvironmentWarning"

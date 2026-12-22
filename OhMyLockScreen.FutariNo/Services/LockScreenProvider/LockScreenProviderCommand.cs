@@ -9,10 +9,16 @@ internal static class LockScreenProviderCommand
         LockScreenProviderRequest request,
         string appUserModelId,
         LockScreenRegistryAccess registry,
+        bool supportsExcludedKey,
         Func<string?> checkEnvironment,
         Func<string, ShellExperienceRecoveryResult> recover,
         Func<bool> restartExplorer)
     {
+        if (!supportsExcludedKey && request.Operation is LockScreenProviderOperation.Enable or LockScreenProviderOperation.Disable)
+        {
+            return new(request.RequestId, false, false, null, "请使用 LockScreenSwitcher 切换锁屏应用。");
+        }
+
         if (request.Operation == LockScreenProviderOperation.RestartExplorer)
         {
             var restarted = restartExplorer();

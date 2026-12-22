@@ -303,7 +303,7 @@
             IsOpen="False"
             Severity="Warning"
             Title="未启用替换系统锁屏"
-            Message="请在通用设置中打开“替换系统锁屏”，让当前场景显示在锁屏上。">
+            Message="请前往通用设置，按“替换系统锁屏”中的说明将 OhMyLockScreen 设为锁屏应用。">
             <muxc:InfoBar.ActionButton>
                 <HyperlinkButton
                     Content="前往设置"
