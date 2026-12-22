@@ -58,6 +58,7 @@
     <ProjectReference Include="..\OhMyLockScreen.VideoSurface\OhMyLockScreen.VideoSurface.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <Content Include="../LICENSE;../COPYING.LESSER;../LICENSING.md" Link="Licenses/OhMyLockScreen/%(Filename)%(Extension)" />
     <Folder Include="Helpers\" />
     <Folder Include="Models\Scene\" />
   </ItemGroup>

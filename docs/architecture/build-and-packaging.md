@@ -20,6 +20,7 @@ Windows SDK 10.0.26100.8249 的 UWP XAML 编译器调用 `HashForWinMD` 计算�
 ## 插件 SDK 的 NuGet 发布
 
 - `OhMyLockScreen.PluginSdk.Core` 提供 Core 编译引用。UWP 使用的 `OhMyLockScreen.PluginSdk` 精确依赖同版通用 SDK，另附 Shared、VideoSurface 编译引用和构建工具。宿主提供运行时程序集，这些库无需分包发布。
+- 两个 NuGet 包采用 `LGPL-3.0-only`。`ref/` 下的 DLL 含实现代码，许可范围覆盖三个共享库及 SDK 构建任务。SDK 包和应用均随附 GPL、LGPL 原文及[宿主独立插件链接例外](../../LICENSING.md)。插件包不含这些宿主程序集，插件作者可自行选择独立插件的许可证。
 - 分支推送以最近的版本标签为基础，附加 `-dev<提交总数>-g<七位提交哈希>`，仅发布到 [GitHub Packages](https://nuget.pkg.github.com/HelloWRC/index.json)。哈希用于区分提交总数相同的分支。工作流使用自带的 `GITHUB_TOKEN` 和 `packages: write` 权限。
 - 推送符合版本号规则的标签时，仅向 NuGet.org 发布正式包。NuGet 会省略为零的第四段，例如 `0.2.8.0` 对应 `0.2.8`。手动运行应用发布流程不会发布 SDK。
 - 发布独立于应用签名和商店草稿。CI 通过 `tests/PluginSample/Verify-Sdk.ps1` 从本次打包的本地源编译示例插件，验证双入口合包、资源映射和增量构建。验证通过后，依次发布同一份构建产物中的通用和 UWP 包。

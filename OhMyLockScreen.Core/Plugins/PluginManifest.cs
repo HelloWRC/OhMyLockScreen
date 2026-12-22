@@ -1,4 +1,5 @@
-// Adapted from ClassIsland PluginManifest, GPL-3.0.
+// SPDX-License-Identifier: LGPL-3.0-only
+// Adapted from ClassIsland PluginManifest, LGPL-3.0.
 using System.Text;
 using System.Text.RegularExpressions;
 using YamlDotNet.Core;

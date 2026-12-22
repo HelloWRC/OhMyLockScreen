@@ -1,3 +1,4 @@
+// GPLv3 第 7 条的独立插件链接例外见仓库根目录 LICENSING.md。
 using Windows.UI.Xaml.Markup;
 
 namespace OhMyLockScreen.PluginXamlBridge;

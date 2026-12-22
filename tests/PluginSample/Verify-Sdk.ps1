@@ -42,6 +42,35 @@ if ($VersionSuffix -and !$version.EndsWith("-$VersionSuffix")) {
     throw "SDK 包版本 $version 缺少预发布后缀 $VersionSuffix。"
 }
 
+foreach ($package in $core.FullName, $sdk) {
+    $archive = [IO.Compression.ZipFile]::OpenRead($package)
+    try {
+        $spec = $archive.Entries | Where-Object FullName -Like '*.nuspec'
+        $reader = [IO.StreamReader]::new($spec.Open())
+        try {
+            $metadata = ([xml]$reader.ReadToEnd()).package.metadata
+        }
+        finally {
+            $reader.Dispose()
+        }
+        if ($metadata.license.type -ne 'expression' -or $metadata.license.InnerText -cne 'LGPL-3.0-only') {
+            throw "SDK 包的许可证声明不正确。$package"
+        }
+        $notices = 'LICENSE', 'COPYING.LESSER', 'LICENSING.md'
+        if ($package -eq $sdk) {
+            $notices += 'YamlDotNet.LICENSE.txt', 'osu-framework.txt'
+        }
+        foreach ($notice in $notices) {
+            if (!$archive.GetEntry("licenses/$notice").Length) {
+                throw "SDK 包缺少许可文件 licenses/$notice。$package"
+            }
+        }
+    }
+    finally {
+        $archive.Dispose()
+    }
+}
+
 # 使用独立副本检验增量编译，不改动示例工程和已安装插件。
 foreach ($file in Get-ChildItem -LiteralPath $PSScriptRoot -Recurse -File) {
     $relative = [IO.Path]::GetRelativePath($PSScriptRoot, $file.FullName)

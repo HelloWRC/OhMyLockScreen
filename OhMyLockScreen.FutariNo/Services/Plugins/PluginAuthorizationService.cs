@@ -1,3 +1,4 @@
+// GPLv3 第 7 条的独立插件链接例外见仓库根目录 LICENSING.md。
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;

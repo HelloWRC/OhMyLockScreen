@@ -1,4 +1,5 @@
-// Adapted from ClassIsland.Core, GPL-3.0.
+// SPDX-License-Identifier: LGPL-3.0-only
+// Adapted from ClassIsland.Core, LGPL-3.0.
 using System.Collections.ObjectModel;
 using System.Text.Json.Serialization;
 

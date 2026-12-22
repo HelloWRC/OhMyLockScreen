@@ -1,5 +1,11 @@
 # OhMyLockScreen.PluginSdk
 
+本 SDK 采用 `LGPL-3.0-only`。支持[独立插件链接例外](https://github.com/HelloWRC/OhMyLockScreen/blob/master/LICENSING.md)的宿主允许插件作者自行选择许可证，包括闭源商业许可。通过公开 SDK 开发的独立插件无需因此公开源码。
+
+完整条款见包内 `licenses/LICENSING.md`、`licenses/COPYING.LESSER` 和 `licenses/LICENSE`。分发组合著作时须按 LGPL 第 4 条保留使用声明、附带许可文本，并满足用户替换兼容库或重新链接等要求。对应源码见[项目仓库](https://github.com/HelloWRC/OhMyLockScreen)，请按包内 `.nuspec` 的 `repository` 提交号查找。
+
+## 使用方法
+
 用 Visual Studio 的 UWP 构建工具编译 .NET 10 类库。设置 `TargetFramework` 为 `net10.0-windows10.0.26100.0`、`UseUwp` 为 `true`，直接引用此包。实现公开的 `PluginBase` 子类，通过 `Initialize` 注册服务、组件、特性、规则或设置页。
 
 在项目目录中提供 `manifest.yml`。插件 ID 的第一个字符必须是小写英文字母，之后可以使用大小写英文字母和数字，以点或连字符分隔。例如 `dev.Example.MyClock`。资源映射保留清单中的大小写。

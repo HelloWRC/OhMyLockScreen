@@ -1,4 +1,5 @@
-// Weather code names adapted from ClassIsland's Xiaomi weather data, GPL-3.0.
+// SPDX-License-Identifier: LGPL-3.0-only
+// Weather code names adapted from ClassIsland's Xiaomi weather data (upstream GPL-3.0, adapted with permission).
 // https://github.com/ClassIsland/ClassIsland/blob/fb3ad30221d4140bae52cb058439a0668a3cfcdd/ClassIsland/Assets/XiaomiWeather/xiaomi_weather_status.json
 using FluentIcons.Common;
 

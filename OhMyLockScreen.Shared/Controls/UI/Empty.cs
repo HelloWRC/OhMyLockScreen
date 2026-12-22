@@ -1,4 +1,5 @@
-// Adapted from ClassIsland.Core.Controls.Empty, GPL-3.0.
+// SPDX-License-Identifier: LGPL-3.0-only
+// Adapted from ClassIsland.Core.Controls.Empty, LGPL-3.0.
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
 

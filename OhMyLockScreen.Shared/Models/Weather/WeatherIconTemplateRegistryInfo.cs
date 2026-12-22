@@ -1,4 +1,5 @@
-// Adapted from ClassIsland's weather icon registration API, GPL-3.0.
+// SPDX-License-Identifier: LGPL-3.0-only
+// Adapted from ClassIsland's weather icon registration API, LGPL-3.0.
 
 namespace OhMyLockScreen.Shared.Models.Weather;
 

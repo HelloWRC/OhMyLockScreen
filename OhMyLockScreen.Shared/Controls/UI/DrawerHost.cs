@@ -1,4 +1,5 @@
-// Adapted from ClassIsland.Core.Controls.DrawerHost, GPL-3.0.
+// SPDX-License-Identifier: LGPL-3.0-only
+// Adapted from ClassIsland.Core.Controls.DrawerHost, LGPL-3.0.
 // https://github.com/ClassIsland/ClassIsland/tree/fb3ad30221d4140bae52cb058439a0668a3cfcdd
 using Windows.Foundation;
 using Windows.System;

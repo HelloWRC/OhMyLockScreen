@@ -1,4 +1,5 @@
-// Adapted from ClassIsland PluginLoadContext, GPL-3.0.
+// SPDX-License-Identifier: LGPL-3.0-only
+// Adapted from ClassIsland PluginLoadContext (upstream GPL-3.0, adapted with permission).
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Runtime.Loader;

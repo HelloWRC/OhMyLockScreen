@@ -4,6 +4,7 @@
     <id>OhMyLockScreen.PluginSdk</id>
     <version>$version$</version>
     <authors>OhMyLockScreen</authors>
+    <license type="expression">LGPL-3.0-only</license>
     <description>OhMyLockScreen UWP 插件开发引用、XAML 编译与插件打包工具。</description>
     <readme>README.md</readme>
     <repository type="git" url="https://github.com/HelloWRC/OhMyLockScreen" commit="$commit$" />
@@ -22,6 +23,11 @@
   </metadata>
   <files>
     <file src="README.md" target="" />
+    <file src="../LICENSE" target="licenses/LICENSE" />
+    <file src="../COPYING.LESSER" target="licenses" />
+    <file src="../LICENSING.md" target="licenses" />
+    <file src="YamlDotNet.LICENSE.txt" target="licenses" />
+    <file src="../OhMyLockScreen.VideoSurface/osu-framework.txt" target="licenses" />
     <file src="$output$OhMyLockScreen.Shared.dll" target="ref/net10.0-windows10.0.26100.0" />
     <file src="$output$OhMyLockScreen.VideoSurface.dll" target="ref/net10.0-windows10.0.26100.0" />
     <file src="OhMyLockScreen.PluginSdk.targets" target="build" />

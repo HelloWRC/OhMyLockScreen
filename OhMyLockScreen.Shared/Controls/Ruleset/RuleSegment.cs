@@ -1,4 +1,5 @@
-// Selection transition adapted from ClassIsland.Core AnimatedIconButton (GPL-3.0).
+// SPDX-License-Identifier: LGPL-3.0-only
+// Selection transition adapted from ClassIsland.Core AnimatedIconButton (LGPL-3.0).
 
 using OhMyLockScreen.Shared.Models.Ruleset;
 using Windows.Foundation;

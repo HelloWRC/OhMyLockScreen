@@ -1,4 +1,5 @@
-// Adapted from ClassIsland PluginMarketService, GPL-3.0.
+// SPDX-License-Identifier: LGPL-3.0-only
+// Adapted from ClassIsland PluginMarketService (upstream GPL-3.0, adapted with permission).
 using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text;

@@ -4,6 +4,7 @@
     <id>OhMyLockScreen.PluginSdk.Core</id>
     <version>$version$</version>
     <authors>OhMyLockScreen</authors>
+    <license type="expression">LGPL-3.0-only</license>
     <description>OhMyLockScreen 插件入口、依赖注入和双向 RPC 契约。</description>
     <readme>README.md</readme>
     <repository type="git" url="https://github.com/HelloWRC/OhMyLockScreen" commit="$commit$" />
@@ -17,6 +18,9 @@
   </metadata>
   <files>
     <file src="README.md" target="" />
+    <file src="../LICENSE" target="licenses/LICENSE" />
+    <file src="../COPYING.LESSER" target="licenses" />
+    <file src="../LICENSING.md" target="licenses" />
     <file src="$output$OhMyLockScreen.Core.dll" target="ref/net10.0" />
     <file src="OhMyLockScreen.PluginSdk.Core.targets" target="buildTransitive" />
   </files>
