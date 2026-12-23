@@ -49,6 +49,9 @@ public enum MediaPlaybackStatus
 /// <summary>不包含任何 UI 对象的媒体快照，可以安全地在视图之间共享。</summary>
 public sealed record MediaState
 {
+    // WinRT 的零时间戳对应 1601-01-01 UTC，不等于 default(DateTimeOffset)。
+    private static readonly DateTimeOffset WinRtEpoch = DateTimeOffset.FromFileTime(0);
+
     public static MediaState Empty { get; } = new();
     public bool HasSession { get; init; }
     public bool IsPlaying { get; init; }
@@ -80,11 +83,13 @@ public sealed record MediaState
     public bool CanNext { get; init; }
     public bool CanSeek { get; init; }
     public TimeSpan Duration => EndTime > StartTime ? EndTime - StartTime : TimeSpan.Zero;
+    public bool HasTimeline => HasSession && (EndTime > StartTime || Position > StartTime);
+    public bool CanProjectPosition => HasTimeline && IsPlaying && LastUpdatedTime > WinRtEpoch && double.IsFinite(PlaybackRate);
 
     public TimeSpan GetPosition(DateTimeOffset now)
     {
         var seconds = Position.TotalSeconds;
-        if (IsPlaying && LastUpdatedTime != default && now > LastUpdatedTime && double.IsFinite(PlaybackRate))
+        if (CanProjectPosition && now > LastUpdatedTime)
         {
             seconds += (now - LastUpdatedTime).TotalSeconds * PlaybackRate;
         }
@@ -119,7 +124,7 @@ public sealed record MediaState
             MediaTextField.AlbumTrackCount => AlbumTrackCount <= 0 ? "" : AlbumTrackCount.ToString(CultureInfo.InvariantCulture),
             MediaTextField.PlaybackType => PlaybackType,
             MediaTextField.SourceAppId => SourceAppId,
-            MediaTextField.Position => FormatTime(elapsed),
+            MediaTextField.Position => HasTimeline ? FormatTime(elapsed) : "",
             MediaTextField.Duration => Duration > TimeSpan.Zero ? FormatTime(Duration) : "",
             MediaTextField.Remaining => Duration > TimeSpan.Zero ? FormatTime(Duration - elapsed) : "",
             _ => ""

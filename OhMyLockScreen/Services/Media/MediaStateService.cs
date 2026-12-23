@@ -145,7 +145,7 @@ public sealed class MediaStateService : IMediaStateService, IHostedService, IDis
         lock (_sync)
         {
             var state = State;
-            if (_stopped || !state.IsPlaying)
+            if (_stopped || !state.CanProjectPosition)
             {
                 return;
             }
