@@ -152,6 +152,13 @@ if (args.Contains("--scene-management-only"))
     return;
 }
 
+if (args.Contains("--multi-monitor-only"))
+{
+    MultiMonitorBindingTests.Run(Run);
+    Console.WriteLine($"All {passed} multi-monitor checks passed using simulated display topologies and isolated settings.");
+    return;
+}
+
 if (args.Contains("--parallax-only"))
 {
     SceneTests.RunBackgroundParallax(Run);
@@ -341,6 +348,7 @@ EditorConverterTests.Run(Run);
 SceneTests.RunListMotion(Run);
 SceneTests.RunPreviewCardMotion(Run);
 SceneTests.RunPreviewCardInteraction(Run);
+MultiMonitorBindingTests.Run(Run);
 await SceneTests.RunManagementAsync(RunAsync);
 await SceneTests.RunAsync(Run, RunAsync);
 await SceneMediaImportTests.RunAsync(RunAsync);

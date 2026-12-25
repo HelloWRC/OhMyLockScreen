@@ -1,5 +1,6 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using OhMyLockScreen.Core.Plugins.Market;
+using OhMyLockScreen.Models.Display;
 using OhMyLockScreen.Shared.Models.Weather;
 using System.Text.Json.Serialization;
 
@@ -81,4 +82,20 @@ public partial class Settings : ObservableObject
     private bool _autoUpdatePlugins;
     [ObservableProperty]
     private bool _isDebugOptionsEnabled;
+
+    private List<MonitorSceneBinding> _monitorSceneBindings = [];
+
+    public List<MonitorSceneBinding> MonitorSceneBindings
+    {
+        get => _monitorSceneBindings;
+        set => SetProperty(ref _monitorSceneBindings, value?.Where(static b => b != null).ToList() ?? []);
+    }
+
+    private List<MonitorBindingProfile> _monitorBindingProfiles = [];
+
+    public List<MonitorBindingProfile> MonitorBindingProfiles
+    {
+        get => _monitorBindingProfiles;
+        set => SetProperty(ref _monitorBindingProfiles, value?.Where(static p => p != null).ToList() ?? []);
+    }
 }

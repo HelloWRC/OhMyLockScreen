@@ -174,19 +174,56 @@ namespace OhMyLockScreen.Services.LockScreenProvider
 {
     internal sealed class SecondaryLockScreenIslandManager : IDisposable
     {
+        internal static Func<Windows.UI.Xaml.Window?, IReadOnlyList<OhMyLockScreen.Models.Display.DisplayMonitorInfo>, OhMyLockScreen.Models.Display.DisplayMonitorInfo?>? HostMonitorResolverOverride { get; set; }
+        internal static List<SecondaryLockScreenIslandManager> CreatedInstances { get; } = [];
+
+        internal bool WaitForLockBand { get; }
+        internal bool UseDesktopPreviewWindowStyle { get; }
+        internal Action RequestPrimaryDismissal { get; }
+        internal bool Started { get; private set; }
+        internal bool DismissalBegunFromPrimary { get; private set; }
+        internal bool Disposed { get; private set; }
+
         internal SecondaryLockScreenIslandManager(
             Windows.UI.Xaml.Window primaryWindow,
             OhMyLockScreen.Shared.Abstractions.Services.Scene.ISceneService? scenes,
-            Action requestPrimaryDismissal)
+            OhMyLockScreen.Services.Display.IDisplayTopologyService? displayTopology,
+            OhMyLockScreen.Services.Display.IMonitorSceneBindingService? monitorBindings,
+            Action requestPrimaryDismissal,
+            bool waitForLockBand = true,
+            bool useDesktopPreviewWindowStyle = false)
         {
             _ = primaryWindow;
             _ = scenes;
-            _ = requestPrimaryDismissal;
+            _ = displayTopology;
+            _ = monitorBindings;
+            RequestPrimaryDismissal = requestPrimaryDismissal;
+            WaitForLockBand = waitForLockBand;
+            UseDesktopPreviewWindowStyle = useDesktopPreviewWindowStyle;
+            CreatedInstances.Add(this);
         }
 
-        internal Task StartAsync() => Task.CompletedTask;
+        internal static OhMyLockScreen.Models.Display.DisplayMonitorInfo? TryResolveHostMonitor(
+            Windows.UI.Xaml.Window? window,
+            IReadOnlyList<OhMyLockScreen.Models.Display.DisplayMonitorInfo> monitors)
+        {
+            if (HostMonitorResolverOverride != null)
+            {
+                return HostMonitorResolverOverride(window, monitors);
+            }
+
+            return monitors.FirstOrDefault(static m => m.IsPrimary) ?? monitors.FirstOrDefault();
+        }
+
+        internal Task StartAsync()
+        {
+            Started = true;
+            return Task.CompletedTask;
+        }
+
         internal void ReloadActiveScene() { }
-        internal void BeginDismissalFromPrimary() { }
-        public void Dispose() { }
+        internal void ReloadSceneIfBound(Guid sceneId) => _ = sceneId;
+        internal void BeginDismissalFromPrimary() => DismissalBegunFromPrimary = true;
+        public void Dispose() => Disposed = true;
     }
 }

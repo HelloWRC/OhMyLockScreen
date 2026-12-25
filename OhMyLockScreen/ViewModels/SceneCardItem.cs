@@ -33,6 +33,16 @@ public sealed partial class SceneCardItem(Guid id) : ObservableObject
     [NotifyPropertyChangedFor(nameof(CanDelete), nameof(CanSetActive), nameof(ActiveAutomationName))]
     private bool _isActive;
 
+    private bool _usesExplicitDeleteProtection;
+    private bool _isProtectedFromDeletion;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasAssignedMonitorBadge), nameof(ActiveAutomationName))]
+    private string _assignedMonitorBadgeText = "";
+
+    [ObservableProperty]
+    private string _setActiveActionText = "设为锁屏";
+
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsLoaded), nameof(CanInteract), nameof(ActiveAutomationName))]
     private bool _isLoading;
@@ -44,9 +54,24 @@ public sealed partial class SceneCardItem(Guid id) : ObservableObject
     public bool HasLicense => !string.IsNullOrWhiteSpace(License);
     public bool HasMetadata => HasAuthor || HasLicense;
     public bool HasPreviewImage => PreviewImageUri != null;
-    public bool CanDelete => !IsActive;
+    public bool HasAssignedMonitorBadge => !string.IsNullOrWhiteSpace(AssignedMonitorBadgeText);
+    public bool CanDelete => _usesExplicitDeleteProtection ? !_isProtectedFromDeletion : !IsActive;
     public bool CanSetActive => !IsActive;
     public string ActiveAutomationName => IsLoading
         ? "正在加载场景"
-        : IsActive ? $"{Name}（当前锁屏）" : Name;
+        : HasAssignedMonitorBadge
+            ? $"{Name}（{AssignedMonitorBadgeText}）"
+            : IsActive ? $"{Name}（当前锁屏）" : Name;
+
+    internal void SetDeleteProtection(bool useExplicitProtection, bool isProtected)
+    {
+        if (_usesExplicitDeleteProtection == useExplicitProtection && _isProtectedFromDeletion == isProtected)
+        {
+            return;
+        }
+
+        _usesExplicitDeleteProtection = useExplicitProtection;
+        _isProtectedFromDeletion = isProtected;
+        OnPropertyChanged(nameof(CanDelete));
+    }
 }

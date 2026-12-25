@@ -260,13 +260,38 @@
                 </Grid>
             </manager:PreviewCardSurface.Footer>
             <manager:PreviewCardSurface.Overlay>
-                <!-- 边框叠层：保持内部布局尺寸在未选中/选中态之间不抖动 -->
-                <Border
-                    x:Name="OutlineBorder"
-                    CornerRadius="8"
-                    BorderThickness="1"
-                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                    IsHitTestVisible="False" />
+                <!-- 边框与多显示器角标叠层：保持内部布局尺寸在未选中/选中态之间不抖动 -->
+                <Grid IsHitTestVisible="False">
+                    <Border
+                        x:Name="OutlineBorder"
+                        CornerRadius="8"
+                        BorderThickness="1"
+                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" />
+                    <Border
+                        Margin="8"
+                        Padding="8,3"
+                        HorizontalAlignment="Right"
+                        VerticalAlignment="Top"
+                        CornerRadius="12"
+                        Background="{ThemeResource SolidBackgroundFillColorBaseBrush}"
+                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                        BorderThickness="1"
+                        Visibility="{x:Bind Item.HasAssignedMonitorBadge, Mode=OneWay, Converter={StaticResource BooleanVisibilityConverter}, FallbackValue=Collapsed}">
+                        <StackPanel Orientation="Horizontal" Spacing="4">
+                            <icons:FluentIcon
+                                Icon="Desktop"
+                                FontSize="12"
+                                VerticalAlignment="Center"
+                                Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+                            <TextBlock
+                                Text="{x:Bind Item.AssignedMonitorBadgeText, Mode=OneWay}"
+                                FontSize="11"
+                                FontWeight="SemiBold"
+                                VerticalAlignment="Center"
+                                Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
+                        </StackPanel>
+                    </Border>
+                </Grid>
             </manager:PreviewCardSurface.Overlay>
         </manager:PreviewCardSurface>
     </Grid>

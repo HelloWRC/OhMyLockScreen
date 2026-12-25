@@ -567,6 +567,7 @@ public sealed partial class ScenePreviewCard : UserControl
     private void OnOptionsFlyoutOpening(object sender, object e)
     {
         var changed = _state.OnFlyoutOpening();
+        SetActiveMenuItem.Text = Item?.SetActiveActionText ?? "设为锁屏";
         SetActiveMenuItem.IsEnabled = Item?.CanSetActive == true;
         DeleteMenuItem.IsEnabled = Item?.CanDelete == true;
         if (changed)

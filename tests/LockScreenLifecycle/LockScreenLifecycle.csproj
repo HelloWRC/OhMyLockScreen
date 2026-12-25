@@ -42,6 +42,7 @@
     <Compile Include="../../OhMyLockScreen/SceneEditorPage.Tree.cs" Link="SceneEditorPage.Tree.cs" />
     <Compile Include="../../OhMyLockScreen/Helpers/DependenciesManifestLoader.cs" Link="Helpers/DependenciesManifestLoader.cs" />
     <Compile Include="../../OhMyLockScreen/Helpers/UI/DesktopBackdrop.cs" Link="Helpers/UI/DesktopBackdrop.cs" />
+    <Compile Include="../../OhMyLockScreen/Helpers/UI/MonitorTopologyLayout.cs" Link="Helpers/UI/MonitorTopologyLayout.cs" />
     <Compile Include="../../OhMyLockScreen/Helpers/UI/SceneListMotion.cs" Link="Helpers/UI/SceneListMotion.cs" />
     <Compile Include="../../OhMyLockScreen/Helpers/UI/ScenePreviewCardInteractionState.cs" Link="Helpers/UI/ScenePreviewCardInteractionState.cs" />
     <Compile Include="../../OhMyLockScreen/Helpers/UI/ScenePreviewCardMotion.cs" Link="Helpers/UI/ScenePreviewCardMotion.cs" />
@@ -100,6 +101,8 @@
     <Compile Remove="../../OhMyLockScreen.Shared/Controls/UI/StrokeDecorator.cs" />
     <Compile Remove="../../OhMyLockScreen.Shared/Controls/UI/StripeMaskDecorator.cs" />
     <Compile Remove="../../OhMyLockScreen/Services/Scene/WindowsPrimaryDisplayService.cs" />
+    <Compile Remove="../../OhMyLockScreen/Services/Display/DisplayTopologyNative.cs" />
+    <Compile Remove="../../OhMyLockScreen/Services/Display/WindowsDisplayTopologyService.cs" />
     <Compile Remove="../../OhMyLockScreen/Services/Update/WindowsStoreUpdateSource.cs" />
   </ItemGroup>
   <ItemGroup>

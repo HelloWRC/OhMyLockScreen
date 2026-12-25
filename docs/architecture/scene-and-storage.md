@@ -36,6 +36,10 @@
 - 桌面窗口展示场景时在场景目录外持有按场景 ID 区分的共享文件句柄，切换成功后才释放旧句柄。删除前须先获得独占句柄并持有至删除完成。RPC 断开不影响保护，进程退出会释放占用。Desktop 只读加载场景和主设置，不写回备份或迁移结果。
 - 场景管理器顶部导航条复用 UWP 原生 `Pivot`。
 - 静态壁纸模式未指定图片资产时，由 `ScenePresenter` 在加载及窗口重新激活时读取当前系统锁屏壁纸；静态壁纸与视频背景共用背景视口的退场与视差动画。
+- **多显示器场景绑定与配置方案**：
+  - 仅在检测到多个活动显示器（扩展模式）时启用多显示器模式与场景管理器顶部“显示器”选择面板；单显示器时保持单屏行为并原样保留 `Settings.MonitorSceneBindings` 与 `Settings.MonitorBindingProfiles`。
+  - 显示器身份通过 Win32 CCD (`QueryDisplayConfig` / `DisplayConfigGetDeviceInfo`) 采集 `monitorDevicePath`、EDID 制造商/产品码、友好名与异步缓存的 EDID 序列号，由 `MonitorIdentityMatcher` 按 `DevicePath → EDID 序列号 → EDID 型号+名称 → 虚拟屏元数据` 四级独占匹配，避免跨重启、`\\.\DISPLAYn` 编号重排、同型号双屏与更换端口导致绑定错位。
+  - 默认除主显示器外副显示器不显示任何场景；主显示器始终保留一个场景（未单独绑定时回退至 `ActiveSceneId`，禁止移除或删除主屏当前场景），仅绑定于副显示器的场景支持移除或在删除场景时自动解绑。支持在应用内保存、加载、覆盖与删除命名配置方案。
 
 ## 场景预览图
 

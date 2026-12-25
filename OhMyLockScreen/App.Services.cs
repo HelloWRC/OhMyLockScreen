@@ -23,6 +23,7 @@ using OhMyLockScreen.Hosting;
 using OhMyLockScreen.Services.FeatureHost;
 using OhMyLockScreen.Services;
 using OhMyLockScreen.Services.Diagnostics;
+using OhMyLockScreen.Services.Display;
 using OhMyLockScreen.Shared.Abstractions.Services.FeatureHost;
 using OhMyLockScreen.Shared.Abstractions.Services.Scene;
 using OhMyLockScreen.Shared.Extensions.Scene;
@@ -223,6 +224,9 @@ public sealed partial class App
         services.AddSingleton<IHostedService>(provider => provider.GetRequiredService<MediaStateService>());
         services.AddSingleton<FontCatalogService>();
         services.AddSingleton<IPrimaryDisplayService, WindowsPrimaryDisplayService>();
+        services.AddSingleton<IDisplayTopologyService, WindowsDisplayTopologyService>();
+        services.AddSingleton<MonitorSceneBindingService>();
+        services.AddSingleton<IMonitorSceneBindingService>(provider => provider.GetRequiredService<MonitorSceneBindingService>());
         services.AddSingleton<ComponentRegistryService>();
         services.AddSingleton<FeatureRegistryService>();
         services.AddSingleton<IFeatureService, FeatureService>();

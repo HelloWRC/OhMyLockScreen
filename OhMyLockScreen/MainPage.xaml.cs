@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging;
 using OhMyLockScreen.Controls;
 using OhMyLockScreen.Services;
+using OhMyLockScreen.Services.Display;
 using OhMyLockScreen.Services.LockScreenProvider;
 using OhMyLockScreen.Core;
 using OhMyLockScreen.Shared.Abstractions.Services.Scene;
@@ -30,9 +31,12 @@ public sealed partial class MainPage : Page
     private static readonly TimeSpan InitialBackgroundReadyTimeout = TimeSpan.FromMilliseconds(1500);
 
     private readonly ISceneService? _scenes;
+    private readonly IDisplayTopologyService? _displayTopology;
+    private readonly IMonitorSceneBindingService? _monitorBindings;
     private readonly ILockScreenUnlockService? _lockScreenUnlockService;
     private readonly LockScreenDismissalController _dismissal;
     private SecondaryLockScreenIslandManager? _secondaryIslands;
+    private Guid _loadedPrimarySceneId;
     private Func<Task<bool>>? requestUnlock;
     private DispatcherTimer? unlockSignalTimer;
     private Task? unlockRequestTask;
@@ -59,6 +63,8 @@ public sealed partial class MainPage : Page
         RootScenePresenter.ParallaxInputSurface = this;
         RootScenePresenter.VideoIdleTimeout = VideoIdlePolicy.Observe();
         _scenes = IAppHost.TryGetService<ISceneService>();
+        _displayTopology = IAppHost.TryGetService<IDisplayTopologyService>();
+        _monitorBindings = IAppHost.TryGetService<IMonitorSceneBindingService>();
         _lockScreenUnlockService = lockScreenUnlockService;
         _dismissal = new LockScreenDismissalController(
             this,
@@ -126,12 +132,15 @@ public sealed partial class MainPage : Page
         }
 
         _dismissal.Attach(viewDispatcher);
-        if (LockScreenHosting.IsWindowHostedByLockScreen())
+        if (LockScreenHosting.IsWindowHostedByLockScreen()
+            && _monitorBindings?.HasAnyConfiguredSecondaryBinding() == true)
         {
             _secondaryIslands?.Dispose();
             _secondaryIslands = new SecondaryLockScreenIslandManager(
                 Window.Current,
                 _scenes,
+                _displayTopology,
+                _monitorBindings,
                 () => _dismissal.RequestDismissal());
             _ = _secondaryIslands.StartAsync();
         }
@@ -188,10 +197,12 @@ public sealed partial class MainPage : Page
         {
             if (_scenes != null)
             {
+                var primarySceneId = _monitorBindings?.ResolvePrimarySceneId() ?? _scenes.ActiveSceneId;
+                _loadedPrimarySceneId = primarySceneId;
                 SceneSettings scene;
                 using (trackColdStart ? StartupTelemetry.BeginStage(StartupTelemetry.StageLockScreenSceneLoad, "Deserialize active SceneSettings") : default)
                 {
-                    scene = _scenes.Load(_scenes.ActiveSceneId);
+                    scene = _scenes.Load(primarySceneId);
                 }
 
                 if (trackColdStart)
@@ -397,18 +408,32 @@ public sealed partial class MainPage : Page
     private async void OnSceneSaved(object? sender, SceneChangedEventArgs args)
     {
         var dispatcher = viewDispatcher;
-        if (_scenes == null || args.SceneId != _scenes.ActiveSceneId || dispatcher == null)
+        if (_scenes == null || dispatcher == null)
         {
             return;
         }
+
+        var currentPrimaryId = _monitorBindings?.ResolvePrimarySceneId() ?? _scenes.ActiveSceneId;
+        var affectsPrimary = args.IsActivationOnly
+            || args.SceneId == _loadedPrimarySceneId
+            || args.SceneId == currentPrimaryId;
 
         try
         {
             await dispatcher.RunAsync(CoreDispatcherPriority.Normal, () =>
             {
-                if (isPageLoaded && !IsDismissalStarted)
+                if (!isPageLoaded || IsDismissalStarted)
+                {
+                    return;
+                }
+
+                if (affectsPrimary)
                 {
                     LoadActiveScene();
+                }
+                else
+                {
+                    _secondaryIslands?.ReloadSceneIfBound(args.SceneId);
                 }
             });
         }

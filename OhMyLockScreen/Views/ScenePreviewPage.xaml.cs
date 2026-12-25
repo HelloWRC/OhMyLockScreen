@@ -1,6 +1,8 @@
 using System.Diagnostics;
 using OhMyLockScreen.Controls;
 using OhMyLockScreen.Core;
+using OhMyLockScreen.Services.Display;
+using OhMyLockScreen.Services.LockScreenProvider;
 using OhMyLockScreen.Shared.Abstractions.Services.Scene;
 using Windows.UI.Core;
 using Windows.UI.ViewManagement;
@@ -16,7 +18,10 @@ public sealed partial class ScenePreviewPage : Page
     private static readonly TimeSpan InitialBackgroundReadyTimeout = TimeSpan.FromMilliseconds(1500);
 
     private readonly ISceneService? _scenes;
+    private readonly IDisplayTopologyService? _displayTopology;
+    private readonly IMonitorSceneBindingService? _monitorBindings;
     private readonly LockScreenDismissalController _dismissal;
+    private SecondaryLockScreenIslandManager? _secondaryIslands;
     private SystemNavigationManager? _systemNavigation;
     private CoreDispatcher? _viewDispatcher;
     private Guid _sceneId;
@@ -33,10 +38,12 @@ public sealed partial class ScenePreviewPage : Page
         RootScenePresenter.VideoIdleTimeout = VideoIdlePolicy.Observe();
         RootScenePresenter.ShowSystemBackgroundPreview = true;
         _scenes = IAppHost.TryGetService<ISceneService>();
+        _displayTopology = IAppHost.TryGetService<IDisplayTopologyService>();
+        _monitorBindings = IAppHost.TryGetService<IMonitorSceneBindingService>();
         _dismissal = new LockScreenDismissalController(
             this,
             RootScenePresenter,
-            onPreparingDismissal: () => RootScenePresenter.CancelEntranceAnimation(),
+            onPreparingDismissal: OnPreparingDismissal,
             onCompleteDismissalAsync: CompletePreviewDismissalAsync);
         RootScenePresenter.DismissalRequested += (_, _) => _dismissal.RequestDismissal();
         if (_scenes != null)
@@ -66,16 +73,78 @@ public sealed partial class ScenePreviewPage : Page
         _isLoaded = true;
         _exited = false;
 
+        var view = ApplicationView.GetForCurrentView();
+        _enteredFullScreen = !view.IsFullScreenMode && view.TryEnterFullScreenMode();
+
+        var isMultiMonitorLockPreview = false;
+        var shouldStartOtherMonitorIslands = false;
         try
         {
             if (_scenes != null)
             {
-                var targetId = _sceneId != Guid.Empty ? _sceneId : _scenes.ActiveSceneId;
-                if (targetId != Guid.Empty)
+                if (_sceneId == Guid.Empty && _monitorBindings != null)
                 {
-                    RootScenePresenter.PrepareEntranceAnimation();
-                    RootScenePresenter.Scene = _scenes.Load(targetId);
-                    RootScenePresenter.UpdateLayout();
+                    _displayTopology?.Refresh();
+                    var monitors = _monitorBindings.GetMonitors();
+                    if (monitors.Count > 1)
+                    {
+                        isMultiMonitorLockPreview = true;
+                        var resolvedScenes = _monitorBindings.ResolveAllMonitorScenes(monitors);
+                        var hostMonitor = SecondaryLockScreenIslandManager.TryResolveHostMonitor(Window.Current, monitors);
+                        Guid? hostSceneId = null;
+                        if (hostMonitor != null)
+                        {
+                            resolvedScenes.TryGetValue(hostMonitor.DeviceName, out hostSceneId);
+                        }
+                        else
+                        {
+                            hostSceneId = _monitorBindings.ResolvePrimarySceneId(monitors);
+                        }
+
+                        if (hostSceneId is { } id && id != Guid.Empty)
+                        {
+                            RootScenePresenter.ShowSystemBackgroundPreview = true;
+                            RootScenePresenter.PrepareEntranceAnimation();
+                            RootScenePresenter.Scene = _scenes.Load(id);
+                            RootScenePresenter.UpdateLayout();
+                        }
+                        else
+                        {
+                            // The preview window is hosted on an unbound secondary monitor; keep it blank.
+                            RootScenePresenter.ShowSystemBackgroundPreview = false;
+                            RootScenePresenter.Scene = null;
+                            RootScenePresenter.CancelEntranceAnimation();
+                        }
+
+                        foreach (var monitor in monitors)
+                        {
+                            if (hostMonitor != null
+                                && string.Equals(monitor.DeviceName, hostMonitor.DeviceName, StringComparison.OrdinalIgnoreCase))
+                            {
+                                continue;
+                            }
+
+                            if (resolvedScenes.TryGetValue(monitor.DeviceName, out var otherSceneId)
+                                && otherSceneId is { } validOtherId
+                                && validOtherId != Guid.Empty)
+                            {
+                                shouldStartOtherMonitorIslands = true;
+                                break;
+                            }
+                        }
+                    }
+                }
+
+                if (!isMultiMonitorLockPreview)
+                {
+                    var targetId = _sceneId != Guid.Empty ? _sceneId : _scenes.ActiveSceneId;
+                    if (targetId != Guid.Empty)
+                    {
+                        RootScenePresenter.ShowSystemBackgroundPreview = true;
+                        RootScenePresenter.PrepareEntranceAnimation();
+                        RootScenePresenter.Scene = _scenes.Load(targetId);
+                        RootScenePresenter.UpdateLayout();
+                    }
                 }
             }
         }
@@ -85,12 +154,22 @@ public sealed partial class ScenePreviewPage : Page
             Debug.WriteLine($"无法加载预览场景：{exception}");
         }
 
-        var view = ApplicationView.GetForCurrentView();
-        _enteredFullScreen = !view.IsFullScreenMode && view.TryEnterFullScreenMode();
-
         _viewDispatcher = Window.Current.CoreWindow.Dispatcher;
         AttachNavigation();
         _dismissal.Attach(_viewDispatcher);
+        if (shouldStartOtherMonitorIslands)
+        {
+            _secondaryIslands?.Dispose();
+            _secondaryIslands = new SecondaryLockScreenIslandManager(
+                Window.Current,
+                _scenes,
+                _displayTopology,
+                _monitorBindings,
+                () => _dismissal.RequestDismissal(),
+                waitForLockBand: false,
+                useDesktopPreviewWindowStyle: true);
+            _ = _secondaryIslands.StartAsync();
+        }
         if (RootScenePresenter.Scene != null)
         {
             var generation = ++_entranceRevealGeneration;
@@ -116,11 +195,24 @@ public sealed partial class ScenePreviewPage : Page
     {
         _isLoaded = false;
         ++_entranceRevealGeneration;
+        DisposeSecondaryIslands();
         DetachNavigation();
         ExitFullScreenIfEntered();
         _dismissal.Detach();
         RootScenePresenter.CancelEntranceAnimation();
         RootScenePresenter.ResetUnlockDrag();
+    }
+
+    private void OnPreparingDismissal()
+    {
+        _secondaryIslands?.BeginDismissalFromPrimary();
+        RootScenePresenter.CancelEntranceAnimation();
+    }
+
+    private void DisposeSecondaryIslands()
+    {
+        _secondaryIslands?.Dispose();
+        _secondaryIslands = null;
     }
 
     private async Task WaitForBackgroundAndRevealAsync(
@@ -217,6 +309,7 @@ public sealed partial class ScenePreviewPage : Page
         }
 
         _exited = true;
+        DisposeSecondaryIslands();
         DetachNavigation();
         ExitFullScreenIfEntered();
 

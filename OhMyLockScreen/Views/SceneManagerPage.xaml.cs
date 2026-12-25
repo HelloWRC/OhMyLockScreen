@@ -4,6 +4,7 @@ using OhMyLockScreen.Controls.SceneManager;
 using OhMyLockScreen.Controls.Update;
 using OhMyLockScreen.Helpers.UI;
 using OhMyLockScreen.Services;
+using OhMyLockScreen.Services.Display;
 using OhMyLockScreen.Services.LockScreenProvider;
 using OhMyLockScreen.Services.Scene;
 using OhMyLockScreen.Core;
@@ -36,6 +37,8 @@ public sealed partial class SceneManagerPage : Page
 
     private readonly SceneService _scenes;
     private readonly ISceneBlobStorageService _blobs;
+    private readonly IDisplayTopologyService? _displayTopology;
+    private readonly IMonitorSceneBindingService? _monitorBindings;
     private readonly ILogger<SceneManagerPage> _logger;
     private readonly HashSet<SceneService.PreviewRequest> _failedPreviews = [];
     private CancellationTokenSource? _previewCancellation;
@@ -65,6 +68,8 @@ public sealed partial class SceneManagerPage : Page
     {
         _scenes = IAppHost.GetRequiredService<SceneService>();
         _blobs = IAppHost.GetRequiredService<ISceneBlobStorageService>();
+        _displayTopology = IAppHost.TryGetService<IDisplayTopologyService>();
+        _monitorBindings = IAppHost.TryGetService<IMonitorSceneBindingService>();
         _logger = IAppHost.GetRequiredService<ILogger<SceneManagerPage>>();
         _diagnostics = IAppHost.GetRequiredService<DiagnosticService>();
         _lockScreenReplacement = IAppHost.GetRequiredService<LockScreenReplacementService>();
@@ -101,10 +106,24 @@ public sealed partial class SceneManagerPage : Page
         _window.CoreWindow.KeyDown += OnKeyDown;
         _scenes.SceneSaved += OnSceneServiceChanged;
         _scenes.ActiveSceneChanged += OnSceneServiceChanged;
+        if (_displayTopology != null)
+        {
+            _displayTopology.TopologyChanged += OnDisplayTopologyChanged;
+        }
+
+        if (_monitorBindings != null)
+        {
+            _monitorBindings.BindingsChanged += OnMonitorBindingsChanged;
+            _monitorBindings.ProfilesChanged += OnMonitorProfilesChanged;
+        }
+
         _importQueue.PendingChanged += OnPendingImportsChanged;
         _listMotion.Attach(_window.CoreWindow.Dispatcher);
         _refreshCancellation = new CancellationTokenSource();
 
+        _displayTopology?.Refresh();
+        ViewModel.RefreshMonitors();
+        UpdateRightToolbarMinWidth();
         _ = RefreshLockScreenStatusAsync();
         await RefreshScenesAsync(showErrors: true, showEnumerationSkeleton: false, trackColdStart: trackColdStart);
         if (!_loaded)
@@ -152,6 +171,18 @@ public sealed partial class SceneManagerPage : Page
         _importQueue.PendingChanged -= OnPendingImportsChanged;
         _scenes.SceneSaved -= OnSceneServiceChanged;
         _scenes.ActiveSceneChanged -= OnSceneServiceChanged;
+        if (_displayTopology != null)
+        {
+            _displayTopology.TopologyChanged -= OnDisplayTopologyChanged;
+        }
+
+        if (_monitorBindings != null)
+        {
+            _monitorBindings.BindingsChanged -= OnMonitorBindingsChanged;
+            _monitorBindings.ProfilesChanged -= OnMonitorProfilesChanged;
+        }
+
+        CloseMonitorPanel();
         if (_window != null)
         {
             _window.Closed -= OnWindowClosed;
@@ -167,13 +198,27 @@ public sealed partial class SceneManagerPage : Page
     {
         if (args.WindowActivationState != CoreWindowActivationState.Deactivated)
         {
+            _displayTopology?.Refresh();
+            ViewModel.RefreshMonitors();
             await RefreshLockScreenStatusAsync();
         }
     }
 
     private void OnKeyDown(CoreWindow sender, KeyEventArgs args)
     {
-        if (_loaded && args.VirtualKey == VirtualKey.F5)
+        if (!_loaded)
+        {
+            return;
+        }
+
+        if (args.VirtualKey == VirtualKey.Escape && ViewModel.IsMonitorPanelOpen)
+        {
+            args.Handled = true;
+            CloseMonitorPanel();
+            return;
+        }
+
+        if (args.VirtualKey == VirtualKey.F5)
         {
             args.Handled = true;
             _ = ReloadScenesAsync();
@@ -222,7 +267,7 @@ public sealed partial class SceneManagerPage : Page
 
         if (args.IsActivationOnly)
         {
-            await OnViewAsync(ViewModel.RefreshActiveScene);
+            await OnViewAsync(ViewModel.RefreshMonitors);
             return;
         }
 
@@ -445,17 +490,35 @@ public sealed partial class SceneManagerPage : Page
 
     private void OnDrawerVisibilityChanged(DependencyObject sender, DependencyProperty property)
     {
+        UpdateBackButtonVisibility();
+    }
+
+    private void UpdateBackButtonVisibility()
+    {
         if (_navigation != null)
         {
-            _navigation.AppViewBackButtonVisibility = WallpaperEngineDrawerHost.IsDrawerOpen
-                ? AppViewBackButtonVisibility.Visible
-                : AppViewBackButtonVisibility.Collapsed;
+            _navigation.AppViewBackButtonVisibility =
+                WallpaperEngineDrawerHost.IsDrawerOpen || ViewModel.IsMonitorPanelOpen
+                    ? AppViewBackButtonVisibility.Visible
+                    : AppViewBackButtonVisibility.Collapsed;
         }
     }
 
     private void OnBackRequested(object? sender, BackRequestedEventArgs args)
     {
-        if (!args.Handled && WallpaperEngineDrawerHost.IsDrawerOpen)
+        if (args.Handled)
+        {
+            return;
+        }
+
+        if (ViewModel.IsMonitorPanelOpen)
+        {
+            args.Handled = true;
+            CloseMonitorPanel();
+            return;
+        }
+
+        if (WallpaperEngineDrawerHost.IsDrawerOpen)
         {
             args.Handled = true;
             WallpaperEngineDrawerHost.IsDrawerOpen = false;
@@ -484,6 +547,12 @@ public sealed partial class SceneManagerPage : Page
         if (WallpaperEngineDrawerHost.DrawerContent is WallpaperEngineImportDrawer drawer)
         {
             drawer.Width = Math.Min(drawer.MaxWidth, args.NewSize.Width);
+        }
+
+        if (ViewModel.IsMonitorPanelOpen)
+        {
+            MonitorSelector.Width = Math.Max(320, Math.Min(MonitorSelector.MaxWidth, Math.Max(320, args.NewSize.Width - 32)));
+            MonitorSelector.UpdateTopologyLayout();
         }
     }
 
@@ -1183,7 +1252,10 @@ public sealed partial class SceneManagerPage : Page
                     return;
                 }
 
-                ViewModel.DialogMessage = $"将删除“{item.Name}”及其专有资源。此操作无法撤销。";
+                var secondaryLabels = ViewModel.GetSecondaryMonitorLabelsUsingScene(item.Id);
+                ViewModel.DialogMessage = secondaryLabels.Count > 0
+                    ? $"将删除“{item.Name}”及其专有资源（将同时解除其在{string.Join("、", secondaryLabels)}上的绑定）。此操作无法撤销。"
+                    : $"将删除“{item.Name}”及其专有资源。此操作无法撤销。";
                 PrepareDialog(DeleteSceneDialog);
                 if (await DeleteSceneDialog.ShowAsync() == ContentDialogResult.Primary && _loaded)
                 {

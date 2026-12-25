@@ -22,6 +22,42 @@ namespace OhMyLockScreen.Services.Scene
     }
 }
 
+namespace OhMyLockScreen.Services.Display
+{
+    public sealed class WindowsDisplayTopologyService : IDisplayTopologyService
+    {
+        public event EventHandler? TopologyChanged;
+
+        public IReadOnlyList<OhMyLockScreen.Models.Display.DisplayMonitorInfo> GetMonitors() =>
+        [
+            new(
+                Handle: 1,
+                DeviceName: @"\\.\DISPLAY1",
+                DisplayIndex: 1,
+                FriendlyName: "Simulated Primary",
+                IsPrimary: true,
+                Left: 0,
+                Top: 0,
+                Right: 1920,
+                Bottom: 1080,
+                DpiX: 96,
+                DpiY: 96,
+                Identity: new OhMyLockScreen.Models.Display.MonitorIdentity
+                {
+                    DevicePath = @"\\?\DISPLAY#SIM0001#TEST#UID1",
+                    EdidManufacturerId = 0x1234,
+                    EdidProductCodeId = 0x0001,
+                    FriendlyName = "Simulated Primary",
+                    FallbackDeviceName = @"\\.\DISPLAY1",
+                    LastKnownWidth = 1920,
+                    LastKnownHeight = 1080
+                })
+        ];
+
+        public void Refresh() => TopologyChanged?.Invoke(this, EventArgs.Empty);
+    }
+}
+
 namespace OhMyLockScreen.Controls.Editor
 {
     public sealed class BackgroundSettingsControl : BackgroundSettingsControlBase;

@@ -1,26 +1,12 @@
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using Microsoft.Extensions.Logging;
+using OhMyLockScreen.Models.Display;
 using Windows.UI.Core;
 using Windows.UI.Xaml;
 using WinRT;
 
 namespace OhMyLockScreen.Services.LockScreenProvider;
-
-internal sealed record MonitorSnapshot(
-    nint Handle,
-    string DeviceName,
-    bool IsPrimary,
-    int Left,
-    int Top,
-    int Right,
-    int Bottom,
-    uint DpiX,
-    uint DpiY)
-{
-    internal int Width => Right - Left;
-    internal int Height => Bottom - Top;
-}
 
 internal static unsafe partial class SecondaryLockScreenNative
 {
@@ -28,11 +14,17 @@ internal static unsafe partial class SecondaryLockScreenNative
 
     internal const uint WS_POPUP = 0x80000000;
     internal const uint WS_CLIPCHILDREN = 0x02000000;
+    internal const uint WS_EX_TOPMOST = 0x00000008;
+    internal const uint WS_EX_TOOLWINDOW = 0x00000080;
     internal const uint WS_EX_NOREDIRECTIONBITMAP = 0x00200000;
+
+    internal static readonly nint HWND_TOPMOST = new(-1);
 
     internal const uint SWP_NOZORDER = 0x0004;
     internal const uint SWP_NOACTIVATE = 0x0010;
     internal const uint SWP_SHOWWINDOW = 0x0040;
+
+    internal const uint MONITOR_DEFAULTTONEAREST = 2;
 
     internal const int SW_SHOWNOACTIVATE = 4;
 
@@ -43,8 +35,6 @@ internal static unsafe partial class SecondaryLockScreenNative
     internal const uint WM_DPICHANGED = 0x02E0;
 
     internal const int WA_INACTIVE = 0;
-    internal const uint MONITORINFOF_PRIMARY = 0x00000001;
-    internal const int MDT_EFFECTIVE_DPI = 0;
 
     private static readonly Guid IID_ICoreWindowInterop = new("45D64A29-A63E-4CB6-B498-5781D298CB4F");
 
@@ -70,16 +60,6 @@ internal static unsafe partial class SecondaryLockScreenNative
         public nint HbrBackground;
         public char* LpszMenuName;
         public char* LpszClassName;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    internal struct MONITORINFOEXW
-    {
-        public uint CbSize;
-        public RECT RcMonitor;
-        public RECT RcWork;
-        public uint DwFlags;
-        public fixed char SzDevice[32];
     }
 
     internal static string FormatHr(int hr) => $"0x{unchecked((uint)hr):X8}";
@@ -138,67 +118,8 @@ internal static unsafe partial class SecondaryLockScreenNative
         return ok;
     }
 
-    internal static List<MonitorSnapshot> EnumerateMonitors()
-    {
-        var list = new List<MonitorSnapshot>();
-        var handle = GCHandle.Alloc(list);
-        try
-        {
-            EnumDisplayMonitors(0, 0, &OnEnumMonitor, GCHandle.ToIntPtr(handle));
-        }
-        finally
-        {
-            handle.Free();
-        }
-
-        return list;
-    }
-
-    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static int OnEnumMonitor(nint hMonitor, nint hdcMonitor, RECT* lprcMonitor, nint dwData)
-    {
-        try
-        {
-            var list = (List<MonitorSnapshot>)GCHandle.FromIntPtr(dwData).Target!;
-            MONITORINFOEXW info = default;
-            info.CbSize = (uint)sizeof(MONITORINFOEXW);
-            if (GetMonitorInfoW(hMonitor, &info) != 0)
-            {
-                var deviceName = new string(info.SzDevice);
-                uint dpiX = 96, dpiY = 96;
-                try
-                {
-                    if (GetDpiForMonitor(hMonitor, MDT_EFFECTIVE_DPI, &dpiX, &dpiY) < 0 || dpiX == 0)
-                    {
-                        dpiX = 96;
-                        dpiY = 96;
-                    }
-                }
-                catch
-                {
-                    dpiX = 96;
-                    dpiY = 96;
-                }
-
-                list.Add(new MonitorSnapshot(
-                    hMonitor,
-                    deviceName,
-                    (info.DwFlags & MONITORINFOF_PRIMARY) != 0,
-                    info.RcMonitor.Left,
-                    info.RcMonitor.Top,
-                    info.RcMonitor.Right,
-                    info.RcMonitor.Bottom,
-                    dpiX,
-                    dpiY));
-            }
-        }
-        catch
-        {
-            // Keep enumerating remaining monitors.
-        }
-
-        return 1;
-    }
+    internal static nint GetMonitorHandleForWindow(nint hwnd) =>
+        hwnd == 0 ? 0 : MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
 
     [LibraryImport("user32.dll", SetLastError = true)]
     internal static partial ushort RegisterClassW(WNDCLASSW* lpWndClass);
@@ -240,20 +161,10 @@ internal static unsafe partial class SecondaryLockScreenNative
     internal static partial int GetWindowBand(nint hWnd, uint* pdwBand);
 
     [LibraryImport("user32.dll")]
-    internal static partial int EnumDisplayMonitors(
-        nint hdc,
-        nint lprcClip,
-        delegate* unmanaged[Stdcall]<nint, nint, RECT*, nint, int> lpfnEnum,
-        nint dwData);
-
-    [LibraryImport("user32.dll")]
-    internal static partial int GetMonitorInfoW(nint hMonitor, MONITORINFOEXW* lpmi);
+    internal static partial nint MonitorFromWindow(nint hwnd, uint dwFlags);
 
     [LibraryImport("user32.dll")]
     internal static partial nint LoadCursorW(nint hInstance, nint lpCursorName);
-
-    [LibraryImport("shcore.dll")]
-    internal static partial int GetDpiForMonitor(nint hmonitor, int dpiType, uint* dpiX, uint* dpiY);
 
     [LibraryImport("kernel32.dll")]
     internal static partial nint GetModuleHandleW(char* lpModuleName);
@@ -299,6 +210,7 @@ internal sealed unsafe class PrivateXamlIslandHost : IDisposable
     private nint _frameworkAppPrivate;
     private nint _xamlIsland;
     private nint _appContent;
+    private bool _useTopMostToolWindow;
     private bool _tornDown;
 
     internal PrivateXamlIslandHost(Action? onDisplayChange = null, ILogger? logger = null)
@@ -307,18 +219,26 @@ internal sealed unsafe class PrivateXamlIslandHost : IDisposable
         _logger = logger;
     }
 
-    internal bool Create(nint coreHwnd, MonitorSnapshot monitor, UIElement rootUiElement)
+    internal bool Create(nint coreHwnd, DisplayMonitorInfo monitor, UIElement rootUiElement, bool useTopMostToolWindow = false)
     {
         EnsureClassRegistered();
+        _useTopMostToolWindow = useTopMostToolWindow;
 
         // WS_EX_NOREDIRECTIONBITMAP prevents GDI flash and enables alpha compositing during unlock fade.
         // Owning the popup by the band-17 lock CoreWindow causes both hostHwnd and bridgeHwnd to inherit band 17.
+        // In desktop preview mode, WS_EX_TOPMOST | WS_EX_TOOLWINDOW covers secondary taskbars without taskbar buttons.
+        var exStyle = SecondaryLockScreenNative.WS_EX_NOREDIRECTIONBITMAP;
+        if (useTopMostToolWindow)
+        {
+            exStyle |= SecondaryLockScreenNative.WS_EX_TOPMOST | SecondaryLockScreenNative.WS_EX_TOOLWINDOW;
+        }
+
         Marshal.SetLastPInvokeError(0);
         fixed (char* className = HostClassName)
         fixed (char* title = $"OhMyLockScreen Secondary Lock ({monitor.DeviceName})")
         {
             _hostHwnd = SecondaryLockScreenNative.CreateWindowExW(
-                SecondaryLockScreenNative.WS_EX_NOREDIRECTIONBITMAP,
+                exStyle,
                 className,
                 title,
                 SecondaryLockScreenNative.WS_POPUP | SecondaryLockScreenNative.WS_CLIPCHILDREN,
@@ -349,7 +269,7 @@ internal sealed unsafe class PrivateXamlIslandHost : IDisposable
         return true;
     }
 
-    private bool InitializeIslandAndBridge(MonitorSnapshot monitor, UIElement rootUiElement)
+    private bool InitializeIslandAndBridge(DisplayMonitorInfo monitor, UIElement rootUiElement)
     {
         nint hstr = 0;
         int hrStr;
@@ -497,7 +417,21 @@ internal sealed unsafe class PrivateXamlIslandHost : IDisposable
             monitor.Width,
             monitor.Height,
             SecondaryLockScreenNative.SWP_NOZORDER | SecondaryLockScreenNative.SWP_NOACTIVATE | SecondaryLockScreenNative.SWP_SHOWWINDOW);
-        SecondaryLockScreenNative.ShowWindow(_hostHwnd, SecondaryLockScreenNative.SW_SHOWNOACTIVATE);
+        if (_useTopMostToolWindow)
+        {
+            SecondaryLockScreenNative.SetWindowPos(
+                _hostHwnd,
+                SecondaryLockScreenNative.HWND_TOPMOST,
+                monitor.Left,
+                monitor.Top,
+                monitor.Width,
+                monitor.Height,
+                SecondaryLockScreenNative.SWP_NOACTIVATE | SecondaryLockScreenNative.SWP_SHOWWINDOW);
+        }
+        else
+        {
+            SecondaryLockScreenNative.ShowWindow(_hostHwnd, SecondaryLockScreenNative.SW_SHOWNOACTIVATE);
+        }
 
         var uiRaw = ((IWinRTObject)rootUiElement).NativeObject.ThisPtr;
         var iidUi = IID_IUIElement;
@@ -539,7 +473,7 @@ internal sealed unsafe class PrivateXamlIslandHost : IDisposable
         return putFn(_bridgeTyped, scale);
     }
 
-    internal void UpdateBoundsAndDpi(MonitorSnapshot monitor)
+    internal void UpdateBoundsAndDpi(DisplayMonitorInfo monitor)
     {
         if (_tornDown || _hostHwnd == 0)
         {
@@ -548,12 +482,12 @@ internal sealed unsafe class PrivateXamlIslandHost : IDisposable
 
         SecondaryLockScreenNative.SetWindowPos(
             _hostHwnd,
-            0,
+            _useTopMostToolWindow ? SecondaryLockScreenNative.HWND_TOPMOST : 0,
             monitor.Left,
             monitor.Top,
             monitor.Width,
             monitor.Height,
-            SecondaryLockScreenNative.SWP_NOZORDER | SecondaryLockScreenNative.SWP_NOACTIVATE);
+            (_useTopMostToolWindow ? 0u : SecondaryLockScreenNative.SWP_NOZORDER) | SecondaryLockScreenNative.SWP_NOACTIVATE);
 
         if (_bridgeHwnd != 0)
         {

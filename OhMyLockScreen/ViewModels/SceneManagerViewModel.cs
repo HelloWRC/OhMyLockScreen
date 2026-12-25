@@ -1,14 +1,21 @@
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
+using Microsoft.Extensions.DependencyInjection;
+using OhMyLockScreen.Models.Display;
+using OhMyLockScreen.Services.Display;
 using OhMyLockScreen.Shared.Abstractions.Services.Scene;
 using OhMyLockScreen.Shared.Models.Scene;
 
 namespace OhMyLockScreen.ViewModels;
 
+public sealed record MonitorProfileListItem(Guid Id, string Name, string SummaryText);
+
 public sealed partial class SceneManagerViewModel : ObservableObject
 {
     private readonly ISceneService _scenes;
     private readonly ISceneBlobStorageService _blobs;
+    private readonly IDisplayTopologyService? _displayTopology;
+    private readonly IMonitorSceneBindingService? _monitorBindings;
     private readonly Dictionary<Guid, SceneCardItem> _itemsById = [];
     private List<SceneCardItem> _allItems = [];
     private SceneCardItem? _activeItem;
@@ -53,12 +60,80 @@ public sealed partial class SceneManagerViewModel : ObservableObject
 
     public bool HasDialogDetail => !string.IsNullOrWhiteSpace(DialogDetail);
 
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(
+        nameof(SelectedMonitorButtonText),
+        nameof(RightToolbarMinWidth),
+        nameof(CanRemoveSelectedMonitorScene),
+        nameof(RemoveMonitorSceneTooltip),
+        nameof(SelectedMonitorSceneId),
+        nameof(CanPreviewTargetScene),
+        nameof(PreviewButtonTooltip))]
+    private bool _isMultiMonitorMode;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(
+        nameof(SelectedMonitorButtonText),
+        nameof(CanRemoveSelectedMonitorScene),
+        nameof(RemoveMonitorSceneTooltip),
+        nameof(SelectedMonitorSceneId),
+        nameof(CanPreviewTargetScene),
+        nameof(PreviewButtonTooltip))]
+    private MonitorTileItem? _selectedMonitor;
+
+    [ObservableProperty]
+    private bool _isMonitorPanelOpen;
+
+    public ObservableCollection<MonitorTileItem> Monitors { get; } = [];
+    public ObservableCollection<MonitorProfileListItem> Profiles { get; } = [];
     public ObservableCollection<SceneCardItem> FilteredScenes { get; } = [];
 
+    public bool HasProfiles => Profiles.Count > 0;
+    public bool HasNoProfiles => Profiles.Count == 0;
+
+    public string SelectedMonitorButtonText => SelectedMonitor != null
+        ? $"显示器 {SelectedMonitor.DisplayIndex}"
+        : "显示器";
+
+    public double RightToolbarMinWidth => IsMultiMonitorMode ? 488d : 360d;
+
+    public bool CanRemoveSelectedMonitorScene =>
+        IsMultiMonitorMode && SelectedMonitor is { IsPrimary: false, HasBoundScene: true };
+
+    public string RemoveMonitorSceneTooltip =>
+        SelectedMonitor?.IsPrimary == true
+            ? "主显示器必须保留一个锁屏场景"
+            : SelectedMonitor?.HasBoundScene == true
+                ? "移除当前显示器绑定的场景"
+                : "当前显示器未配置场景";
+
+    public Guid? SelectedMonitorSceneId =>
+        IsMultiMonitorMode
+            ? SelectedMonitor?.BoundSceneId
+            : _scenes.ActiveSceneId;
+
+    public bool CanPreviewTargetScene => _scenes.ActiveSceneId != Guid.Empty;
+
+    public string PreviewButtonTooltip => IsMultiMonitorMode
+        ? "预览所有显示器上的锁屏"
+        : "预览当前启用的场景";
+
     public SceneManagerViewModel(ISceneService scenes, ISceneBlobStorageService blobs)
+        : this(scenes, blobs, null, null)
+    {
+    }
+
+    [ActivatorUtilitiesConstructor]
+    public SceneManagerViewModel(
+        ISceneService scenes,
+        ISceneBlobStorageService blobs,
+        IDisplayTopologyService? displayTopology,
+        IMonitorSceneBindingService? monitorBindings)
     {
         _scenes = scenes;
         _blobs = blobs;
+        _displayTopology = displayTopology;
+        _monitorBindings = monitorBindings;
     }
 
     partial void OnFilterTextChanged(string value) => ApplyFilter();
@@ -164,7 +239,7 @@ public sealed partial class SceneManagerViewModel : ObservableObject
                 }
 
                 _allItems = nextAll;
-                RefreshActiveScene();
+                RefreshMonitors();
                 ApplyFilter();
             }).ConfigureAwait(false);
 
@@ -238,6 +313,7 @@ public sealed partial class SceneManagerViewModel : ObservableObject
                 {
                     ApplyInfo(item, info);
                     item.IsLoading = false;
+                    UpdateMonitorTilesForScene(id);
                     if (!string.IsNullOrWhiteSpace(FilterText))
                     {
                         ApplyFilter();
@@ -281,7 +357,7 @@ public sealed partial class SceneManagerViewModel : ObservableObject
         }
 
         _allItems = nextAll;
-        RefreshActiveScene();
+        RefreshMonitors();
         ApplyFilter();
     }
 
@@ -300,26 +376,258 @@ public sealed partial class SceneManagerViewModel : ObservableObject
         if (_itemsById.TryGetValue(id, out var item))
         {
             item.PreviewImageUri = _blobs.GetPreviewImageUri(id, item.PreviewImageBlobId);
+            UpdateMonitorTilesForScene(id);
         }
     }
 
-    public void SetActive(Guid id)
+    public void RefreshMonitors()
     {
-        _scenes.SetActive(id);
+        if (_monitorBindings == null)
+        {
+            IsMultiMonitorMode = false;
+            IsMonitorPanelOpen = false;
+            Monitors.Clear();
+            SelectedMonitor = null;
+            RefreshActiveScene();
+            return;
+        }
+
+        var monitors = _monitorBindings.GetMonitors();
+        var isMulti = monitors.Count > 1;
+        IsMultiMonitorMode = isMulti;
+
+        if (!isMulti)
+        {
+            IsMonitorPanelOpen = false;
+            Monitors.Clear();
+            SelectedMonitor = null;
+            RefreshProfiles();
+            RefreshActiveScene();
+            return;
+        }
+
+        var previousSelectedIdentity = SelectedMonitor?.Monitor.Identity;
+        var resolved = _monitorBindings.ResolveAllMonitorScenes(monitors);
+
+        // Preserve existing MonitorTileItem instances by stable match so layout bindings update smoothly.
+        var previousTiles = Monitors.ToList();
+        var previousMatches = MonitorIdentityMatcher.Match(monitors, previousTiles, static tile => tile.Monitor.Identity);
+        var nextTiles = new List<MonitorTileItem>(monitors.Count);
+
+        for (var i = 0; i < monitors.Count; i++)
+        {
+            var monitor = monitors[i];
+            var tile = previousMatches.TryGetValue(i, out var match)
+                ? previousTiles[match.ItemIndex]
+                : new MonitorTileItem(monitor);
+            tile.Monitor = monitor;
+
+            resolved.TryGetValue(monitor.DeviceName, out var sceneId);
+            ApplySceneToMonitorTile(tile, sceneId);
+            nextTiles.Add(tile);
+        }
+
+        Monitors.Clear();
+        foreach (var tile in nextTiles)
+        {
+            Monitors.Add(tile);
+        }
+
+        MonitorTileItem? nextSelected = null;
+        if (previousSelectedIdentity != null)
+        {
+            var selectedMatch = MonitorIdentityMatcher.Match(
+                monitors,
+                new[] { previousSelectedIdentity },
+                static id => id);
+            if (selectedMatch.Count > 0)
+            {
+                var matchedMonitorIndex = selectedMatch.Keys.First();
+                nextSelected = Monitors[matchedMonitorIndex];
+            }
+        }
+
+        nextSelected ??= Monitors.FirstOrDefault(static m => m.IsPrimary) ?? Monitors.FirstOrDefault();
+        ApplySelectedMonitor(nextSelected);
+        RefreshProfiles();
         RefreshActiveScene();
+        NotifySelectedMonitorDerivedProperties();
     }
 
-    internal void RefreshActiveScene()
+    public void RefreshProfiles()
     {
-        var activeItem = _itemsById.GetValueOrDefault(_scenes.ActiveSceneId);
-        if (ReferenceEquals(_activeItem, activeItem))
+        Profiles.Clear();
+        if (_monitorBindings != null)
+        {
+            foreach (var profile in _monitorBindings.GetProfiles())
+            {
+                var boundCount = profile.Bindings.Count(static b => b.SceneId is { } id && id != Guid.Empty);
+                var summary = $"{profile.Bindings.Count} 台显示器 · {boundCount} 个场景";
+                Profiles.Add(new MonitorProfileListItem(profile.Id, profile.Name, summary));
+            }
+        }
+
+        OnPropertyChanged(nameof(HasProfiles));
+        OnPropertyChanged(nameof(HasNoProfiles));
+    }
+
+    public void SelectMonitor(MonitorTileItem monitor)
+    {
+        if (monitor == null || !Monitors.Contains(monitor))
         {
             return;
         }
 
-        _activeItem?.IsActive = false;
-        _activeItem = activeItem;
-        _activeItem?.IsActive = true;
+        ApplySelectedMonitor(monitor);
+        RefreshActiveScene();
+        NotifySelectedMonitorDerivedProperties();
+    }
+
+    public void SetActive(Guid id)
+    {
+        if (IsMultiMonitorMode && _monitorBindings != null && SelectedMonitor is { } selected)
+        {
+            _monitorBindings.SetMonitorScene(selected.Monitor, id);
+            RefreshMonitors();
+            return;
+        }
+
+        _scenes.SetActive(id);
+        RefreshActiveScene();
+    }
+
+    public void RemoveSelectedMonitorScene()
+    {
+        if (!IsMultiMonitorMode || _monitorBindings == null || SelectedMonitor is not { IsPrimary: false } selected)
+        {
+            return;
+        }
+
+        _monitorBindings.ClearMonitorScene(selected.Monitor);
+        RefreshMonitors();
+    }
+
+    public MonitorBindingProfile SaveMonitorProfile(string name, Guid? overwriteProfileId = null)
+    {
+        if (_monitorBindings == null)
+        {
+            throw new InvalidOperationException("多显示器绑定服务不可用。");
+        }
+
+        var saved = _monitorBindings.SaveProfile(name, overwriteProfileId);
+        RefreshProfiles();
+        return saved;
+    }
+
+    public MonitorProfileLoadResult LoadMonitorProfile(Guid profileId)
+    {
+        if (_monitorBindings == null)
+        {
+            throw new InvalidOperationException("多显示器绑定服务不可用。");
+        }
+
+        var result = _monitorBindings.LoadProfile(profileId);
+        RefreshMonitors();
+        return result;
+    }
+
+    public void DeleteMonitorProfile(Guid profileId)
+    {
+        _monitorBindings?.DeleteProfile(profileId);
+        RefreshProfiles();
+    }
+
+    public IReadOnlyList<string> GetSecondaryMonitorLabelsUsingScene(Guid sceneId)
+    {
+        if (!IsMultiMonitorMode || sceneId == Guid.Empty)
+        {
+            return [];
+        }
+
+        return Monitors
+            .Where(m => !m.IsPrimary && m.BoundSceneId == sceneId)
+            .Select(m => $"显示器 {m.DisplayIndex}")
+            .ToArray();
+    }
+
+    internal void RefreshActiveScene()
+    {
+        if (!IsMultiMonitorMode)
+        {
+            foreach (var card in _allItems)
+            {
+                card.AssignedMonitorBadgeText = string.Empty;
+                card.SetActiveActionText = "设为锁屏";
+                card.SetDeleteProtection(useExplicitProtection: false, isProtected: false);
+            }
+
+            var activeItem = _itemsById.GetValueOrDefault(_scenes.ActiveSceneId);
+            if (!ReferenceEquals(_activeItem, activeItem))
+            {
+                _activeItem?.IsActive = false;
+                _activeItem = activeItem;
+                _activeItem?.IsActive = true;
+            }
+            else if (_activeItem != null)
+            {
+                _activeItem.IsActive = true;
+            }
+
+            OnPropertyChanged(nameof(SelectedMonitorSceneId));
+            OnPropertyChanged(nameof(CanPreviewTargetScene));
+            OnPropertyChanged(nameof(PreviewButtonTooltip));
+            return;
+        }
+
+        var selectedSceneId = SelectedMonitor?.BoundSceneId;
+        var primarySceneId = _monitorBindings?.ResolvePrimarySceneId() ?? _scenes.ActiveSceneId;
+        var actionText = SelectedMonitor != null
+            ? $"应用到显示器 {SelectedMonitor.DisplayIndex}"
+            : "设为锁屏";
+
+        var monitorsByScene = new Dictionary<Guid, List<int>>();
+        foreach (var tile in Monitors)
+        {
+            if (tile.BoundSceneId is { } boundId && boundId != Guid.Empty)
+            {
+                if (!monitorsByScene.TryGetValue(boundId, out var list))
+                {
+                    list = [];
+                    monitorsByScene[boundId] = list;
+                }
+
+                list.Add(tile.DisplayIndex);
+            }
+        }
+
+        _activeItem = null;
+        foreach (var card in _allItems)
+        {
+            var isSelectedMonitorScene = selectedSceneId is { } sid && sid == card.Id;
+            card.IsActive = isSelectedMonitorScene;
+            if (isSelectedMonitorScene)
+            {
+                _activeItem = card;
+            }
+
+            card.SetActiveActionText = actionText;
+            card.SetDeleteProtection(
+                useExplicitProtection: true,
+                isProtected: card.Id == primarySceneId || card.Id == _scenes.ActiveSceneId);
+
+            if (monitorsByScene.TryGetValue(card.Id, out var indices) && indices.Count > 0)
+            {
+                card.AssignedMonitorBadgeText = indices.Count == 1
+                    ? $"显示器 {indices[0]}"
+                    : $"显示器 {string.Join("、", indices)}";
+            }
+            else
+            {
+                card.AssignedMonitorBadgeText = string.Empty;
+            }
+        }
+
+        NotifySelectedMonitorDerivedProperties();
     }
 
     public SceneSettings CreateScene(string name)
@@ -348,6 +656,7 @@ public sealed partial class SceneManagerViewModel : ObservableObject
     public void DeleteScene(Guid id)
     {
         _scenes.Delete(id);
+        _monitorBindings?.RemoveBindingsForScene(id);
         RefreshScenes();
     }
 
@@ -359,6 +668,70 @@ public sealed partial class SceneManagerViewModel : ObservableObject
         var imported = await _scenes.ImportAsync(source, cancellationToken);
         RefreshScenes();
         return imported;
+    }
+
+    private void ApplySelectedMonitor(MonitorTileItem? selected)
+    {
+        foreach (var tile in Monitors)
+        {
+            tile.IsSelected = ReferenceEquals(tile, selected);
+        }
+
+        SelectedMonitor = selected;
+    }
+
+    private void ApplySceneToMonitorTile(MonitorTileItem tile, Guid? sceneId)
+    {
+        if (sceneId is not { } id || id == Guid.Empty)
+        {
+            tile.BoundSceneId = null;
+            tile.BoundSceneName = string.Empty;
+            tile.PreviewImageUri = null;
+            return;
+        }
+
+        tile.BoundSceneId = id;
+        if (_itemsById.TryGetValue(id, out var card) && !card.IsLoading)
+        {
+            tile.BoundSceneName = card.Name;
+            tile.PreviewImageUri = card.PreviewImageUri;
+        }
+        else if (_scenes.TryGetCachedSceneInfo(id) is { } cached)
+        {
+            tile.BoundSceneName = cached.Name;
+            tile.PreviewImageUri = _blobs.GetPreviewImageUri(id, cached.PreviewImageBlobId);
+        }
+        else
+        {
+            tile.BoundSceneName = "场景";
+            tile.PreviewImageUri = _blobs.GetPreviewImageUri(id, null);
+        }
+    }
+
+    private void UpdateMonitorTilesForScene(Guid sceneId)
+    {
+        if (!IsMultiMonitorMode || Monitors.Count == 0)
+        {
+            return;
+        }
+
+        foreach (var tile in Monitors)
+        {
+            if (tile.BoundSceneId == sceneId)
+            {
+                ApplySceneToMonitorTile(tile, sceneId);
+            }
+        }
+    }
+
+    private void NotifySelectedMonitorDerivedProperties()
+    {
+        OnPropertyChanged(nameof(SelectedMonitorButtonText));
+        OnPropertyChanged(nameof(CanRemoveSelectedMonitorScene));
+        OnPropertyChanged(nameof(RemoveMonitorSceneTooltip));
+        OnPropertyChanged(nameof(SelectedMonitorSceneId));
+        OnPropertyChanged(nameof(CanPreviewTargetScene));
+        OnPropertyChanged(nameof(PreviewButtonTooltip));
     }
 
     private void ApplyFilter()
