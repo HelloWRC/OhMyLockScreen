@@ -98,9 +98,6 @@ public sealed partial class App : Application
         UnhandledException += OnUnhandledException;
         _deferStartupUntilLoadingOverlayRendered = true;
         _initializeHost = new Lazy<Task>(() => StartHostAsync(CreateHost));
-        var initComponentStart = Stopwatch.GetTimestamp();
-        InitializeComponent();
-        StartupTelemetry.MarkAppInitializeComponentCompleted(initComponentStart);
         Suspending += OnSuspending;
     }
 
@@ -112,9 +109,6 @@ public sealed partial class App : Application
         UnhandledException += OnUnhandledException;
         _deferStartupUntilLoadingOverlayRendered = deferStartupUntilLoadingOverlayRendered;
         _initializeHost = new Lazy<Task>(() => StartHostAsync(hostFactory));
-        var initComponentStart = Stopwatch.GetTimestamp();
-        InitializeComponent();
-        StartupTelemetry.MarkAppInitializeComponentCompleted(initComponentStart);
         Suspending += OnSuspending;
     }
 
@@ -303,6 +297,10 @@ public sealed partial class App : Application
         // Keep the latest OnActivated value per view, including during host startup.
         var activation = _viewActivations.GetValue(window, currentWindow =>
         {
+            // 类库的资源字典只能在视图激活后绑定到所属 UI 线程。
+            var initComponentStart = Stopwatch.GetTimestamp();
+            InitializeComponent();
+            StartupTelemetry.MarkAppInitializeComponentCompleted(initComponentStart);
             var state = new ViewActivation();
             currentWindow.Closed += (_, _) =>
             {
@@ -756,6 +754,7 @@ public sealed partial class App : Application
                 }
 
                 StartEditorWindowProbe(window, activation);
+                _ = Hosting.DesktopRestart.RestoreAsync(window);
                 StartDesktopWeatherLocation(window, activation);
                 IAppHost.TryGetService<PluginMarketService>()?.NotifyDesktopActivated(window);
                 IAppHost.TryGetService<McpServerService>()?.NotifyDesktopActivated();

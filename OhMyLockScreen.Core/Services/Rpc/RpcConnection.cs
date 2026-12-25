@@ -60,7 +60,20 @@ public sealed class RpcConnection : IDisposable
         }
     }
 
-    // FutariNo 只接收一个会话，由它通过反向代理向主应用确认就绪。
+    internal RpcSession CreateClientSession(Stream stream) =>
+        new(stream, _registrations, _sessionLogger) { Owner = this };
+
+    // 无调用上下文的后台回调只发往 UWP，绝不自动切换至另一个客户端。
+    internal void SetPrimaryClient(RpcSession? client)
+    {
+        lock (_sync)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            _current = client;
+            _started.TrySetResult();
+        }
+    }
+
     public void Attach(RpcSession session)
     {
         lock (_sync)
@@ -84,6 +97,18 @@ public sealed class RpcConnection : IDisposable
         }
     }
 
+    internal async Task DisconnectForRestartAsync(CancellationToken token)
+    {
+        Task closed;
+        lock (_sync)
+        {
+            _suspended = true;
+            if (_current != null) RetireLocked(_current);
+            closed = _disconnect;
+        }
+        await closed.WaitAsync(token).ConfigureAwait(false);
+    }
+
     public void Resume()
     {
         lock (_sync)
@@ -102,6 +127,11 @@ public sealed class RpcConnection : IDisposable
     internal async ValueTask<RpcSession> GetSessionAsync(bool connectedOnly, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        if (RpcSession.Caller.Value is { } caller && ReferenceEquals(caller.Owner, this))
+        {
+            if (caller.Completion.IsCompleted) throw new RpcUnavailableException("调用方已断开。");
+            return caller;
+        }
         if (!connectedOnly)
         {
             await _started.Task.WaitAsync(cancellationToken).ConfigureAwait(false);

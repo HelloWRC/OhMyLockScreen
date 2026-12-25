@@ -248,7 +248,33 @@ internal static class SceneTests
                 "Reset should clear all interaction flags.");
         });
 
-    internal static Task RunManagementAsync(Func<string, Func<Task>, Task> runAsync) =>
+    internal static async Task RunManagementAsync(Func<string, Func<Task>, Task> runAsync)
+    {
+        await runAsync("Desktop windows keep a scene in use until the last viewer releases it", () =>
+        {
+            using var fixture = new Fixture();
+            var scenes = fixture.Service;
+            var id = scenes.Create("桌面预览").SceneId;
+            using (var first = SceneUsage.Acquire(scenes.ScenesPath, id))
+            {
+                using (var second = SceneUsage.Acquire(scenes.ScenesPath, id))
+                {
+                    Throws<InvalidOperationException>(() => scenes.Delete(id));
+                    scenes.Delete(scenes.Create("另一场景").SceneId);
+                }
+                Throws<InvalidOperationException>(() => scenes.Delete(id));
+                Check(scenes.Load(id).SceneId == id, "A rejected deletion must not remove any assets.");
+            }
+            using (SceneUsage.Acquire(scenes.ScenesPath, id, deleting: true))
+                Throws<IOException>(() => SceneUsage.Acquire(scenes.ScenesPath, id));
+            scenes.Delete(id);
+            return Task.CompletedTask;
+        });
+
+        await RunExistingManagementAsync(runAsync);
+    }
+
+    private static Task RunExistingManagementAsync(Func<string, Func<Task>, Task> runAsync) =>
         runAsync("Scene management keeps editing and activation independent, filters metadata, and protects the active scene", async () =>
         {
             var packageFolder = Windows.ApplicationModel.Package.Current.InstalledLocation;

@@ -7,6 +7,8 @@ public sealed record FutariNoStartup(Guid SessionId, int ProcessId, string Proof
     public const string ParameterGroupId = "ServiceHost";
     public const string Argument = "--service-host";
     public const string RequestExtension = ".start";
+    public const string DesktopRequestExtension = ".desktop";
+    public const string HostLease = "service.lock";
     public static readonly TimeSpan Timeout = TimeSpan.FromSeconds(10);
 
     public static string PipeName(Guid sessionId) => $"OhMyLockScreen.FutariNo.{sessionId:N}";

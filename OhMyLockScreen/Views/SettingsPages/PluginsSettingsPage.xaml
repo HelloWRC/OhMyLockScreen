@@ -350,7 +350,7 @@
         </VisualStateManager.VisualStateGroups>
         <ContentDialog x:Name="RestartDialog" Title="需要重启" PrimaryButtonText="重启" CloseButtonText="取消"
                        DefaultButton="Close">
-            <TextBlock Text="插件更改将在重启 OhMyLockScreen 后生效。要现在重启吗？" TextWrapping="Wrap" />
+            <TextBlock Text="重启将应用插件更改，暂时关闭桌面预览并在启动后重新打开。视频将从头播放。要现在重启吗？" TextWrapping="Wrap" />
         </ContentDialog>
         <ContentDialog x:Name="InstallDialog" Title="确认安装插件" PrimaryButtonText="安装"
                        CloseButtonText="取消" DefaultButton="Close">

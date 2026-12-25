@@ -29,7 +29,7 @@ if ([string]::IsNullOrWhiteSpace($msbuild)) {
 }
 
 $repository = Split-Path -Parent $PSScriptRoot
-$project = Join-Path $repository 'OhMyLockScreen\OhMyLockScreen.csproj'
+$project = Join-Path $repository 'OhMyLockScreen.Uwp\OhMyLockScreen.Uwp.csproj'
 
 if ([string]::IsNullOrWhiteSpace($PackageDirectory)) {
     $defaultSubDir = if ($BuildMode -eq 'SideloadOnly') { 'artifacts\sideload' } else { 'artifacts\store' }

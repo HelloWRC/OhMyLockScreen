@@ -1,11 +1,11 @@
 # OhMyLockScreen 开发约定
 
-本文件记录主 UWP 应用项目（`OhMyLockScreen.csproj`）的专属开发约定。子系统运行机制与架构决策详见 `docs/architecture/` 与 `docs/adr/`。
+本文件记录共用主模块（`OhMyLockScreen.csproj`）的专属开发约定。子系统运行机制与架构决策详见 `docs/architecture/` 与 `docs/adr/`。
 
 ## 宿主、DI 与多视图
 
 - 服务统一在 `App.Services.cs` 中注册，业务服务优先使用构造函数注入。
-- 应用设置通过 `SettingsService` 统一管理，依靠 MVVM 属性变更通知自动保存。
+- 场景、主设置与插件安装状态由 UWP 端写入。Desktop 只读打开已保存的场景；所有删除路径须经过场景服务的占用检查。
 - 激活与异步回调必须先捕获目标窗口的 `Dispatcher`，完成后显式切回所属 UI 线程，不依赖 `SynchronizationContext`；窗口关闭、控件卸载或应用退出后跳过更新。
 - 场景序列化/反序列化（含 `ISceneService.Initialize()`、`Load()`、`Reload()`）会创建或访问 UWP XAML `Brush`（`DependencyObject`），必须在 UI 线程调用，禁止放到后台线程执行。
 - 桌面激活时显式关闭 `ExtendViewIntoTitleBar`。

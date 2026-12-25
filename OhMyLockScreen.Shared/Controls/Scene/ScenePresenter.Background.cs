@@ -396,9 +396,20 @@ public sealed partial class ScenePresenter
         CloseSoftwareRenderingWarning();
     }
 
+    internal bool? DesktopVisible { get; private set; }
+    internal event EventHandler? DesktopVisibilityChanged;
+
+    internal void SetDesktopVisibility(bool visible)
+    {
+        if (DesktopVisible == visible) return;
+        DesktopVisible = visible;
+        UpdateBackgroundAudio();
+        DesktopVisibilityChanged?.Invoke(this, EventArgs.Empty);
+    }
+
     private void UpdateBackgroundAudio() =>
         BackgroundVideo.IsMuted = _backgroundEnded || _backgroundSuspended || IsDismissing ||
-            Scene?.Background.EnableSound != true || _viewWindow?.Visible != true;
+            Scene?.Background.EnableSound != true || (DesktopVisible ?? _viewWindow?.Visible) != true;
 
     private void TryRestartEndedVideo()
     {

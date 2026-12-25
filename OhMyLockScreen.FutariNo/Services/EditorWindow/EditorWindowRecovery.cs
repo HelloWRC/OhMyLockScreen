@@ -94,7 +94,7 @@ internal static partial class EditorWindowRecovery
                 using var helper = Process.GetCurrentProcess();
                 if (app.HasExited || app.SessionId != helper.SessionId ||
                     app.StartTime.ToUniversalTime() > requestedAt ||
-                    !string.Equals(app.MainModule?.FileName, Path.Combine(AppContext.BaseDirectory, "OhMyLockScreen.exe"), StringComparison.OrdinalIgnoreCase))
+                    !string.Equals(app.MainModule?.FileName, Path.Combine(AppContext.BaseDirectory, "OhMyLockScreen.Uwp.exe"), StringComparison.OrdinalIgnoreCase))
                 {
                     return;
                 }

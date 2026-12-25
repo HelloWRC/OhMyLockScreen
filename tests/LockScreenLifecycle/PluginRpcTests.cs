@@ -28,6 +28,45 @@ internal static partial class RpcConnectionTests
 {
     private static async Task RunPluginTestsAsync(Func<string, Func<Task>, Task> run)
     {
+        await run("FutariNo routes concurrent plugin callbacks back to the requesting client", async () =>
+        {
+            var context = Context("dev.dual");
+            ServiceProvider CreateClient(int id) => new ServiceCollection()
+                .AddSingleton(new ClientNumber(id))
+                .AddRpcService<IRpcTestService>()
+                .AddPluginRpcService<IFirstPluginRpc>(context)
+                .AddPluginRpcTarget<ISecondPluginRpcCallback, NumberCallback>(context)
+                .BuildServiceProvider();
+            using var editor = CreateClient(1);
+            using var desktop = CreateClient(2);
+            using var broker = new ServiceCollection().AddRpcService<ILockScreenProviderRpc>()
+                .AddPluginRpcTarget<IFirstPluginRpc, EchoClient>(context)
+                .AddPluginRpcService<ISecondPluginRpcCallback>(context).BuildServiceProvider();
+            var connection = broker.GetRequiredService<RpcConnection>();
+            var (a, b) = FullDuplexStream.CreatePair();
+            var (c, d) = FullDuplexStream.CreatePair();
+            using var first = Connect(editor, a);
+            using var second = Connect(desktop, c);
+            using var uwpSession = connection.CreateClientSession(b);
+            using var desktopSession = connection.CreateClientSession(d);
+            connection.SetPrimaryClient(uwpSession);
+            foreach (var session in new[] { uwpSession, desktopSession })
+            {
+                session.AddPluginTargets(broker);
+                session.StartListening();
+            }
+            var one = editor.GetRequiredService<IFirstPluginRpc>();
+            var two = desktop.GetRequiredService<IFirstPluginRpc>();
+            var results = await Task.WhenAll(one.GetGenerationAsync().AsTask(), two.GetGenerationAsync().AsTask())
+                .WaitAsync(Timeout);
+            Check(results.SequenceEqual([1, 2]));
+            connection.SetPrimaryClient(null);
+            uwpSession.Dispose();
+            Check(await two.GetGenerationAsync() == 2);
+            await ThrowsAsync<RpcUnavailableException>(() =>
+                broker.GetRequiredService<ISecondPluginRpcCallback>().GetGenerationAsync().AsTask());
+        });
+
         await run("Plugins publish bidirectional prefixed RPC contracts without replacing host methods", async () =>
         {
             var first = Context("dev.first");
@@ -97,6 +136,22 @@ internal static partial class RpcConnectionTests
         session.StartListening();
         connection.Attach(session);
         return session;
+    }
+
+    private sealed record ClientNumber(int Value);
+
+    private sealed class NumberCallback(ClientNumber number) : ISecondPluginRpcCallback
+    {
+        public ValueTask<int> GetGenerationAsync() => ValueTask.FromResult(number.Value);
+    }
+
+    private sealed class EchoClient(ISecondPluginRpcCallback callback) : IFirstPluginRpc
+    {
+        public async ValueTask<int> GetGenerationAsync()
+        {
+            await Task.Yield();
+            return await callback.GetGenerationAsync();
+        }
     }
 
     private sealed class FirstTarget : IFirstPluginRpc

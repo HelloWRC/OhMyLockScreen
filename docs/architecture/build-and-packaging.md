@@ -2,6 +2,8 @@
 
 ## 构建环境与签名
 
+启动和打包项目为 `OhMyLockScreen.Uwp`。MSIX 仅声明 `App`，交付 UWP、Desktop 和 FutariNo 三个可执行文件及各自的运行时配置。两个启动器引用同一 `OhMyLockScreen.dll`，保持旧场景中的程序集标识。类库 XAML 位于 `ms-appx:///OhMyLockScreen/`，应用图片、许可证和清单资产保留包根相对路径。
+
 - 构建需要 UWP / XAML 构建工具、对应 Windows SDK 与 VC++ 14 UWP 运行库 SDK，并沿用项目现有签名配置。
 - 主应用与 `NativeStackProbe` 还需要 Visual Studio 的 MSVC x86/x64 编译工具和 C++/WinRT 头文件。`NativeStack.targets` 按目标 RID 构建并打包原生 XAML 异常回调库 `OhMyLockScreen.NativeStack.dll`。
 - 从 Visual Studio 开发者命令行使用 `MSBuild.exe OhMyLockScreen.slnx -restore -p:Configuration=Debug -p:Platform=x64` 构建。若 `dotnet build` 集中报告 Shared 中的 `InitializeComponent` 和 XAML 命名元素缺失，先用安装了 UWP 工具的 Visual Studio MSBuild 验证。
@@ -49,6 +51,6 @@ Windows SDK 10.0.26100.8249 的 UWP XAML 编译器调用 `HashForWinMD` 计算�
 ## 依赖、预编译与视频打包
 
 - 主应用与 FutariNo 共用同一份普通 IL 的 `OhMyLockScreen.Core.dll`。合并发布文件时，同一相对路径的文件必须来自同一源路径。单独对 Core 预编译会改变源路径并触发冲突检查。
-- Release 构建为自有程序集（`OhMyLockScreen.dll`、`OhMyLockScreen.Shared.dll`、`OhMyLockScreen.VideoSurface.dll`、`OhMyLockScreen.FutariNo.dll`）启用 ReadyToRun（`PublishReadyToRun=true`、`PublishReadyToRunEmitSymbols=false`），并通过 `ExcludeNonOwnAssembliesFromReadyToRun` 排除第三方依赖与运行时程序集，避免包体膨胀以及与 `PackageFutariNo.targets` 共享依赖路径校验冲突。
+- Release 构建为自有程序集（`OhMyLockScreen.Uwp.dll`、`OhMyLockScreen.dll`、`OhMyLockScreen.Shared.dll`、`OhMyLockScreen.VideoSurface.dll`、`OhMyLockScreen.FutariNo.dll`）启用 ReadyToRun（`PublishReadyToRun=true`、`PublishReadyToRunEmitSymbols=false`），并通过 `ExcludeNonOwnAssembliesFromReadyToRun` 排除第三方依赖与运行时程序集，避免包体膨胀以及与 `PackageFutariNo.targets` 共享依赖路径校验冲突。
 - 构建默认剥离 `System.Reactive` 传递引入的 `Microsoft.WindowsDesktop.App` 框架引用，主应用与 `FutariNo` 均不得依赖 WPF/WinForms 调度器。
 - 视频库使用 Windows SDK 的 `fxc.exe` 编译并嵌入 HLSL。通过 NuGet 按 RID 引入 FFmpeg UWP 动态库与许可文件，并默认裁掉未使用的 `avfilter` 与 `avdevice` 动态库。包中应只含当前架构的原生 DLL，无需系统安装 FFmpeg。

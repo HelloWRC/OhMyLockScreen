@@ -21,6 +21,8 @@ public sealed partial class VideoSurface : UserControl
     private VideoFrame? _current;
     private VideoAudio? _audio;
     private DisplayInformation? _display;
+    private XamlRoot? _root;
+    private double _rootScale;
     private Window? _window;
     private bool _muted = true;
     private bool _looping = true;
@@ -309,6 +311,14 @@ public sealed partial class VideoSurface : UserControl
 
     private void WindowClosed(object sender, CoreWindowEventArgs args) => Close();
 
+    [System.Runtime.Versioning.SupportedOSPlatform("windows10.0.18362")]
+    private void OnRootChanged(XamlRoot sender, XamlRootChangedEventArgs args)
+    {
+        if (_rootScale == sender.RasterizationScale) return;
+        _rootScale = sender.RasterizationScale;
+        Resize();
+    }
+
     private void DpiChanged(DisplayInformation sender, object args) => Resize();
     private void OnSizeChanged(object sender, SizeChangedEventArgs args) => Resize();
 
@@ -327,7 +337,7 @@ public sealed partial class VideoSurface : UserControl
         try
         {
             _resizing = true;
-            _renderer.Resize(Panel.ActualWidth, Panel.ActualHeight, _display!.RawPixelsPerViewPixel);
+            _renderer.Resize(Panel.ActualWidth, Panel.ActualHeight, _root != null ? _rootScale : _display!.RawPixelsPerViewPixel);
             if (_current != null)
             {
                 _renderer.Draw(_current, _stretch);
@@ -356,10 +366,19 @@ public sealed partial class VideoSurface : UserControl
             _window = Window.Current;
             _window.VisibilityChanged += VisibilityChanged;
             _window.Closed += WindowClosed;
-            _display = DisplayInformation.GetForCurrentView();
-            _display.DpiChanged += DpiChanged;
+            if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 18362) && XamlRoot is { } root)
+            {
+                _root = root;
+                _rootScale = root.RasterizationScale;
+                root.Changed += OnRootChanged;
+            }
+            else
+            {
+                _display = DisplayInformation.GetForCurrentView();
+                _display.DpiChanged += DpiChanged;
+            }
             _renderer = new VideoRenderer(_software);
-            _renderer.Resize(Panel.ActualWidth, Panel.ActualHeight, _display!.RawPixelsPerViewPixel);
+            _renderer.Resize(Panel.ActualWidth, Panel.ActualHeight, _root != null ? _rootScale : _display!.RawPixelsPerViewPixel);
             using var panel = ComObject.As<ISwapChainPanelNative>(Panel);
             panel.SwapChain = _renderer.Chain;
             var clock = _clock.Snapshot();
@@ -507,7 +526,9 @@ public sealed partial class VideoSurface : UserControl
                 State = VideoPlaybackState.Buffering;
             }
 
-            if (_queue == queue && _opened && !_muted && _window?.Visible == true && _clock.IsPlaying &&
+            var visible = OperatingSystem.IsWindowsVersionAtLeast(10, 0, 18362) && _root != null
+                ? _root.IsHostVisible : _window?.Visible == true;
+            if (_queue == queue && _opened && !_muted && visible && _clock.IsPlaying &&
                 queue.HasAudio && _audio == null && _clock.AcquireVoice(_voiceKey!, _voice))
             {
                 _audio = new VideoAudio(_clock, _source!, queue.Duration, IsLooping);
@@ -588,6 +609,11 @@ public sealed partial class VideoSurface : UserControl
             _window.VisibilityChanged -= VisibilityChanged;
             _window.Closed -= WindowClosed;
             _window = null;
+        }
+        if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 18362) && _root != null)
+        {
+            _root.Changed -= OnRootChanged;
+            _root = null;
         }
         if (_display != null)
         {

@@ -2,6 +2,8 @@
 
 ## 状态
 
+单客户端连接和退出策略已由 [ADR-0008](0008-desktop-scene-lifetime.md) 取代。
+
 已采用。部分取代 [ADR-0001](0001-nativehost-for-privileged-and-session-operations.md)、[ADR-0004](0004-http-sys-split-queue-mcp-server.md) 和 [ADR-0005](0005-wallpaper-engine-library-nativehost.md) 中的进程与通信方案。
 
 ## 背景

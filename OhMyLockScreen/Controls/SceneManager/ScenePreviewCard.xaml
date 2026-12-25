@@ -43,6 +43,13 @@
                 </MenuFlyoutItem.Icon>
             </MenuFlyoutItem>
             <MenuFlyoutItem
+                Text="在桌面窗口中打开"
+                Click="OnDesktopClick">
+                <MenuFlyoutItem.Icon>
+                    <icons:FluentIcon Icon="Open" />
+                </MenuFlyoutItem.Icon>
+            </MenuFlyoutItem>
+            <MenuFlyoutItem
                 Text="导出"
                 Click="OnExportClick">
                 <MenuFlyoutItem.Icon>

@@ -22,7 +22,8 @@ internal sealed class PluginAuthorizationService(
     PluginAuthorizationStore? store,
     long applicationStart,
     IPluginAuthorizationDialog dialog,
-    ILogger logger) : IFutariNoPluginRpc, IDisposable
+    ILogger logger,
+    TimeProvider? clock = null) : IFutariNoPluginRpc, IDisposable
 {
     private readonly Dictionary<string, PluginSnapshot> _startup = new(StringComparer.Ordinal);
     private readonly HashSet<string> _enabled = new(StringComparer.Ordinal);
@@ -147,7 +148,11 @@ internal sealed class PluginAuthorizationService(
                         return FutariNoPluginStatus.NotRequested;
                     }
                 }
-                record = new PluginAuthorization(snapshot.Digest, answer, applicationStart);
+                // 另一客户端可能比申请方更晚启动。授权须晚于本次决策的完整冷启动才生效。
+                var boundary = answer == AuthorizationChoice.Allow && clock != null
+                    ? Math.Max(applicationStart, clock.GetUtcNow().UtcTicks)
+                    : applicationStart;
+                record = new PluginAuthorization(snapshot.Digest, answer, boundary);
             }
 
             token.ThrowIfCancellationRequested();

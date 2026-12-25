@@ -56,6 +56,7 @@ internal sealed class SceneBlobStorageService(SceneService scenes) : ISceneBlobS
 
     public async Task<string> ImportAsync(Guid sceneId, Stream source, CancellationToken cancellationToken = default)
     {
+        scenes.RequireWritable();
         ArgumentNullException.ThrowIfNull(source);
         cancellationToken.ThrowIfCancellationRequested();
 

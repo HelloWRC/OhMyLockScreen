@@ -17,11 +17,13 @@ internal sealed partial class AppContainerPipe(ILogger<AppContainerPipe> logger)
     private readonly string _packageSid = AppContainerIdentity.DeriveAppContainerSid(Package.Current.Id.FamilyName);
     private int _serverProcessId;
 
-    internal async Task<(FutariNoStartup Startup, NamedPipeClientStream Stream)> AcceptStartupAsync(
-        CancellationToken token)
+    internal async Task<(FutariNoStartup Startup, NamedPipeClientStream Stream)?> AcceptStartupAsync(
+        CancellationToken token, bool includeDesktop = false)
     {
         var directory = Path.Combine(ApplicationData.Current.LocalFolder.Path, FutariNoStartup.DirectoryName);
-        var files = new DirectoryInfo(directory).EnumerateFiles("*" + FutariNoStartup.RequestExtension)
+        var files = new DirectoryInfo(directory).EnumerateFiles()
+            .Where(file => file.Extension == FutariNoStartup.RequestExtension ||
+                           includeDesktop && file.Extension == FutariNoStartup.DesktopRequestExtension)
             .OrderByDescending(file => file.LastWriteTimeUtc);
         foreach (var file in files)
         {
@@ -69,7 +71,7 @@ internal sealed partial class AppContainerPipe(ILogger<AppContainerPipe> logger)
             }
         }
 
-        throw new IOException("未找到有效的应用会话启动请求。");
+        return null;
     }
 
     internal async Task<NamedPipeClientStream> ConnectAsync(string pipeName, PipeDirection direction, CancellationToken token)

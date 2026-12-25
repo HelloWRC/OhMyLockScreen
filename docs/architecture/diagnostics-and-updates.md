@@ -9,7 +9,7 @@
   - 实例唯一匿名 `SentryUid`（GUID）持久化在 `Settings.SentryUid` 中，在主机构建前预读或生成并绑定为 Sentry `User.Id`。
 - `Application.UnhandledException` 通过 `ILogEntryFilter` 避开 `SentryLogger` 重复上报，直接捕获一次事件，机制保留为 `Application.UnhandledException`（`handled: false`）。
 - 冷启动分段遥测：`StartupTelemetry` 追踪从 `[ModuleInitializer]` 到首屏就绪的完整冷启动链路，以 `app.startup.lockscreen` / `app.startup.editor`（`op = app.startup`）上报 Sentry Transaction、Child Spans、Custom Measurements、Metrics（`app.startup.duration`、`app.startup.total_duration`、`app.startup.stage.duration`）与 Breadcrumb，并在本地日志输出汇总耗时：
-  - 主机创建前阶段（模块初始化到 `App` 构造、`App.xaml` 初始化、激活等待、锁屏加载层展示与低优先级渲染让出、多态 JSON 注册、Sentry 预检与 `HostBuilder.Build`）通过高精度计时器采集，并在事务启动后作为 Measurement / Data / Metric 附着；
+  - 主机创建前阶段（模块初始化到 `App` 构造、首次视图激活时加载 `ApplicationResources.xaml`、激活等待、锁屏加载层展示与低优先级渲染让出、多态 JSON 注册、Sentry 预检与 `HostBuilder.Build`）通过高精度计时器采集，并在事务启动后作为 Measurement / Data / Metric 附着；
   - 主机启动与首屏阶段（配置加载、Sentry UID 同步、`SceneService.Initialize` 及是否全量扫描、`IHostedService` 逐服务启动、UI 线程调度、窗口准备、页面导航、窗口激活、页面 `Loaded`、锁屏场景加载/挂载布局/初始背景就绪与超时/低优先级入场揭示、桌面场景列表刷新）作为实时 Child Spans 与 Metrics 记录，并在早期退场、关窗、挂起、退出或启动失败时兜底收尾；
   - 所有标签与属性仅记录低基数枚举、布尔与计数（如 `lifetime`、`startup.activation_kind`、`startup.target_page`、`startup.outcome`、`startup.jit_profile`、`startup.scene_list_scanned`、`startup.background_mode`、`startup.background_timeout`），不含本地路径或用户内容。
 - 符号与源码：`OhMyLockScreen` 与 `OhMyLockScreen.Shared` 启用 `DebugType=embedded`，Release 构建启用 Source Link（设置 `SENTRY_AUTH_TOKEN` 时自动启用 `SentryUploadSources`）。

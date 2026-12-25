@@ -1,0 +1,93 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <ApplicationIcon>..\OhMyLockScreen\Assets\Logos\OhMyLockScreen.ico</ApplicationIcon>
+    <TargetFramework>net10.0-windows10.0.26100.0</TargetFramework>
+    <TargetPlatformMinVersion>10.0.18362.0</TargetPlatformMinVersion>
+    <Nullable>enable</Nullable>
+    <UseUwp>true</UseUwp>
+    <RuntimeIdentifier>win-$(Platform)</RuntimeIdentifier>
+    <Platforms>x86;x64</Platforms>
+    <RuntimeIdentifiers>win-x86;win-x64</RuntimeIdentifiers>
+    <SelfContained>true</SelfContained>
+    <PublishSelfContained>true</PublishSelfContained>
+    <DefaultLanguage>zh-CN</DefaultLanguage>
+    <PublishAot>false</PublishAot>
+    <DisableRuntimeMarshalling>true</DisableRuntimeMarshalling>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <EnableMsixTooling>true</EnableMsixTooling>
+    <GenerateAppInstallerFile>False</GenerateAppInstallerFile>
+    <AppxPackageSigningEnabled>True</AppxPackageSigningEnabled>
+    <PackageCertificateKeyFile>..\OhMyLockScreen\OhMyLockScreen_TemporaryKey.pfx</PackageCertificateKeyFile>
+    <AppxPackageSigningTimestampDigestAlgorithm>SHA256</AppxPackageSigningTimestampDigestAlgorithm>
+    <AppxAutoIncrementPackageRevision>False</AppxAutoIncrementPackageRevision>
+    <AppxSymbolPackageEnabled>False</AppxSymbolPackageEnabled>
+    <GenerateTestArtifacts>False</GenerateTestArtifacts>
+    <AppxBundle>Never</AppxBundle>
+    <HoursBetweenUpdateChecks>0</HoursBetweenUpdateChecks>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <GenerateTemporaryStoreCertificate>True</GenerateTemporaryStoreCertificate>
+    <DebugSymbols>true</DebugSymbols>
+    <DebugType>embedded</DebugType>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+    <PublishReadyToRun>true</PublishReadyToRun>
+    <PublishReadyToRunEmitSymbols>false</PublishReadyToRunEmitSymbols>
+    <PublishRepositoryUrl>true</PublishRepositoryUrl>
+    <EmbedUntrackedSources>true</EmbedUntrackedSources>
+    <EnableSourceLink>true</EnableSourceLink>
+    <ContinuousIntegrationBuild Condition="'$(CI)' == 'true' or '$(GITHUB_ACTIONS)' == 'true'">true</ContinuousIntegrationBuild>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)' == 'Release' and '$(SENTRY_AUTH_TOKEN)' != ''">
+    <SentryOrg>hellowrc-dev</SentryOrg>
+    <SentryProject>omls</SentryProject>
+    <SentryUploadSources>true</SentryUploadSources>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../OhMyLockScreen/OhMyLockScreen.csproj" />
+    <ProjectReference Include="../OhMyLockScreen.Desktop/OhMyLockScreen.Desktop.csproj" ReferenceOutputAssembly="false" Private="false" />
+    <Compile Include="../OhMyLockScreen.FutariNo/Helpers/Security/AppContainerIdentity.cs" Link="Security/AppContainerIdentity.cs" />
+    <Compile Include="../OhMyLockScreen.FutariNo/Helpers/Security/PackageProcess.cs" Link="Security/PackageProcess.cs" />
+    <Content Include="../OhMyLockScreen/Assets/**/*" Link="Assets/%(RecursiveDir)%(Filename)%(Extension)" />
+    <Content Include="../LICENSE;../COPYING.LESSER;../LICENSING.md" Link="Licenses/OhMyLockScreen/%(Filename)%(Extension)" />
+  </ItemGroup>
+  <Target Name="WriteAppxManifestVersionInput" DependsOnTargets="ResolveGitBuildVersion">
+    <PropertyGroup>
+      <_AppxManifestVersionInput>$(IntermediateOutputPath)PackageVersion.txt</_AppxManifestVersionInput>
+      <_VersionedAppxManifest>$(IntermediateOutputPath)Package.appxmanifest</_VersionedAppxManifest>
+    </PropertyGroup>
+    <WriteLinesToFile File="$(_AppxManifestVersionInput)" Lines="$(GitBuildVersion)" Overwrite="true" WriteOnlyWhenDifferent="true" />
+  </Target>
+  <Target Name="GenerateVersionedAppxManifest" DependsOnTargets="WriteAppxManifestVersionInput" Inputs="$(MSBuildAllProjects);@(AppxManifest);$(_AppxManifestVersionInput)" Outputs="$(_VersionedAppxManifest)">
+    <Copy SourceFiles="@(AppxManifest)" DestinationFiles="$(_VersionedAppxManifest)" />
+    <XmlPoke XmlInputPath="$(_VersionedAppxManifest)" Query="/appx:Package/appx:Identity/@Version" Namespaces="&lt;Namespace Prefix='appx' Uri='http://schemas.microsoft.com/appx/manifest/foundation/windows10' /&gt;" Value="$(GitBuildVersion)" />
+  </Target>
+  <Target Name="UseVersionedAppxManifest" BeforeTargets="_ValidatePresenceOfAppxManifestItems;BeforeGenerateAppxManifest" DependsOnTargets="GenerateVersionedAppxManifest" Condition="'$(DesignTimeBuild)' != 'true' And '@(AppxManifest)' != ''">
+    <ItemGroup>
+      <_VersionedAppxManifestItem Include="@(AppxManifest->'$(_VersionedAppxManifest)')" />
+      <AppxManifest Remove="@(AppxManifest)" />
+      <AppxManifest Include="@(_VersionedAppxManifestItem)" />
+      <FileWrites Include="$(_AppxManifestVersionInput);$(_VersionedAppxManifest)" />
+    </ItemGroup>
+  </Target>
+  <Target Name="ExcludeNonOwnAssembliesFromReadyToRun"
+          BeforeTargets="_PrepareForReadyToRunCompilation"
+          DependsOnTargets="_ComputeAssembliesToPostprocessOnPublish"
+          Condition="'$(PublishReadyToRun)' == 'true'">
+    <!-- 仅对自有程序集生成 R2R，避免放大包体并与 FutariNo 共享依赖路径校验冲突。 -->
+    <ItemGroup>
+      <PublishReadyToRunExclude Include="@(ResolvedFileToPublish->'%(Filename)%(Extension)')"
+                                Condition="'%(ResolvedFileToPublish.PostprocessAssembly)' == 'true' And '%(ResolvedFileToPublish.Filename)%(ResolvedFileToPublish.Extension)' != 'OhMyLockScreen.Uwp.dll' And '%(ResolvedFileToPublish.Filename)%(ResolvedFileToPublish.Extension)' != 'OhMyLockScreen.dll' And '%(ResolvedFileToPublish.Filename)%(ResolvedFileToPublish.Extension)' != 'OhMyLockScreen.Shared.dll' And '%(ResolvedFileToPublish.Filename)%(ResolvedFileToPublish.Extension)' != 'OhMyLockScreen.VideoSurface.dll'" />
+    </ItemGroup>
+  </Target>
+  <Import Project="..\OhMyLockScreen\GenerateDependenciesManifest.targets" />
+  <Import Project="..\OhMyLockScreen\Native\NativeStack.targets" />
+  <Target Name="CollectDesktopLauncher" BeforeTargets="IncludeFutariNoPublishFiles" Condition="'$(DesignTimeBuild)' != 'true'">
+    <MSBuild Projects="../OhMyLockScreen.Desktop/OhMyLockScreen.Desktop.csproj"
+             Targets="GetDesktopLauncherFiles" Properties="Configuration=$(Configuration);Platform=$(Platform)"
+             RemoveProperties="PublishProfile;PublishSelfContained;PublishDir;OutDir;OutputPath;PublishProtocol;NoBuild;RuntimeIdentifier">
+      <Output TaskParameter="TargetOutputs" ItemName="_FutariNoPublishItem" />
+    </MSBuild>
+  </Target>
+  <Import Project="..\OhMyLockScreen.FutariNo\PackageFutariNo.targets" />
+</Project>

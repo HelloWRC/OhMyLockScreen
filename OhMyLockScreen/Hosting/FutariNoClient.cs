@@ -59,7 +59,26 @@ internal sealed class FutariNoClient(
         return Task.CompletedTask;
     }
 
-    private void OnConnectionFailed(object? sender, Exception error) => monitor.ReportFailure(error);
+    private readonly CancellationTokenSource _lifetime = new();
+
+    private void OnConnectionFailed(object? sender, Exception error)
+    {
+        monitor.ReportFailure(error);
+        // Desktop 不调用 FullTrustProcessLauncher。在新的 UWP 会话拉起宿主后重新加入。
+        if (services.GetService<IDesktopClientRpc>() != null)
+            _ = RejoinAsync(_lifetime.Token);
+    }
+
+    private async Task RejoinAsync(CancellationToken token)
+    {
+        try
+        {
+            await Task.Delay(TimeSpan.FromSeconds(2), token);
+            await connection.EnsureConnectedAsync(token);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (RpcUnavailableException) { }
+    }
 
     private void OnSuspending(object? sender, SuspendingEventArgs args) => connection.Suspend();
 
@@ -71,7 +90,9 @@ internal sealed class FutariNoClient(
         var startup = application.Startup;
         var directory = Path.Combine(ApplicationData.Current.LocalFolder.Path, FutariNoStartup.DirectoryName);
         Directory.CreateDirectory(directory);
-        var request = Path.Combine(directory, $"{startup.SessionId:N}{FutariNoStartup.RequestExtension}");
+        var desktop = services.GetService<IDesktopClientRpc>();
+        var extension = desktop == null ? FutariNoStartup.RequestExtension : FutariNoStartup.DesktopRequestExtension;
+        var request = Path.Combine(directory, $"{startup.SessionId:N}{extension}");
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(FutariNoStartup.Timeout);
         var token = timeout.Token;
@@ -84,10 +105,14 @@ internal sealed class FutariNoClient(
             await File.WriteAllTextAsync(request + ".tmp", JsonSerializer.Serialize(startup), token)
                 .ConfigureAwait(false);
             File.Move(request + ".tmp", request);
-            await LaunchAsync().WaitAsync(token).ConfigureAwait(false);
+            if (desktop == null)
+            {
+                await LaunchAsync().WaitAsync(token).ConfigureAwait(false);
+            }
             await pipe.WaitForConnectionAsync(token).ConfigureAwait(false);
             session = connection.CreateSession(pipe);
             session.AddTarget<IApplicationSessionRpc>(application);
+            if (desktop != null) session.AddTarget(desktop);
             session.AddPluginTargets(services);
             session.StartListening();
             await Task.WhenAny(application.Ready, session.Completion).WaitAsync(token).ConfigureAwait(false);
@@ -135,9 +160,12 @@ internal sealed class FutariNoClient(
 
     public void Dispose()
     {
+        if (_lifetime.IsCancellationRequested) return;
+        _lifetime.Cancel();
         CoreApplication.Suspending -= OnSuspending;
         CoreApplication.Resuming -= OnResuming;
         connection.ConnectionFailed -= OnConnectionFailed;
         connection.Dispose();
+        _lifetime.Dispose();
     }
 }

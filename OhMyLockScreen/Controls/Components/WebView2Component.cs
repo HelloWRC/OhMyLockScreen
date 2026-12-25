@@ -215,6 +215,7 @@ public sealed class WebView2Component : ComponentBase<WebView2ComponentSettings>
         {
             _sceneDismissing = _lifecycleScenePresenter.IsDismissing;
             _lifecycleScenePresenter.DismissalStarted += OnLifecycleSceneDismissalStarted;
+            _lifecycleScenePresenter.DesktopVisibilityChanged += OnDesktopVisibilityChanged;
         }
 
         OnSettingsChanged();
@@ -243,6 +244,7 @@ public sealed class WebView2Component : ComponentBase<WebView2ComponentSettings>
         if (_lifecycleScenePresenter != null)
         {
             _lifecycleScenePresenter.DismissalStarted -= OnLifecycleSceneDismissalStarted;
+            _lifecycleScenePresenter.DesktopVisibilityChanged -= OnDesktopVisibilityChanged;
             _lifecycleScenePresenter = null;
         }
 
@@ -1033,7 +1035,9 @@ public sealed class WebView2Component : ComponentBase<WebView2ComponentSettings>
     }
 
     private bool IsEffectivelyPaused =>
-        !_loaded || !_windowVisible || _appSuspended || _sceneDismissing || Visibility != Visibility.Visible;
+        !_loaded || !(_lifecycleScenePresenter?.DesktopVisible ?? _windowVisible) || _appSuspended || _sceneDismissing || Visibility != Visibility.Visible;
+
+    private void OnDesktopVisibilityChanged(object? sender, EventArgs args) => UpdateWallpaperEnginePauseState();
 
     private void OnWindowVisibilityChanged(object sender, VisibilityChangedEventArgs args)
     {

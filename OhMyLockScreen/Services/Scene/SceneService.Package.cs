@@ -74,6 +74,7 @@ public sealed partial class SceneService
 
     public async Task<SceneSettings> ImportAsync(Stream source, CancellationToken cancellationToken = default)
     {
+        RequireWritable();
         ArgumentNullException.ThrowIfNull(source);
         if (!source.CanRead)
         {
@@ -193,6 +194,7 @@ public sealed partial class SceneService
 
     internal void CommitPreparedScene(string directory, SceneSettings scene)
     {
+        RequireWritable();
         var snapshot = Serialize(scene);
         var metadata = SceneMetadata.From(scene);
         File.WriteAllBytes(Path.Combine(directory, "scene.json"), snapshot);

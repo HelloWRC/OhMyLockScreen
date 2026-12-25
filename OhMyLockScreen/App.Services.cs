@@ -48,6 +48,7 @@ using OhMyLockScreen.Services.WebView;
 using OhMyLockScreen.Abstractions.Services.Mcp;
 using OhMyLockScreen.Abstractions.Services.Update;
 using OhMyLockScreen.Core.Abstractions.Services.Audio;
+using OhMyLockScreen.Core.Abstractions.Services.Rpc;
 using OhMyLockScreen.Core.Abstractions.Services.LockScreenProvider;
 using OhMyLockScreen.Core.Abstractions.Services.Mcp;
 using OhMyLockScreen.Core.Abstractions.Services.WallpaperEngine;
@@ -66,7 +67,9 @@ public sealed partial class App
     private static string GetSettingsPath() =>
         Path.Combine(ApplicationData.Current.LocalFolder.Path, "Settings.json");
 
-    private static IHost CreateHost()
+    private static IHost CreateHost() => BuildHost(null);
+
+    internal static IHost BuildHost(IDesktopClientRpc? desktop)
     {
         var hostCreateStart = Stopwatch.GetTimestamp();
         var polyStart = Stopwatch.GetTimestamp();
@@ -86,17 +89,18 @@ public sealed partial class App
                 logging.AddFilter<FileLoggerProvider>(null, FileLoggerProvider.MinimumLevel);
                 logging.Services.AddSingleton<ILoggerProvider>(_ => fileLogger);
             })
-            .ConfigureServices(ConfigureServices)
-            .ConfigureServices((context, services) => ConfigurePlugins(context, services, fileLogger));
+            .ConfigureServices(services => ConfigureServices(services, desktop))
+            .ConfigureServices((context, services) => ConfigurePlugins(context, services, fileLogger, desktop != null));
 
         try
         {
             var sentryPrecheckStart = Stopwatch.GetTimestamp();
-            ConfigureSentryHost(builder, settingsPath);
+            if (desktop == null) ConfigureSentryHost(builder, settingsPath);
             StartupTelemetry.RecordPreHostStage(StartupTelemetry.StageHostCreateSentryPrecheck, sentryPrecheckStart);
 
             var hostBuildStart = Stopwatch.GetTimestamp();
             var host = builder.Build();
+            _ = host.Services.GetRequiredService<PluginLease>();
             StartupTelemetry.RecordPreHostStage(StartupTelemetry.StageHostCreateBuild, hostBuildStart);
             StartupTelemetry.RecordPreHostStage(StartupTelemetry.StageHostCreate, hostCreateStart);
             return host;
@@ -108,41 +112,43 @@ public sealed partial class App
         }
     }
 
-    private static void ConfigurePlugins(HostBuilderContext context, IServiceCollection services, ILoggerProvider logging)
+    private sealed class PluginLease(FileStream lease) : IDisposable
+    {
+        public void Dispose() => lease.Dispose();
+    }
+
+    private static void ConfigurePlugins(HostBuilderContext context, IServiceCollection services, ILoggerProvider logging, bool desktop)
     {
         var catalog = new PluginCatalog(ApplicationData.Current.LocalFolder.Path,
             logging.CreateLogger(typeof(PluginCatalog).FullName!));
         services.AddSingleton(catalog);
-        services.AddSingleton<PluginMarketService>();
-        services.AddSettingsPage<PluginsSettingsPage>();
-        services.AddRpcService<IFutariNoPluginRpc>();
-        catalog.PrepareStartup();
+
+        var lease = catalog.JoinRuntime(desktop);
+        services.AddSingleton(_ => new PluginLease(lease));
+        var configs = desktop ? Path.Combine(ApplicationData.Current.LocalFolder.Path, "DesktopPluginConfigs") : catalog.ConfigsPath;
         var resources = logging.CreateLogger(typeof(PluginXamlResources).FullName!);
-        PluginLoader.Initialize(context, services, catalog.Plugins, catalog.ConfigsPath, false,
+        PluginLoader.Initialize(context, services, catalog.Plugins, configs, false,
             (assembly, plugin) => PluginXamlResources.Register(plugin.Manifest.Id, plugin.DirectoryPath, assembly, resources),
             assembly => PluginXamlResources.Unregister(assembly, resources),
             AutoJsonPolymorphicRegistrationHelper.DiscoverAndRegisterForAssembly,
             logging.CreateLogger(typeof(PluginLoader).FullName!));
+        if (!desktop) catalog.ReadPendingChanges();
     }
 
-    private static void ConfigureServices(HostBuilderContext context, IServiceCollection services)
+    private static void ConfigureEditorServices(IServiceCollection services)
     {
-        services.AddWeatherIconTemplate(WeatherIconIds.Lucide, "Lucide（默认）", "LucideWeatherIconTemplate");
-        services.AddWeatherIconTemplate(WeatherIconIds.FluentDesign, "Fluent Design", "FluentDesignWeatherIconTemplate");
-        services.AddWeatherIconTemplate(WeatherIconIds.SimpleText, "纯文本", "SimpleTextWeatherIconTemplate");
-        services.AddSingleton<IHostLifetime, UwpHostLifetime>();
+        services.AddSingleton<PluginMarketService>();
+        services.AddRpcService<IFutariNoPluginRpc>();
+        services.AddRpcService<IDesktopHostRpc>();
         services.AddSingleton<IStoreUpdateSource, WindowsStoreUpdateSource>();
         services.AddSingleton<AppUpdateService>();
         services.AddSingleton<IAppUpdateService>(provider => provider.GetRequiredService<AppUpdateService>());
-        services.AddFutariNo();
         services.AddRpcService<ILockScreenProviderRpc>();
         services.AddRpcService<ILockScreenUnlockRpc>();
-        services.AddRpcService<IAudioSpectrumRpc>();
         services.AddRpcService<IMcpHttpQueueRpc>();
         services.AddRpcService<IWallpaperEngineLibraryRpc>();
         services.AddSingleton<ILockScreenUnlockService, LockScreenUnlockService>();
         services.AddSingleton<LockScreenReplacementService>();
-        services.AddSingleton(provider => new SettingsService(provider.GetRequiredService<ILogger<SettingsService>>(), GetSettingsPath()));
         services.AddSingleton<DiagnosticService>();
         services.AddSingleton(_ => new LoopbackProxyDetector(new HttpClient(new HttpClientHandler
         {
@@ -152,13 +158,49 @@ public sealed partial class App
         {
             Timeout = TimeSpan.FromSeconds(5)
         }));
+        services.AddSingleton<IWallpaperEngineLibraryService, WallpaperEngineLibraryService>();
+        services.AddSingleton<WallpaperEngineImportService>();
+        services.AddSingleton<ScenePackageImportQueue>();
+        services.AddSingleton<SceneEditorSessionService>();
+        services.AddSingleton<ISceneEditorSessionService>(provider => provider.GetRequiredService<SceneEditorSessionService>());
+        services.AddSingleton<McpSchemaExporter>();
+        services.AddSingleton<ScriptService>();
+        services.AddSingleton<IScriptService>(provider => provider.GetRequiredService<ScriptService>());
+        services.AddMcpServerFoundation(mcp => mcp
+            .WithTools<AppInfoMcpTools>()
+            .WithTools<SceneRegistryMcpTools>()
+            .WithTools<SceneSchemaMcpTools>()
+            .WithTools<SceneScriptMcpTools>()
+            .WithTools<SceneBlobMcpTools>()
+            .WithTools<SceneScreenshotMcpTools>());
+        services.AddTransient<SceneManagerViewModel>();
+        services.AddTransient<SceneEditorViewModel>();
+        services.AddSettingsPage<GeneralSettingsPage>();
+        services.AddSettingsPage<WeatherSettingsPage>();
+        services.AddSettingsPage<AboutSettingsPage>();
+        services.AddSettingsPage<DebugSettingsPage>();
+        services.AddSettingsPage<SystemStatusIconsSettingsPage>();
+        services.AddSettingsPage<PluginsSettingsPage>();
+    }
+
+    private static void ConfigureServices(IServiceCollection services, IDesktopClientRpc? desktop)
+    {
+        services.AddWeatherIconTemplate(WeatherIconIds.Lucide, "Lucide（默认）", "LucideWeatherIconTemplate");
+        services.AddWeatherIconTemplate(WeatherIconIds.FluentDesign, "Fluent Design", "FluentDesignWeatherIconTemplate");
+        services.AddWeatherIconTemplate(WeatherIconIds.SimpleText, "纯文本", "SimpleTextWeatherIconTemplate");
+        services.AddSingleton<IHostLifetime, UwpHostLifetime>();
+        services.AddFutariNo();
+        if (desktop != null) services.AddSingleton(desktop);
+        else ConfigureEditorServices(services);
+        services.AddRpcService<IAudioSpectrumRpc>();
+        services.AddSingleton(provider => new SettingsService(provider.GetRequiredService<ILogger<SettingsService>>(), GetSettingsPath())
+        {
+            ReadOnly = desktop != null
+        });
         services.AddSingleton(provider => new SceneService(provider.GetRequiredService<SettingsService>(), provider.GetRequiredService<ILogger<SceneService>>(), ApplicationData.Current.LocalFolder.Path));
         services.AddSingleton<ISceneService>(provider => provider.GetRequiredService<SceneService>());
         services.AddSingleton<ISceneBlobStorageService, SceneBlobStorageService>();
         services.AddSingleton(_ => new WebPackageCacheService(Path.Combine(ApplicationData.Current.TemporaryFolder.Path, "wvc")));
-        services.AddSingleton<IWallpaperEngineLibraryService, WallpaperEngineLibraryService>();
-        services.AddSingleton<WallpaperEngineImportService>();
-        services.AddSingleton<ScenePackageImportQueue>();
         services.AddSingleton(TimeProvider.System);
         var uiDispatcher = Window.Current?.Dispatcher;
         services.AddSingleton(provider => new WeatherService(provider.GetRequiredService<SettingsService>(),
@@ -181,29 +223,10 @@ public sealed partial class App
         services.AddSingleton<IHostedService>(provider => provider.GetRequiredService<MediaStateService>());
         services.AddSingleton<FontCatalogService>();
         services.AddSingleton<IPrimaryDisplayService, WindowsPrimaryDisplayService>();
-        services.AddSingleton<SceneEditorSessionService>();
-        services.AddSingleton<ISceneEditorSessionService>(provider => provider.GetRequiredService<SceneEditorSessionService>());
-        services.AddSingleton<McpSchemaExporter>();
-        services.AddSingleton<ScriptService>();
-        services.AddSingleton<IScriptService>(provider => provider.GetRequiredService<ScriptService>());
-        services.AddMcpServerFoundation(mcp => mcp
-            .WithTools<AppInfoMcpTools>()
-            .WithTools<SceneRegistryMcpTools>()
-            .WithTools<SceneSchemaMcpTools>()
-            .WithTools<SceneScriptMcpTools>()
-            .WithTools<SceneBlobMcpTools>()
-            .WithTools<SceneScreenshotMcpTools>());
-        services.AddTransient<SceneManagerViewModel>();
-        services.AddTransient<SceneEditorViewModel>();
         services.AddSingleton<ComponentRegistryService>();
         services.AddSingleton<FeatureRegistryService>();
         services.AddSingleton<IFeatureService, FeatureService>();
         services.AddSingleton<IComponentsService, ComponentsService>();
-        services.AddSettingsPage<GeneralSettingsPage>();
-        services.AddSettingsPage<WeatherSettingsPage>();
-        services.AddSettingsPage<AboutSettingsPage>();
-        services.AddSettingsPage<DebugSettingsPage>();
-        services.AddSettingsPage<SystemStatusIconsSettingsPage>();
         // Components
         services.AddComponent<TextComponent, TextSettingsControl>();
         services.AddComponent<ClockComponent, ClockSettingsControl>();

@@ -16,6 +16,12 @@ async Task RunAsync(string name, Func<Task> test)
     Console.WriteLine($"PASS: {name}");
 }
 
+if (args.Length == 0 || args.Contains("--desktop-only"))
+{
+    await DesktopLifecycleTests.RunAsync(RunAsync);
+    if (args.Contains("--desktop-only")) return;
+}
+
 if (args.Length == 0 || args.Contains("--rpc-only"))
 {
     await RpcConnectionTests.RunAsync(RunAsync);

@@ -161,6 +161,75 @@ public sealed class PluginCatalog(string localStatePath, ILogger? logger = null)
         }
     }
 
+    // 只在本轮第一个 UWP 客户端启动时提交待办。Desktop 和重新连接的编辑器共用已生效版本。
+    internal FileStream JoinRuntime(bool desktop)
+    {
+        Directory.CreateDirectory(_state);
+        PluginFiles.RejectLink(_state);
+        var path = PluginFiles.Resolve(_state, "runtime.lock");
+        if (!desktop)
+        {
+            FileStream? exclusive = null;
+            try
+            {
+                exclusive = File.Open(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+            }
+            catch (IOException e) when ((e.HResult & 0xffff) is 32 or 33)
+            {
+                // 另一个进程仍在使用当前插件。
+            }
+
+            if (exclusive != null)
+            {
+                using (exclusive) PrepareStartup();
+                return File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+            }
+        }
+
+        var lease = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+        try
+        {
+            _plugins.AddRange(ReadActive());
+            return lease;
+        }
+        catch
+        {
+            lease.Dispose();
+            throw;
+        }
+    }
+
+    internal void ReadPendingChanges()
+    {
+        if (!Directory.Exists(RootPath)) return;
+        foreach (var directory in Directory.EnumerateDirectories(RootPath))
+        {
+            var id = Path.GetFileName(directory);
+            if (!PluginManifest.IsValidId(id)) continue;
+            var info = _plugins.Find(p => p.Manifest.Id == id);
+            if (info == null)
+            {
+                try
+                {
+                    info = ReadPlugin(directory);
+                    if (info.Manifest.Id != id) continue;
+                    info.IsEnabled = false;
+                    _plugins.Add(info);
+                }
+                catch (Exception e)
+                {
+                    logger?.LogWarning(e, "无法读取停用插件 {PluginId}", id);
+                    continue;
+                }
+            }
+
+            bool enabled = !File.Exists(Marker(id, "disabled"));
+            info.IsUninstalling = File.Exists(Marker(id, "uninstall"));
+            info.RestartRequired = info.IsUninstalling || info.IsEnabled != enabled || File.Exists(PackagePath(id));
+            info.IsEnabled = enabled;
+        }
+    }
+
     public void PrepareStartup()
     {
         lock (_sync)

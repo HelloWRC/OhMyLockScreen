@@ -16,6 +16,7 @@ public sealed class SettingsService(ILogger<SettingsService> logger, string sett
     private Settings _settings = new();
     private bool _isLoaded;
     private bool _isDisposed;
+    internal bool ReadOnly { get; init; }
 
     public Settings Settings
     {
@@ -50,7 +51,15 @@ public sealed class SettingsService(ILogger<SettingsService> logger, string sett
             _isLoaded = false;
             try
             {
-                Settings = ConfigureFileHelper.LoadConfig<Settings>(settingsPath);
+                if (ReadOnly)
+                {
+                    using var stream = File.Open(settingsPath, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+                    Settings = ConfigureFileHelper.LoadConfig<Settings>(stream);
+                }
+                else
+                {
+                    Settings = ConfigureFileHelper.LoadConfig<Settings>(settingsPath);
+                }
             }
             finally
             {
@@ -62,6 +71,7 @@ public sealed class SettingsService(ILogger<SettingsService> logger, string sett
 
     public void SaveSettings(string note = "")
     {
+        if (ReadOnly) return;
         lock (_sync)
         {
             ObjectDisposedException.ThrowIf(_isDisposed, this);
@@ -72,6 +82,7 @@ public sealed class SettingsService(ILogger<SettingsService> logger, string sett
 
     private void OnSettingsChanged(object? sender, PropertyChangedEventArgs e)
     {
+        if (ReadOnly) return;
         lock (_sync)
         {
             if (!_isLoaded || _isDisposed || !ReferenceEquals(sender, _settings)) return;

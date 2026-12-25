@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using OhMyLockScreen.Models.Scene;
+using OhMyLockScreen.Shared.Controls.Scene;
 using OhMyLockScreen.Shared.Abstractions.Controls.Scene;
 using OhMyLockScreen.Shared.Attributes.Scene;
 using OhMyLockScreen.VideoSurface;
@@ -106,6 +107,7 @@ public sealed partial class VideoComponent : VideoComponentBase, IComponentLoadS
             _videoHost.BackgroundVideoStateChanged += OnBackgroundVideoStateChanged;
             _videoHost.VideoIdleChanged += OnVideoIdleChanged;
             _videoHost.DismissalStarted += OnDismissalStarted;
+            if (_videoHost is ScenePresenter presenter) presenter.DesktopVisibilityChanged += OnDesktopVisibilityChanged;
         }
 
         _visibilityCallbackToken = RegisterPropertyChangedCallback(VisibilityProperty, (_, _) => UpdateAudio());
@@ -163,6 +165,7 @@ public sealed partial class VideoComponent : VideoComponentBase, IComponentLoadS
             _videoHost.BackgroundVideoStateChanged -= OnBackgroundVideoStateChanged;
             _videoHost.VideoIdleChanged -= OnVideoIdleChanged;
             _videoHost.DismissalStarted -= OnDismissalStarted;
+            if (_videoHost is ScenePresenter presenter) presenter.DesktopVisibilityChanged -= OnDesktopVisibilityChanged;
             _videoHost = null;
         }
 
@@ -620,6 +623,8 @@ public sealed partial class VideoComponent : VideoComponentBase, IComponentLoadS
     private void OnPlayerSoftwareRenderingChanged(object? sender, EventArgs args) =>
         _videoHost?.ReportSoftwareRendering(this, Player.IsSoftwareRendering);
 
+    private void OnDesktopVisibilityChanged(object? sender, EventArgs args) => UpdateAudio();
+
     private void UpdateAudio()
     {
         Player.IsMuted = _ended
@@ -627,7 +632,7 @@ public sealed partial class VideoComponent : VideoComponentBase, IComponentLoadS
             || IsDismissing
             || !IsEffectivelyVisible
             || SettingsInternal is not VideoComponentSettings { EnableSound: true }
-            || _window?.Visible != true;
+            || ((_videoHost as ScenePresenter)?.DesktopVisible ?? _window?.Visible) != true;
     }
 
     private void FailVideo()

@@ -1,0 +1,34 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows10.0.26100.0</TargetFramework>
+    <TargetPlatformMinVersion>10.0.18362.0</TargetPlatformMinVersion>
+    <UseUwp>true</UseUwp>
+    <EnableMsixTooling>false</EnableMsixTooling>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>../OhMyLockScreen/Assets/Logos/OhMyLockScreen.ico</ApplicationIcon>
+    <Platforms>x86;x64</Platforms>
+    <RuntimeIdentifier>win-$(Platform)</RuntimeIdentifier>
+    <RuntimeIdentifiers>win-x86;win-x64</RuntimeIdentifiers>
+    <SelfContained>true</SelfContained>
+    <PublishAot>false</PublishAot>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <DebugType>embedded</DebugType>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../OhMyLockScreen/OhMyLockScreen.csproj" />
+    <Compile Include="../OhMyLockScreen.FutariNo/Helpers/Security/AppContainerIdentity.cs" Link="Security/AppContainerIdentity.cs" />
+    <Compile Include="../OhMyLockScreen.FutariNo/Helpers/Security/PackageProcess.cs" Link="Security/PackageProcess.cs" />
+  </ItemGroup>
+  <!-- 两个启动器共用同一个主模块及其全部运行时依赖。 -->
+  <Target Name="GetDesktopLauncherFiles" DependsOnTargets="Build" Returns="@(_DesktopOutput)">
+    <ItemGroup>
+      <_LauncherFiles Include="$(TargetDir)$(TargetName).exe;$(TargetPath);$(TargetDir)$(TargetName).deps.json;$(TargetDir)$(TargetName).runtimeconfig.json" />
+      <_DesktopOutput Include="@(_LauncherFiles)">
+        <RelativePath>%(_LauncherFiles.Filename)%(_LauncherFiles.Extension)</RelativePath>
+      </_DesktopOutput>
+    </ItemGroup>
+  </Target>
+</Project>

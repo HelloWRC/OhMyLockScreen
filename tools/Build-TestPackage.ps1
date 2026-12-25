@@ -3,7 +3,7 @@
     一键构建基于测试签名、且与发布包保持相同包身份的侧载测试包（MSIX）。
 
 .DESCRIPTION
-    从 OhMyLockScreen/Package.appxmanifest（并与 Package.StoreAssociation.xml 交叉校验）读取发布包身份
+    从 OhMyLockScreen.Uwp/Package.appxmanifest（并与 Package.StoreAssociation.xml 交叉校验）读取发布包身份
     （Name 与 Publisher），在未指定 -CertificatePath 时自动在 artifacts/test-signing 下生成并复用与发布包
     Publisher 一致的无密码自签名测试证书，再复用 tools/Build-StoreUpload.ps1 以 SideloadOnly +
     GenerateTestArtifacts 模式输出完整的测试包目录（含 .msix、.cer 与 Dependencies）。
@@ -44,7 +44,7 @@ function Get-ExpectedReleaseIdentity {
         [string]$RepositoryRoot
     )
 
-    $manifestPath = Join-Path $RepositoryRoot 'OhMyLockScreen\Package.appxmanifest'
+    $manifestPath = Join-Path $RepositoryRoot 'OhMyLockScreen.Uwp\Package.appxmanifest'
     if (-not (Test-Path -LiteralPath $manifestPath)) {
         throw "Package manifest not found at '$manifestPath'."
     }

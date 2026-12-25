@@ -358,6 +358,7 @@
                                     Activated="OnCardActivated"
                                     EditRequested="OnCardEditRequested"
                                     PreviewRequested="OnCardPreviewRequested"
+                                    DesktopRequested="OnCardDesktopRequested"
                                     ExportRequested="OnCardExportRequested"
                                     DuplicateRequested="OnCardDuplicateRequested"
                                     OpenFolderRequested="OnCardOpenFolderRequested"

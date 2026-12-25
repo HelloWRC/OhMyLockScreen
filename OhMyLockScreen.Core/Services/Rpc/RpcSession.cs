@@ -27,6 +27,8 @@ internal sealed class RpcRegistration<TService> : IRpcRegistration where TServic
 /// <summary>一条双向流只属于一个 JsonRpc 实例，代理及目标随连接一起释放。</summary>
 public sealed class RpcSession : IDisposable
 {
+    internal static readonly AsyncLocal<RpcSession?> Caller = new();
+    internal RpcConnection? Owner { get; init; }
     private readonly JsonRpc _rpc;
     private readonly ILogger<RpcSession>? _logger;
     private readonly Dictionary<Type, object> _proxies = [];
@@ -82,6 +84,10 @@ public sealed class RpcSession : IDisposable
             throw new ArgumentException($"{typeof(TContract).FullName} 必须是声明了 JsonRpcContract 的接口。");
         }
 
+        if (plugin != null && Owner != null)
+        {
+            service = RpcCaller<TContract>.Bind(service, this);
+        }
         _rpc.AddLocalRpcTarget<TContract>(service, plugin == null ? null : new JsonRpcTargetOptions
         {
             MethodNameTransform = PluginRpcRoute.Transform<TContract>(plugin)

@@ -54,6 +54,7 @@ public sealed partial class ScenePreviewCard : UserControl
     public event EventHandler<SceneCardItem>? Activated;
     public event EventHandler<SceneCardItem>? EditRequested;
     public event EventHandler<SceneCardItem>? PreviewRequested;
+    public event EventHandler<SceneCardItem>? DesktopRequested;
     public event EventHandler<SceneCardItem>? ExportRequested;
     public event EventHandler<SceneCardItem>? DuplicateRequested;
     public event EventHandler<SceneCardItem>? OpenFolderRequested;
@@ -591,6 +592,7 @@ public sealed partial class ScenePreviewCard : UserControl
     private void OnSetActiveClick(object sender, RoutedEventArgs e) => RaiseAction(Activated);
     private void OnEditClick(object sender, RoutedEventArgs e) => RaiseAction(EditRequested);
     private void OnPreviewClick(object sender, RoutedEventArgs e) => RaiseAction(PreviewRequested);
+    private void OnDesktopClick(object sender, RoutedEventArgs e) => RaiseAction(DesktopRequested);
     private void OnExportClick(object sender, RoutedEventArgs e) => RaiseAction(ExportRequested);
     private void OnDuplicateClick(object sender, RoutedEventArgs e) => RaiseAction(DuplicateRequested);
     private void OnOpenFolderClick(object sender, RoutedEventArgs e) => RaiseAction(OpenFolderRequested);

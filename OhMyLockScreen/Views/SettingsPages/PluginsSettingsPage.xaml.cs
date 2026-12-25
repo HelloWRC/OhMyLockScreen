@@ -9,6 +9,7 @@ using Windows.UI.Xaml.Media.Imaging;
 using FluentIcons.Common;
 using Microsoft.Extensions.Logging;
 using OhMyLockScreen.Core;
+using OhMyLockScreen.Core.Services.Rpc;
 using OhMyLockScreen.Core.Abstractions.Services.Plugins;
 using OhMyLockScreen.Core.Models.Plugins;
 using OhMyLockScreen.Core.Plugins;
@@ -569,17 +570,41 @@ public sealed partial class PluginsSettingsPage : SettingsPageBase
             });
             if (dialog == null || await dialog != ContentDialogResult.Primary) return;
 
-            IAsyncOperation<AppRestartFailureReason>? restart = null;
+            var saved = false;
             await OnViewAsync(token, () =>
             {
-                IAppHost.GetRequiredService<ISceneService>().FlushPending();
-                IAppHost.GetRequiredService<SettingsService>().SaveSettings("插件更改");
-                restart = CoreApplication.RequestRestartAsync("");
+                try
+                {
+                    var scenes = IAppHost.GetRequiredService<ISceneService>();
+                    scenes.FlushPending();
+                    if (scenes.GetScenes().Any(s => scenes.HasPendingChanges(s.Id)))
+                        throw new IOException("仍有场景未保存，请稍后重试。");
+                    IAppHost.GetRequiredService<SettingsService>().SaveSettings("插件更改");
+                    saved = true;
+                }
+                catch (Exception error)
+                {
+                    this.ShowErrorToast("保存失败，已取消重启", error);
+                }
             });
-            if (restart != null)
+            if (!saved) return;
+            try
             {
+                await Hosting.DesktopRestart.PrepareAsync(token);
+                IAsyncOperation<AppRestartFailureReason>? restart = null;
+                await OnViewAsync(token, () => restart = CoreApplication.RequestRestartAsync(""));
+                if (restart == null) throw new InvalidOperationException("无法请求系统重启应用。");
                 var reason = await restart;
                 await OnViewAsync(token, () => this.ShowToast($"无法自动重启（{reason}），请完整退出后重新打开应用。"));
+            }
+            finally
+            {
+                // 成功重启会结束当前进程，只有未能重启时才会返回这里。
+                IAppHost.TryGetService<RpcConnection>()?.Resume();
+                await OnViewAsync(token, () =>
+                {
+                    _ = Hosting.DesktopRestart.RestoreAsync(Window.Current);
+                });
             }
         }
         finally

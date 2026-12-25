@@ -9,3 +9,4 @@
 - [ADR-0005：使用 NativeHost 读取 Wallpaper Engine 内容库](0005-wallpaper-engine-library-nativehost.md)
 - [ADR-0006：使用 FFmpeg 和独立 D3D11 视频控件](0006-ffmpeg-video-surface.md)
 - [ADR-0007：以 FutariNo 统一全信任服务和双向 RPC](0007-futarino-rpc-host.md) 部分取代 ADR-0001、ADR-0004 和 ADR-0005。
+- [ADR-0008 独立桌面预览与共享 FutariNo 服务宿主](0008-desktop-scene-lifetime.md) 更新 ADR-0007 的单客户端约定。

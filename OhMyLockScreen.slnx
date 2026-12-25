@@ -17,6 +17,14 @@
   <Project Path="OhMyLockScreen/OhMyLockScreen.csproj">
     <Platform Solution="*|x64" Project="x64" />
     <Platform Solution="*|x86" Project="x86" />
+  </Project>
+  <Project Path="OhMyLockScreen.Desktop/OhMyLockScreen.Desktop.csproj">
+    <Platform Solution="*|x64" Project="x64" />
+    <Platform Solution="*|x86" Project="x86" />
+  </Project>
+  <Project Path="OhMyLockScreen.Uwp/OhMyLockScreen.Uwp.csproj">
+    <Platform Solution="*|x64" Project="x64" />
+    <Platform Solution="*|x86" Project="x86" />
     <Deploy />
   </Project>
 </Solution>

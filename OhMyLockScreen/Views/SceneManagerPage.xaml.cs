@@ -7,6 +7,7 @@ using OhMyLockScreen.Services;
 using OhMyLockScreen.Services.LockScreenProvider;
 using OhMyLockScreen.Services.Scene;
 using OhMyLockScreen.Core;
+using OhMyLockScreen.Core.Abstractions.Services.Rpc;
 using OhMyLockScreen.Shared.Abstractions.Services.Scene;
 using OhMyLockScreen.Shared.Controls.UI;
 using OhMyLockScreen.Shared.Helpers.UI;
@@ -964,6 +965,23 @@ public sealed partial class SceneManagerPage : Page
 
     private void OnCardPreviewRequested(object? sender, SceneCardItem item) =>
         TryAction(() => Frame.Navigate(typeof(ScenePreviewPage), item.Id, new Windows.UI.Xaml.Media.Animation.SuppressNavigationTransitionInfo()));
+
+    private async void OnCardDesktopRequested(object? sender, SceneCardItem item)
+    {
+        try
+        {
+            _scenes.FlushPending();
+            if (_scenes.GetSaveError(item.Id) is { } error) throw error;
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(35));
+            var message = await IAppHost.GetRequiredService<IDesktopHostRpc>()
+                .OpenDesktopAsync(item.Id, timeout.Token).ConfigureAwait(false);
+            if (message != null) await OnViewAsync(() => ShowMessage("无法打开桌面窗口", message));
+        }
+        catch (Exception error)
+        {
+            await OnViewAsync(() => ShowError(error));
+        }
+    }
 
     private async void OnCardExportRequested(object? sender, SceneCardItem item)
     {
