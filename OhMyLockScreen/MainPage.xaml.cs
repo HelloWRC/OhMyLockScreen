@@ -32,6 +32,7 @@ public sealed partial class MainPage : Page
     private readonly ISceneService? _scenes;
     private readonly ILockScreenUnlockService? _lockScreenUnlockService;
     private readonly LockScreenDismissalController _dismissal;
+    private SecondaryLockScreenIslandManager? _secondaryIslands;
     private Func<Task<bool>>? requestUnlock;
     private DispatcherTimer? unlockSignalTimer;
     private Task? unlockRequestTask;
@@ -125,6 +126,15 @@ public sealed partial class MainPage : Page
         }
 
         _dismissal.Attach(viewDispatcher);
+        if (LockScreenHosting.IsWindowHostedByLockScreen())
+        {
+            _secondaryIslands?.Dispose();
+            _secondaryIslands = new SecondaryLockScreenIslandManager(
+                Window.Current,
+                _scenes,
+                () => _dismissal.RequestDismissal());
+            _ = _secondaryIslands.StartAsync();
+        }
     }
 
     private async void OnUnloaded(object sender, RoutedEventArgs e)
@@ -134,6 +144,8 @@ public sealed partial class MainPage : Page
         _hasPlayedEntrance = false;
         ++_entranceRevealGeneration;
         CompleteColdStartIfTracking(StartupTelemetry.OutcomeUnloaded, SpanStatus.Cancelled);
+        _secondaryIslands?.Dispose();
+        _secondaryIslands = null;
         RootScenePresenter.CancelEntranceAnimation();
         LoadingOverlay.HideImmediate();
         DetachSceneSubscriptions();
@@ -192,6 +204,8 @@ public sealed partial class MainPage : Page
                     RootScenePresenter.Scene = scene;
                     RootScenePresenter.UpdateLayout();
                 }
+
+                _secondaryIslands?.ReloadActiveScene();
             }
         }
         catch (Exception exception)
@@ -408,6 +422,7 @@ public sealed partial class MainPage : Page
     {
         ++_entranceRevealGeneration;
         CompleteColdStartIfTracking(StartupTelemetry.OutcomeDismissed, SpanStatus.Cancelled);
+        _secondaryIslands?.BeginDismissalFromPrimary();
         RootScenePresenter.CancelEntranceAnimation();
         LoadingOverlay.HideImmediate();
         dismissalApp = Application.Current as App;
@@ -479,6 +494,10 @@ public sealed partial class MainPage : Page
         DetachSceneSubscriptions();
         var app = dismissalApp ?? (unlockSignalDispatcher is { HasThreadAccess: false } ? null : Application.Current as App);
         await (unlockRequestTask ??= SendUnlockRequestAsync());
+
+        // Tear down secondary lock-screen islands cleanly before ending the UWP process.
+        _secondaryIslands?.Dispose();
+        _secondaryIslands = null;
 
         // End this UWP process after either unlock path so the next lock creates a fresh view.
         if (app != null)

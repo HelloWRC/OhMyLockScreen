@@ -34,6 +34,7 @@ FutariNo 从主应用本次启动的启用清单中选取候选插件，独立�
 ## 锁屏与全屏预览退场
 
 - 锁屏页与全屏预览页（`ScenePreviewPage`）共享 `LockScreenDismissalController` 与 `ScenePresenter`。
+- 锁屏激活在多显示器环境下由 `MainPage` 持有 `SecondaryLockScreenIslandManager`，在主 `CoreWindow` 稳定到窗口段 17 后为每个副屏创建独立的进程内 `CXamlIslandRoot` + `SecondaryLockScreenView`（含独立 `LockScreenDismissalController` 与场景实例）。主屏或任一副屏触发退场时双向同步播放解锁动画，但系统解锁请求与 `App.ExitAsync()` 始终由主 `MainPage` 统一执行，并在退出前完成所有副屏岛卸载。
 - 锁屏页与全屏预览页在构造阶段即调用 `ScenePresenter.PrepareEntranceAnimation()` 将场景根节点 `SceneRoot` 置为透明（锁屏启动期与 `MainPage` 均保持透明窗口背景，根 `Frame` 清除 `ContentTransitions` 并以 `SuppressNavigationTransitionInfo` 导航，避免黑屏跳变或默认页面过渡闪烁）；场景赋值后先同步触发 `UpdateLayout()` 实例化图层与组件，并等待图片/视频首帧就绪（带 1500 ms 超时兜底）后再于低优先级淡出加载指示器并启动 `PlayEntranceAnimation()` 播放场景级渐显（`0 → 1`）及背景/各图层的进场动画；用户提前拖拽、点击、按键退场或页面卸载时立即取消等待并调用 `CancelEntranceAnimation()` 恢复不透明度无缝转入退场。
 - 指针手势从页面收到的未处理 `PointerPressed` 开始；轻触和上滑均在抬起时判定，取消或失去指针捕获时仅回弹。
 - 按键退场等待路由事件和应用快捷键处理完毕后再兜底，不使用 `CoreWindow` 或全局加速键抢占组件输入；`Tab` 与修饰键保留给焦点导航和组合键；页面卸载后丢弃排队中的输入。

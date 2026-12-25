@@ -169,3 +169,24 @@ namespace Windows.UI.Xaml
         }
     }
 }
+
+namespace OhMyLockScreen.Services.LockScreenProvider
+{
+    internal sealed class SecondaryLockScreenIslandManager : IDisposable
+    {
+        internal SecondaryLockScreenIslandManager(
+            Windows.UI.Xaml.Window primaryWindow,
+            OhMyLockScreen.Shared.Abstractions.Services.Scene.ISceneService? scenes,
+            Action requestPrimaryDismissal)
+        {
+            _ = primaryWindow;
+            _ = scenes;
+            _ = requestPrimaryDismissal;
+        }
+
+        internal Task StartAsync() => Task.CompletedTask;
+        internal void ReloadActiveScene() { }
+        internal void BeginDismissalFromPrimary() { }
+        public void Dispose() { }
+    }
+}

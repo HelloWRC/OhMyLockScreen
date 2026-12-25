@@ -11,19 +11,16 @@
 - 桌面激活时显式关闭 `ExtendViewIntoTitleBar`，用于覆盖 UWP 跨启动持久化的标题栏扩展状态。
 - 桌面会话窗口（根 `Frame` 及场景编辑器位于 `CaptureHost` 之上的背景层）按 `Settings.EnableMicaBackdrop`（默认开启）动态启用 WinUI 2 `BackdropMaterial`（Mica）背景，关闭时回退至 `{ThemeResource ApplicationPageBackgroundThemeBrush}`；锁屏会话视图始终禁用 Mica 并保持透明窗口背景。
 
-### 锁屏副屏窗口的兼容性
+### 锁屏副屏窗口的兼容性与进程内托管
 
-在 Windows 11 预览版 29716.1001 的 VMware 双屏环境中，独立 UWP 锁屏提供方的视图为 `IsHosted=true`、`IsMain=false`。锁屏进程通过 [CreateWindowExW](https://learn.microsoft.com/windows/win32/api/winuser/nf-winuser-createwindowexw) 创建 `WS_POPUP`，将自身锁屏 `CoreWindow` 的 HWND 作为所有者，副屏能显示该窗口。实测两者稳定后都处于窗口段 17。激活初期同一个 `CoreWindow` 的窗口段曾从 1 变为 17，不宜依据首次读取结果判断。
+在 Windows 11 预览版 29716.1001 的双屏环境中，独立 UWP 锁屏提供方的视图为 `IsHosted=true`、`IsMain=false`。锁屏进程通过 [CreateWindowExW](https://learn.microsoft.com/windows/win32/api/winuser/nf-winuser-createwindowexw) 创建以自身锁屏 `CoreWindow` HWND 为所有者的 `WS_POPUP | WS_CLIPCHILDREN`（附加 `WS_EX_NOREDIRECTIONBITMAP` 避免 GDI 闪白并支持退场透明合成）窗口，宿主窗口及其子窗口均可继承窗口段 `ZBID_LOCK`（17）并在副屏显示。激活初期 `CoreWindow` 的窗口段会异步从 1 切换至 17，创建副屏窗口前需轮询等待其稳定到段 17；同进程无所有者的普通弹窗与桌面进程窗口均停留在段 1，副屏无法显示。
 
-同进程无所有者的普通弹窗和两个桌面进程（全信任、AppContainer）的置顶窗口均停留在窗口段 1，副屏看不到它们。即使 `IsWindowVisible` 为真且 `DWMWA_CLOAKED` 为零，也要核对副屏画面。
+锁屏 UWP 进程无法激活公开的 `Windows.UI.Xaml.Hosting.DesktopWindowXamlSource`（返回 `0x80070032`）。当前副屏托管方案（`SecondaryLockScreenIslandManager`、`PrivateXamlIslandHost`、`SecondaryLockScreenView`）在主锁屏同一 UI 线程内通过私有的 `IFrameworkApplicationPrivate::CreateIslandWithContentBridge(owner: bridge, bridge)`、`Windows.UI.Core.Private.DesktopWindowContentBridge` 与 `IXamlIsland` 将独立的 `SecondaryLockScreenView` 挂载到每个非主显示器的段 17 宿主窗口：
 
-在同一系统上，锁屏 UWP 进程的视图线程和独立 STA 线程构造 `Windows.UI.Xaml.Hosting.DesktopWindowXamlSource` 都返回 `0x80070032`，运行时明确拒绝在 UWP 应用内激活 `WindowsXamlManager`。失败发生在 `AttachToWindow` 之前。用 DWM 缩略图镜像自身 `CoreWindow` 可以显示实时组件，但默认场景的系统锁屏壁纸由宿主绘制，镜像不包含它。
-
-独立测试包在解锁时通过 FutariNo 启动同包 AppContainer Desktop，保留该进程并关闭编辑器。锁屏冷启动后，UWP 自身可在普通窗口和副屏弹窗下创建子窗口。Desktop 可在前者下创建跨进程子窗口，在后者下创建则返回错误 5，先创建再调用 `SetParent` 返回错误 87。该对照仍未确定具体的系统权限检查。
-
-Desktop 在自己的顶层 HWND 和 XAML 岛中按副屏尺寸加载同一场景，对无自定义背景的场景开启系统壁纸预览。锁屏进程通过 [DWM 缩略图](https://learn.microsoft.com/windows/win32/dwm/thumbnail-ovw) 将该窗口的画面等尺寸合成到副屏弹窗，实测能显示完整默认场景。
-
-副屏弹窗在 `WM_NCHITTEST` 返回 `HTCLIENT` 时可接收鼠标点击。DWM 不会把点击自动传给 Desktop 中的源 XAML 树。实测由锁屏进程通知 Desktop 执行特定场景动作可以生效，未验证通用控件交互。
+- **独立 DPI 与布局**：在 `IXamlIsland::put_Content` 前调用 `IDesktopWindowContentBridge::put_ScaleFactor(monitorDpi / 96f)`（PMv2 下桥接窗口自动跟踪显示器 DPI 并返回 `0x80070032`，PMv1 下返回 `S_OK`），使副屏 `XamlRoot.RasterizationScale`、布局尺寸和指针输入坐标均按副屏原生 DPI 独立运行；`CoverImageControl` 等控件需优先读取 `XamlRoot.RasterizationScale` 而非共享主视图的 `DisplayInformation.GetForCurrentView()`。宿主窗口响应 `WM_SIZE`、`WM_DPICHANGED`、`WM_DISPLAYCHANGE` 以及 `WM_ACTIVATE`/`WM_SETFOCUS`（转发焦点至桥接窗口与 `IXamlIsland::SetFocus`）。
+- **场景隔离与无自定义背景兜底**：每个副屏在 UI 线程调用 `ISceneService.Load` 反序列化独立的 `SceneSettings`，并在视图与 `ScenePresenter` 均完成 `Loaded` 后再应用场景并触发进场动画。Windows 不会在副屏绘制系统锁屏壁纸，因此当场景为 `BackgroundMode.None` 时，副屏 `SecondaryLockScreenView` 启用 `ScenePresenter.ShowSystemBackgroundPreview` 自行渲染系统锁屏壁纸并参与视差与进退场动效。
+- **嵌套弹出层与降级约束**：岛内若弹出无主窗口化 `Popup` 会落入段 1 并被段 17 岛遮挡，因此非主 `XamlRoot` 下的 `WebView2SecurityOverlay` 设置 `Popup.ShouldConstrainToRootBounds = true`。若目标系统版本上私有 COM 接口不可用或任意初始化步骤返回失败 `HRESULT`，宿主会立即清理已创建资源并记录警告日志，平滑降级为仅主屏显示，不影响主锁屏解锁流程。
+- **卸载顺序**：副屏与主 `MainPage` 遵循相同的视图不可复用约束；主屏退场完成、页面卸载或窗口关闭前按 `DetachForTeardown` → `IXamlIsland::put_Content(null)` → `IClosable::Close` → `IFrameworkApplicationPrivate::RemoveIsland` → `DestroyWindow` 幂等清理。
 
 ## 独立桌面预览
 

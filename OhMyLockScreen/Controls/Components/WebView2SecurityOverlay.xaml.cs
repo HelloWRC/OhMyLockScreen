@@ -111,9 +111,17 @@ public sealed partial class WebView2SecurityOverlay : UserControl
             return;
         }
 
-        if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 18362) && root.XamlRoot != null && _popup.XamlRoot != root.XamlRoot)
+        if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 18362) && root.XamlRoot != null)
         {
-            _popup.XamlRoot = root.XamlRoot;
+            if (_popup.XamlRoot != root.XamlRoot)
+            {
+                _popup.XamlRoot = root.XamlRoot;
+            }
+
+            if (!ReferenceEquals(root.XamlRoot, Window.Current?.Content?.XamlRoot))
+            {
+                _popup.ShouldConstrainToRootBounds = true;
+            }
         }
 
         Width = viewportWidth;

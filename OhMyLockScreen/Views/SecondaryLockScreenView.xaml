@@ -1,0 +1,17 @@
+<UserControl
+    x:Class="OhMyLockScreen.Views.SecondaryLockScreenView"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:OhMyLockScreen.Controls.UI"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    xmlns:scene="using:OhMyLockScreen.Shared.Controls.Scene"
+    mc:Ignorable="d"
+    IsTabStop="True"
+    Background="Transparent"
+    Foreground="White">
+    <Grid x:Name="RootGrid" Background="Transparent">
+        <scene:ScenePresenter x:Name="SecondaryScenePresenter" />
+        <controls:LockScreenLoadingOverlay x:Name="LoadingOverlay" />
+    </Grid>
+</UserControl>

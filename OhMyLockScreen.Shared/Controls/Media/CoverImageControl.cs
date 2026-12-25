@@ -34,6 +34,8 @@ public sealed class CoverImageControl : MediaPartControl
     private CanvasControl? _canvas;
     private CanvasDevice? _device;
     private DisplayInformation? _displayInformation;
+    private XamlRoot? _xamlRoot;
+    private double _lastXamlRootScale = double.NaN;
     private CanvasBitmap? _bitmap;
     private CanvasRenderTarget? _edgeMask;
     private CanvasRenderTarget? _sideMask;
@@ -64,7 +66,7 @@ public sealed class CoverImageControl : MediaPartControl
 
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
-        AttachDisplayInformation();
+        AttachDpiObservation();
         CreateCanvas();
     }
 
@@ -75,12 +77,26 @@ public sealed class CoverImageControl : MediaPartControl
             return;
         }
 
-        DetachDisplayInformation();
+        DetachDpiObservation();
         ReleaseCanvas();
     }
 
-    private void AttachDisplayInformation()
+    private void AttachDpiObservation()
     {
+        if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 18362) && XamlRoot is { } xamlRoot)
+        {
+            if (ReferenceEquals(_xamlRoot, xamlRoot))
+            {
+                return;
+            }
+
+            DetachDpiObservation();
+            _xamlRoot = xamlRoot;
+            _lastXamlRootScale = xamlRoot.RasterizationScale;
+            _xamlRoot.Changed += OnXamlRootChanged;
+            return;
+        }
+
         if (_displayInformation != null)
         {
             return;
@@ -97,14 +113,40 @@ public sealed class CoverImageControl : MediaPartControl
         }
     }
 
-    private void DetachDisplayInformation()
+    private void DetachDpiObservation()
     {
+        var xamlRoot = _xamlRoot;
+        _xamlRoot = null;
+        _lastXamlRootScale = double.NaN;
+        if (xamlRoot != null && OperatingSystem.IsWindowsVersionAtLeast(10, 0, 18362))
+        {
+            xamlRoot.Changed -= OnXamlRootChanged;
+        }
+
         var display = _displayInformation;
         _displayInformation = null;
         if (display != null)
         {
             display.DpiChanged -= OnDpiChanged;
         }
+    }
+
+    private void OnXamlRootChanged(XamlRoot sender, XamlRootChangedEventArgs args)
+    {
+        if (!OperatingSystem.IsWindowsVersionAtLeast(10, 0, 18362))
+        {
+            return;
+        }
+
+        var scale = sender.RasterizationScale;
+        if (double.Equals(_lastXamlRootScale, scale))
+        {
+            return;
+        }
+
+        _lastXamlRootScale = scale;
+        UpdateCanvasBounds(invalidateMeasure: true);
+        _canvas?.Invalidate();
     }
 
     private void OnDpiChanged(DisplayInformation sender, object args)
@@ -115,6 +157,13 @@ public sealed class CoverImageControl : MediaPartControl
 
     private double GetEffectiveDpi()
     {
+        if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 18362)
+            && XamlRoot is { RasterizationScale: > 0 } xamlRoot
+            && double.IsFinite(xamlRoot.RasterizationScale))
+        {
+            return xamlRoot.RasterizationScale * CoverImageCanvasLayout.StandardDpi;
+        }
+
         var canvasDpi = _canvas?.Dpi ?? 0f;
         var displayDpi = _displayInformation?.LogicalDpi ?? 0f;
         var dpi = Math.Max(
