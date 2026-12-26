@@ -23,6 +23,7 @@ public sealed partial class DesktopSceneHost : UserControl, IDisposable
     }
 
     internal Guid? SceneId => (_current.Content as ScenePresenter)?.Scene?.SceneId;
+    internal string? SceneName => (_current.Content as ScenePresenter)?.Scene?.Name;
     internal event Action? CloseRequested;
 
     internal void SetVisible(bool visible)
