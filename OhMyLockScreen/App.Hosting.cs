@@ -130,6 +130,31 @@ public sealed partial class App
         }
     }
 
+    private void ExitIfLastLockScreenWindowLost()
+    {
+        lock (_exitSync)
+        {
+            // Include replacement views still waiting for host startup.
+            if (_isExiting || _viewActivations.Any(static view => view.Value.IsActive))
+            {
+                return;
+            }
+
+            _isExiting = true;
+            _exitTask = Task.CompletedTask;
+        }
+
+        try
+        {
+            IAppHost.TryGetService<ILogger<App>>()?.LogWarning("锁屏窗口意外关闭，立即退出应用");
+        }
+        finally
+        {
+            // The lost view can no longer dispatch asynchronous host shutdown.
+            CoreApplication.Exit();
+        }
+    }
+
     private async Task ExitCoreAsync()
     {
         _isExiting = true;
