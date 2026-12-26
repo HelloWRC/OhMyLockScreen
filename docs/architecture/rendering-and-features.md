@@ -17,7 +17,7 @@
 - `ScenePresenter`、`LayerPresenter` 与 `ComponentPresenter` 均实现 `IDecoratorHost`，由通用单子节点链式装饰器 `ChainedDecorator` / `DecoratorChain` 按优先级升序（值越小越靠外）动态组合外部包装层。
 - 链更新时保留外层未变化的前缀节点；位于其子树内的装饰器、呈现器与组件在 `Unloaded` 中通过 `IsLoaded` 检查，防护 UWP 同帧重挂投递的过期卸载事件。
 - `AcquireShared` 按键引用计数复用同一装饰节点（例如 `ComponentPresenter` 上的 `BackgroundFeature` 与 `BorderFeature` 共享 `DecoratorKeys.Border`）。
-- 编辑器隐藏条纹遮罩（`StripeMaskDecorator`）通过实现 `IVisualRedirectSourceProvider` 配合外层 `ShadowDecorator`，避免嵌套 `RedirectVisual` 丢失。
+- 编辑器隐藏条纹遮罩（`StripeMaskDecorator`）通过 `IVisualRedirectSourceProvider` 向外层 `ShadowDecorator` 提供未遮罩的内容，确保阴影保留完整轮廓。
 - 需要外扩渲染区域的装饰器通过 `IVisualOutsetProvider` 向上同步渲染边距。
 
 ## Composition 视觉特性
@@ -40,7 +40,8 @@
 ### 阴影（`omls.features.appearance.shadow`）
 
 - 面向 `IDecoratorHost`（场景、图层与组件），在目标 `Decorators` 注册 `ShadowDecorator`（优先级 `DecoratorPriorities.Shadow`）并绑定 `ShadowSpec`。
-- 在内容后方通过 `LayerVisual`、`RedirectVisual` 与 `AlphaMaskEffect` + `GaussianBlurEffect` 按内容轮廓投影，与 `TransformFeature`、视差包装层及编辑器隐藏条纹遮罩独立共存。
+- `CompositionVisualSurface` 直接采集原内容及描边外扩区域，`AlphaMaskEffect` + `GaussianBlurEffect` 根据实时 Alpha 轮廓着色和模糊。只对最终绘制阴影的 `SpriteVisual` 应用投影偏移。
+- 不要在阴影位置用 `RedirectVisual` 重绘内容树。子树中多个亚克力前景可能在重绘时反复采样背景，导致 DWM 长时间无法完成一帧。
 
 ### 描边（`omls.features.appearance.stroke`）
 

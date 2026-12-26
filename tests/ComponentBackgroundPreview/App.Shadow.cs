@@ -34,11 +34,13 @@ using OhMyLockScreen.Shared.Models.Scene;
 using OhMyLockScreen.Shared.Models.Weather;
 using Windows.Storage;
 using Windows.UI;
+using Windows.UI.Composition;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Automation.Peers;
 using Windows.UI.Xaml.Automation.Provider;
 using Windows.UI.Xaml.Controls;
 using Windows.UI.Xaml.Controls.Primitives;
+using Windows.UI.Xaml.Hosting;
 using Windows.UI.Xaml.Media;
 
 namespace ComponentBackgroundPreview;
@@ -382,6 +384,8 @@ public sealed partial class App
             Check(remainingCyan == 0 && SampleDip(clearedLayerImage, captureRoot, 118, 136).A == 0,
                 $"Removing layer ShadowFeature clears all shadow pixels (remainingCyan={remainingCyan})");
 
+            await VerifyAcrylicTextShadowAsync(captureRoot, layerPresenter);
+
             // 5. ShadowSettingsControl UI 冒烟检查
             var editorFeatureInfo = new FeatureInfo { Id = ShadowFeature.Id };
             var control = (ShadowSettingsControl)IAppHost.GetRequiredService<IFeatureService>().CreateSettingsControl(editorFeatureInfo)!;
@@ -481,6 +485,94 @@ public sealed partial class App
         {
             Exit();
         }
+    }
+
+    private async Task VerifyAcrylicTextShadowAsync(Grid captureRoot, LayerPresenter presenter)
+    {
+        if (!OperatingSystem.IsWindowsVersionAtLeast(10, 0, 18362))
+        {
+            return;
+        }
+
+        var foreground = new AcrylicBrush
+        {
+            BackgroundSource = AcrylicBackgroundSource.Backdrop,
+            TintColor = Colors.White,
+            TintOpacity = 0.8,
+            FallbackColor = Colors.White
+        };
+        var hours = new TextComponentSettings { Text = "08" };
+        var layer = new LayerSettings
+        {
+            Kind = LayoutKind.StackPanel,
+            Orientation = Orientation.Horizontal,
+            Spacing = 2,
+            Features =
+            [
+                new FeatureInfo
+                {
+                    Id = "omls.features.appearance.foreground",
+                    Settings = new ForegroundFeatureSettings { Foreground = foreground }
+                },
+                new FeatureInfo
+                {
+                    Id = ShadowFeature.Id,
+                    Settings = new ShadowFeatureSettings
+                    {
+                        Color = Colors.Red,
+                        Opacity = 1,
+                        BlurRadius = 6,
+                        OffsetY = 20
+                    }
+                }
+            ],
+            Children = [Segment(hours), Segment(new() { Text = ":" }), Segment(new() { Text = "26" })]
+        };
+
+        captureRoot.Width = 690;
+        presenter.Layer = layer;
+        var initial = await CaptureComposedPixelsAsync(captureRoot);
+        var shadow = presenter.Decorators.Elements.OfType<ShadowDecorator>().Single();
+        var parts = Descendants(shadow).OfType<FrameworkElement>();
+        var host = parts.First(e => e.Name == "PART_ShadowHost");
+        var content = parts.First(e => e.Name == "PART_Content");
+        var output = ElementCompositionPreview.GetElementChildVisual(host);
+        var isolated = output is SpriteVisual { Brush: CompositionEffectBrush effect }
+            && effect.GetSourceParameter("Content") is CompositionSurfaceBrush { Surface: CompositionVisualSurface surface }
+            && surface.SourceVisual == ElementCompositionPreview.GetElementVisual(content);
+        Check(isolated, "Acrylic group shadow samples its original content directly through a visual surface");
+
+        // 先验证合成路径，避免在旧实现上重放会阻塞 DWM 的 17 个背景采样区域。
+        if (!isolated)
+        {
+            return;
+        }
+
+        while (layer.Children.Count < 17)
+        {
+            layer.Children.Add(Segment(new() { Text = "8" }));
+        }
+
+        var expanded = await CaptureComposedPixelsAsync(captureRoot);
+        var segments = Descendants(presenter).OfType<TextBlock>().Count(t => t.Foreground is AcrylicBrush);
+        var red = CountPixels(expanded, IsRed);
+        Check(segments == 17 && red > CountPixels(initial, IsRed),
+            $"Acrylic group expands to 17 text segments with a live contour shadow (segments={segments}, red={red})");
+
+        hours.Text = "11";
+        var updated = await CaptureComposedPixelsAsync(captureRoot);
+        var updatedRed = CountPixels(updated, IsRed);
+        Check(updatedRed > 100 && updatedRed != red,
+            $"Changing the time refreshes the shadow of the acrylic group (red={red}->{updatedRed})");
+
+        static ComponentSettings Segment(TextComponentSettings text) => new()
+        {
+            Id = TextComponent.Id,
+            Settings = text,
+            Features = [new FeatureInfo { Id = TextFeature.Id, Settings = new TextFeatureSettings { FontSize = 32 } }]
+        };
+
+        static bool IsRed(Color pixel) => pixel.A > 30 && pixel.R > 30 && pixel.G < 20 && pixel.B < 20;
     }
 
     private static ComponentSettings MakeWhiteBox(double width, double height) => new()
