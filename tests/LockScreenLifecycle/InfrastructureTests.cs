@@ -53,8 +53,9 @@ internal static class InfrastructureTests
         throw new Exception($"Expected {typeof(T).Name}.");
     }
 
-    internal static Task RunActivationRoutingAsync(Func<string, Func<Task>, Task> runAsync) =>
-        runAsync("The shared entry routes desktop and lock-screen activations to their own windows", async () =>
+    internal static async Task RunActivationRoutingAsync(Func<string, Func<Task>, Task> runAsync)
+    {
+        await runAsync("The shared entry routes desktop and lock-screen activations to their own windows", async () =>
         {
             TestEnvironment.SeedCompletedOobe();
             var app = new App(() => BuildHost(new HostedProbe()));
@@ -97,6 +98,64 @@ internal static class InfrastructureTests
             Storyboard.LastCreated!.Advance(TimeSpan.FromMilliseconds(300));
             await app.ExitAsync();
         });
+
+        await runAsync("Losing the hosted lock window before host creation exits immediately", async () =>
+        {
+            var probe = new HostedProbe();
+            var app = new App(() => BuildHost(probe), deferStartupUntilLoadingOverlayRendered: true);
+            var view = new ViewContext(useSynchronizationContext: false);
+            view.Invoke(() => app.Launch(new LaunchActivatedEventArgs()));
+            Check(view.Window.Content is OhMyLockScreen.Controls.UI.LockScreenLoadingOverlay,
+                "The lock window was not waiting for the first layout.");
+
+            LockScreenHosting.IsHosted = () => false;
+            view.Invoke(view.Window.Close);
+            Check(CoreApplication.ExitCalls == 1, "Losing the loading window did not immediately exit.");
+            view.Drain();
+            await app.ExitAsync();
+            Check(probe.Starts == 0 && CoreApplication.ExitCalls == 1,
+                "The queued activation started the host or exited twice.");
+        });
+
+        await runAsync("Only an active desktop view keeps the app alive after the lock window closes", async () =>
+        {
+            TestEnvironment.SeedCompletedOobe();
+            LockScreenHosting.IsHosted = () => false;
+            var app = new App(() => BuildHost(new HostedProbe()));
+            app.Launch(new LaunchActivatedEventArgs());
+
+            var first = new ViewContext();
+            first.Invoke(() => app.Activate(new ActivatedEventArgs(ActivationKind.LockScreen)));
+            first.Invoke(first.Window.Close);
+            Check(CoreApplication.ExitCalls == 0, "Losing a lock window also closed the editor.");
+
+            Windows.UI.ViewManagement.ApplicationView.GetForCurrentView().RaiseConsolidated();
+            var second = new ViewContext();
+            second.Invoke(() =>
+            {
+                app.Activate(new ActivatedEventArgs(ActivationKind.LockScreenComponent));
+                var page = (MainPage)((WindowToastHost)second.Window.Content!).Frame.Content!;
+                page.Load();
+                page.Unload();
+                Check(CoreApplication.ExitCalls == 0, "Unloading the page was mistaken for closing the window.");
+                second.Window.Close();
+            });
+            Check(CoreApplication.ExitCalls == 1, "A consolidated editor blocked exit after the lock window closed.");
+            await app.ExitAsync();
+        });
+
+        await runAsync("Closing a desktop window during startup does not trigger emergency exit", async () =>
+        {
+            LockScreenHosting.IsHosted = () => false;
+            var probe = new HostedProbe { StartGate = new(TaskCreationOptions.RunContinuationsAsynchronously) };
+            var app = new App(() => BuildHost(probe));
+            app.Launch(new LaunchActivatedEventArgs());
+            Window.Current.Close();
+            Check(CoreApplication.ExitCalls == 0, "The pending desktop launch was mistaken for a lost lock window.");
+            probe.StartGate.SetResult();
+            await app.ExitAsync();
+        });
+    }
 
     internal static async Task RunLoopbackProxyAsync(Func<string, Func<Task>, Task> runAsync)
     {
@@ -1720,7 +1779,15 @@ internal static class InfrastructureTests
                 "A queued callback created a page or left loading active after window closure."));
             active.Invoke(() => Check(active.Window.Content is WindowToastHost { Frame.Content: MainPage },
                 "Closing another view suppressed the active lock-screen window."));
+            Check(CoreApplication.ExitCalls == 0, "Closing one of two lock windows exited the app.");
+
+            active.Window.ContentAccessException = new InvalidOperationException("The window is already closed.");
+            active.Invoke(active.Window.Close);
+            Check(CoreApplication.ExitCalls == 1 && probe.Stops == 0,
+                "Losing the last lock window did not exit immediately.");
+            active.Invoke(active.Window.Close);
             await app.ExitAsync();
+            Check(CoreApplication.ExitCalls == 1, "Repeated close or shutdown requested another exit.");
         });
 
         await runAsync("Exit after activation dispatch suppresses queued page creation", async () =>
@@ -1777,6 +1844,7 @@ internal static class InfrastructureTests
             page.RootScenePresenter.ActualHeight = 720;
             page.Load();
             page.ReleasePointer(page.PressPointer(PointerDeviceType.Mouse).Pointer);
+            Window.Current.Close();
             Check(probe.Stops == 0 && CoreApplication.ExitCalls == 0, "Shutdown started before the animation finished.");
             Storyboard.LastCreated!.Advance(TimeSpan.FromMilliseconds(300));
             var firstExit = app.ExitAsync();

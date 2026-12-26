@@ -65,7 +65,9 @@ public sealed partial class App : Application
         }
 
         internal bool IsClosed { get; set; }
+        internal volatile bool IsActive;
         internal bool IsDesktop { get; set; }
+        internal MainPage? LockScreenPage { get; set; }
         internal bool WeatherForegroundPending { get; set; }
         internal bool HasCheckedUpdateOnOpen { get; set; }
         internal bool HasShownFutariNoWarning { get; set; }
@@ -304,8 +306,20 @@ public sealed partial class App : Application
             var state = new ViewActivation();
             currentWindow.Closed += (_, _) =>
             {
+                if (state.IsClosed)
+                {
+                    return;
+                }
+
                 state.IsClosed = true;
+                state.IsActive = false;
                 StartupTelemetry.CompleteIfPrimaryWindow(currentWindow, StartupTelemetry.OutcomeWindowClosed);
+                if (!_isExiting && !state.IsDesktop && state.LockScreenPage?.IsDismissalStarted != true)
+                {
+                    ExitIfLastLockScreenWindowLost();
+                }
+
+                state.LockScreenPage = null;
                 state.StartupLoadingOverlay?.HideImmediate();
                 state.StartupLoadingOverlay = null;
                 state.PendingFileImports.Clear();
@@ -341,8 +355,19 @@ public sealed partial class App : Application
             };
             return state;
         });
+        lock (_exitSync)
+        {
+            if (_isExiting || activation.IsClosed)
+            {
+                return;
+            }
+
+            activation.IsActive = true;
+        }
+
         activation.Kind = activationKind;
         var isLockScreenActivation = IsLockScreenActivation(activationKind);
+        activation.IsDesktop = !isLockScreenActivation;
         StartupTelemetry.MarkFirstActivation(window, isLockScreenActivation, FormatActivationKind(activationKind));
         if (!isLockScreenActivation)
         {
@@ -714,14 +739,12 @@ public sealed partial class App : Application
 
             startupOverlay?.HideImmediate();
 
-            if (rootFrame.Content is MainPage mainPage)
+            // Window.Content may already be unavailable when Closed is raised.
+            activation.LockScreenPage = rootFrame.Content as MainPage;
+            if (!pageChanged)
             {
-                // A retained lock-screen view does not run Loaded again. Refresh it
-                // on each activation so edits from another app process are visible.
-                if (!pageChanged)
-                {
-                    mainPage.RefreshActiveScene();
-                }
+                // A retained lock-screen view does not run Loaded again.
+                activation.LockScreenPage?.RefreshActiveScene();
             }
 
             ShowPendingUnhandledException(window);
@@ -856,6 +879,7 @@ public sealed partial class App : Application
                 return;
             }
 
+            activation.IsActive = false;
             _ = NotifyMcpIfLastDesktopWindowClosed(window);
             if (IAppHost.TryGetService<IAppUpdateService>() is { HasPendingDeploy: true } updateService)
             {

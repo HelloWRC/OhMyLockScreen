@@ -51,7 +51,17 @@ public sealed class MediaProgressBar : MediaPartControl
         _updating = true;
         try
         {
-            _slider.IsEnabled = !IsPlaceholder && State.HasSession && State.CanSeek;
+            if (!State.HasSession || State.Duration == TimeSpan.Zero)
+            {
+                _dragging = false;
+                ++_valueGeneration;
+                _slider.IsEnabled = false;
+                Visibility = Visibility.Collapsed;
+                return;
+            }
+
+            Visibility = Visibility.Visible;
+            _slider.IsEnabled = !IsPlaceholder && State.CanSeek;
             if (_dragging || _seeking)
             {
                 return;

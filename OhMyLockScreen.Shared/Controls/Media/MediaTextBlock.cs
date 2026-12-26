@@ -20,5 +20,11 @@ public sealed class MediaTextBlock : MediaPartControl, ITextStyleTarget
     }
 
     public MediaTextBlock() => Content = _text;
-    protected override void UpdateState() => _text.Text = State.GetText(Field, DateTimeOffset.UtcNow);
+
+    protected override void UpdateState()
+    {
+        _text.Text = State.GetText(Field, DateTimeOffset.UtcNow);
+        var isTime = Field is MediaTextField.Position or MediaTextField.Duration or MediaTextField.Remaining;
+        Visibility = isTime && _text.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+    }
 }

@@ -15,7 +15,8 @@
   - 视差动画重设时显式写入解析计算的 `0.0f` 关键帧，避免连续输入打断时隐式 `this.StartingValue` 引发的 DWM 重锁卡死；
   - 描边采用线性（`K=1`）迭代高斯阈值形态学与纯色快速路径，按 `Compositor` 缓存 `CompositionEffectFactory`；
   - 不透明度/混合模式在全不透明正常与全透明走零表面直设快路径，其余走高 DPI `CompositionVisualSurface` 编组合成，并以 `Blend(Content, Backdrop) - DestinationOut(Backdrop, Content)` 保持前景轮廓 Alpha（对调 D2D `BlendEffect` 输入对齐 Photoshop/W3C 语义）；
-  - 通过 `IVisualOutsetProvider` 汇总外扩边距，通过 `IVisualRedirectSourceProvider` 避免 `StripeMaskDecorator` 与外层 `ShadowDecorator` 嵌套导致 `RedirectVisual` 丢失。
+  - 阴影通过 `CompositionVisualSurface` 从源位置取得内容轮廓，只偏移合成后的阴影，避免在投影位置重绘亚克力子树时引发 DWM 递归背景采样。
+  - 通过 `IVisualOutsetProvider` 汇总外扩边距，通过 `IVisualRedirectSourceProvider` 让外层阴影取到编辑器条纹遮罩之前的内容。
 
 ## 后果与约束
 

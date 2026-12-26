@@ -224,6 +224,32 @@ public sealed partial class App
             Check(parts.Children.OfType<ComponentPresenter>().All(item => item.Content != null && item.Settings!.Features.Count == 0),
                 "Independent media parts have no preinstalled decorative features");
             var textPart = (MediaTextComponent)((ComponentPresenter)parts.Children[0]).Content;
+            textPart.Settings.Field = MediaTextField.Position;
+            var progressBars = Descendants(variants).Concat(Descendants(parts)).OfType<MediaProgressBar>().ToArray();
+            var timeLabels = Descendants(variants).Concat(Descendants(parts)).OfType<MediaTextBlock>()
+                .Where(item => item.Field is MediaTextField.Position or MediaTextField.Duration).ToArray();
+            source.Current = new MediaState
+            {
+                HasSession = true,
+                IsPlaying = true,
+                Title = "No timeline",
+                LastUpdatedTime = DateTimeOffset.FromFileTime(0)
+            };
+            source.Notify();
+            await Task.Delay(200);
+            Check(progressBars.Length == 3 && timeLabels.Length == 5
+                && progressBars.All(item => item.Visibility == Visibility.Collapsed)
+                && timeLabels.All(item => item.Visibility == Visibility.Collapsed)
+                && Descendants(variants).OfType<TextBlock>().Any(item => item.Text == "No timeline"),
+                "Missing SMTC timeline hides combined and independent time controls but retains metadata");
+            source.Current = service.Placeholder;
+            source.Notify();
+            await Task.Delay(200);
+            Check(progressBars.All(item => item.Visibility == Visibility.Visible)
+                && timeLabels.All(item => item.Visibility == Visibility.Visible)
+                && inputs.All(item => !item.IsEnabled && item.Value == 14),
+                "Read-only timeline restores progress and time without enabling seeking");
+            textPart.Settings.Field = MediaTextField.Title;
             textPart.FontSize = 32;
             textPart.Foreground = new SolidColorBrush(Colors.Red);
             await Task.Delay(50);

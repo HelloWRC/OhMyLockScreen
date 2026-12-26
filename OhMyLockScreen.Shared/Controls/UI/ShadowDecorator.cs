@@ -1,5 +1,6 @@
 using System.Numerics;
 using System.Reactive.Disposables;
+using System.Runtime.Versioning;
 using Microsoft.Graphics.Canvas.Effects;
 using Windows.UI;
 using Windows.UI.Composition;
@@ -33,8 +34,8 @@ public sealed class ShadowDecorator : ContentControl, IVisualOutsetProvider
     private CompositeDisposable? _resources;
     private CompositionEffectBrush? _brush;
     private CompositionPropertySet? _props;
-    private LayerVisual? _layer;
-    private RedirectVisual? _redirect;
+    private SpriteVisual? _shadow;
+    private CompositionVisualSurface? _maskSurface;
     private Thickness _visualOutsetThickness;
     private double _visualOutset;
     private bool _isLoaded;
@@ -105,6 +106,7 @@ public sealed class ShadowDecorator : ContentControl, IVisualOutsetProvider
         var effectiveSource = ResolveEffectiveSource();
         if (ShadowSpec is not { } spec
             || _shadowHost is not { } host
+            || !OperatingSystem.IsWindowsVersionAtLeast(10, 0, 18362)
             || !CompositionCapabilities.GetForCurrentView().AreEffectsSupported()
             || effectiveSource is not { } source)
         {
@@ -113,14 +115,10 @@ public sealed class ShadowDecorator : ContentControl, IVisualOutsetProvider
             return;
         }
 
-        if (!ReferenceEquals(_activeHost, host) || !ReferenceEquals(_activeSource, source) || _layer == null)
+        if (!ReferenceEquals(_activeHost, host) || !ReferenceEquals(_activeSource, source) || _shadow == null)
         {
             ReleaseShadowVisualsOnly();
-            if (!CreateShadowVisuals(host, source))
-            {
-                SetVisualOutset(OpacityEffectHelper.NormalizeOutset(_observedOutsetProvider?.VisualOutsetThickness ?? default));
-                return;
-            }
+            CreateShadowVisuals(host, source);
         }
 
         ApplySpec(spec);
@@ -186,7 +184,8 @@ public sealed class ShadowDecorator : ContentControl, IVisualOutsetProvider
         _observedProviders.Clear();
     }
 
-    private bool CreateShadowVisuals(FrameworkElement host, FrameworkElement source)
+    [SupportedOSPlatform("windows10.0.18362")]
+    private void CreateShadowVisuals(FrameworkElement host, FrameworkElement source)
     {
         var resources = new CompositeDisposable();
         try
@@ -202,7 +201,6 @@ public sealed class ShadowDecorator : ContentControl, IVisualOutsetProvider
             using var alphaMask = new AlphaMaskEffect
             {
                 Source = colorSource,
-                // 未绑定的 Content 参数在 LayerVisual 上接收子树（RedirectVisual）实时渲染输出。
                 AlphaMask = new CompositionEffectSourceParameter("Content")
             };
             using var blur = new GaussianBlurEffect
@@ -223,36 +221,38 @@ public sealed class ShadowDecorator : ContentControl, IVisualOutsetProvider
             resources.Add(props);
             props.InsertScalar("pad", 0f);
 
-            var layer = compositor.CreateLayerVisual();
-            resources.Add(layer);
-            layer.Effect = brush;
-
-            var redirect = compositor.CreateRedirectVisual(sourceVisual);
-            resources.Add(redirect);
-            layer.Children.InsertAtTop(redirect);
-
-            var redirectSizeAnim = compositor.CreateExpressionAnimation("source.Size");
-            resources.Add(redirectSizeAnim);
-            redirectSizeAnim.SetReferenceParameter("source", sourceVisual);
-            redirect.StartAnimation(nameof(Visual.Size), redirectSizeAnim);
-
-            var layerSizeAnim = compositor.CreateExpressionAnimation(
+            var size = compositor.CreateExpressionAnimation(
                 "source.Size.X > 0 && source.Size.Y > 0 ? source.Size + Vector2(props.pad * 2, props.pad * 2) : Vector2(0, 0)");
-            resources.Add(layerSizeAnim);
-            layerSizeAnim.SetReferenceParameter("source", sourceVisual);
-            layerSizeAnim.SetReferenceParameter("props", props);
-            layer.StartAnimation(nameof(Visual.Size), layerSizeAnim);
+            resources.Add(size);
+            size.SetReferenceParameter("source", sourceVisual);
+            size.SetReferenceParameter("props", props);
 
-            ElementCompositionPreview.SetElementChildVisual(host, layer);
+            // 在源坐标系取轮廓，只偏移最终阴影。重定向整棵子树会让亚克力在投影位置递归采样背景。
+            var maskSurface = compositor.CreateVisualSurface();
+            resources.Add(maskSurface);
+            maskSurface.SourceVisual = sourceVisual;
+            maskSurface.StartAnimation(nameof(CompositionVisualSurface.SourceSize), size);
+
+            var maskBrush = compositor.CreateSurfaceBrush(maskSurface);
+            resources.Add(maskBrush);
+            maskBrush.Stretch = CompositionStretch.None;
+            maskBrush.HorizontalAlignmentRatio = 0f;
+            maskBrush.VerticalAlignmentRatio = 0f;
+            brush.SetSourceParameter("Content", maskBrush);
+
+            var shadow = compositor.CreateSpriteVisual();
+            resources.Add(shadow);
+            shadow.Brush = brush;
+            shadow.StartAnimation(nameof(Visual.Size), size);
+            ElementCompositionPreview.SetElementChildVisual(host, shadow);
 
             _activeHost = host;
             _activeSource = source;
             _resources = resources;
             _brush = brush;
             _props = props;
-            _layer = layer;
-            _redirect = redirect;
-            return true;
+            _shadow = shadow;
+            _maskSurface = maskSurface;
         }
         catch
         {
@@ -261,9 +261,10 @@ public sealed class ShadowDecorator : ContentControl, IVisualOutsetProvider
         }
     }
 
+    [SupportedOSPlatform("windows10.0.18362")]
     private void ApplySpec(ShadowEffectSpec spec)
     {
-        if (_layer == null || _brush == null || _props == null || _redirect == null)
+        if (_shadow == null || _brush == null || _props == null || _maskSurface == null)
         {
             return;
         }
@@ -273,30 +274,30 @@ public sealed class ShadowDecorator : ContentControl, IVisualOutsetProvider
         var effectiveOpacity = (float)Math.Clamp((spec.Color.A / 255.0) * opacity, 0, 1);
         if (effectiveOpacity <= 0f)
         {
-            _layer.IsVisible = false;
+            _shadow.IsVisible = false;
             SetVisualOutset(childThickness);
             return;
         }
 
-        _layer.IsVisible = true;
-        // 阴影着色保持全不透明并交由 LayerVisual.Opacity 合成，避免低透明度下 8-bit 模糊产生色阶断层。
-        _layer.Opacity = effectiveOpacity;
+        _shadow.IsVisible = true;
+        // 在模糊后应用不透明度，避免低透明度下 8-bit 模糊产生色阶断层。
+        _shadow.Opacity = effectiveOpacity;
         _brush.Properties.InsertColor("ShadowColor.Color", Color.FromArgb(255, spec.Color.R, spec.Color.G, spec.Color.B));
 
         var blurRadius = double.IsFinite(spec.BlurRadius) ? (float)Math.Clamp(spec.BlurRadius, 0, 100) : 0f;
         _brush.Properties.InsertScalar("ShadowBlur.BlurAmount", blurRadius / 3f);
 
-        // 为软边界高斯模糊及子级描边外扩预留四周边距，防止 LayerVisual 尺寸边界硬裁剪。
+        // 为软边界高斯模糊及子级描边外扩预留四周边距，防止阴影被裁剪。
         var childOutset = OpacityEffectHelper.GetMaxOutset(childThickness);
         var basePad = blurRadius > 0f ? MathF.Ceiling(blurRadius) + 2f : 0f;
         var outsetPad = childOutset > 0 ? (float)Math.Ceiling(childOutset) : 0f;
         var pad = basePad + outsetPad;
         _props.InsertScalar("pad", pad);
-        _redirect.Offset = new Vector3(pad, pad, 0f);
+        _maskSurface.SourceOffset = new Vector2(-pad, -pad);
 
         var offsetX = double.IsFinite(spec.OffsetX) ? (float)spec.OffsetX : 0f;
         var offsetY = double.IsFinite(spec.OffsetY) ? (float)spec.OffsetY : 0f;
-        _layer.Offset = new Vector3(offsetX - pad, offsetY - pad, 0f);
+        _shadow.Offset = new Vector3(offsetX - pad, offsetY - pad, 0f);
 
         var combined = new Thickness(
             Math.Max(childThickness.Left, Math.Max(0, pad - offsetX)),
@@ -334,8 +335,8 @@ public sealed class ShadowDecorator : ContentControl, IVisualOutsetProvider
         _resources = null;
         _brush = null;
         _props = null;
-        _layer = null;
-        _redirect = null;
+        _shadow = null;
+        _maskSurface = null;
 
         if (host != null)
         {

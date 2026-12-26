@@ -61,6 +61,27 @@ internal static class MediaTests
                 && liveStream.GetText(MediaTextField.Duration, now) == "", "Unknown duration erased the live stream's elapsed time.");
         });
 
+        run("An empty SMTC timeline hides time fields without suppressing metadata", () =>
+        {
+            var now = DateTimeOffset.UtcNow;
+            var state = new MediaState
+            {
+                HasSession = true,
+                IsPlaying = true,
+                Title = "Song",
+                LastUpdatedTime = DateTimeOffset.FromFileTime(0)
+            };
+            Check(state.GetPosition(now) == TimeSpan.Zero, "The WinRT epoch was treated as the playback start.");
+            Check(state.GetText(MediaTextField.Position, now) == ""
+                && state.GetText(MediaTextField.Duration, now) == ""
+                && state.GetText(MediaTextField.Remaining, now) == "", "An empty timeline displayed a timestamp.");
+            Check(state.GetText(MediaTextField.Title, now) == "Song", "An empty timeline hid metadata.");
+
+            var track = state with { EndTime = TimeSpan.FromMinutes(3) };
+            Check(track.GetText(MediaTextField.Position, now) == "0:00"
+                && track.GetText(MediaTextField.Duration, now) == "3:00", "A read-only track jumped to its end or disappeared.");
+        });
+
         run("Media theme extraction ignores transparency, retains raw colors and has a neutral fallback", () =>
         {
             Check(MediaThemeColor.Extract([0, 0, 255, 0, 200, 80, 10, 255, 201, 81, 11, 255]) == 0xFF0A50C8,
@@ -478,6 +499,32 @@ internal static class MediaTests
             var final = service.State;
             clock.Advance(TimeSpan.FromSeconds(3));
             Check(ReferenceEquals(final, service.State) && clock.TimerDisposed, "A disposed timer still published media state.");
+        });
+
+        await run("Media timer waits for a real timeline and resumes when it arrives", async () =>
+        {
+            var clock = new MediaClock();
+            var source = new SessionSource
+            {
+                Current = new MediaState
+                {
+                    HasSession = true,
+                    IsPlaying = true,
+                    LastUpdatedTime = DateTimeOffset.FromFileTime(0)
+                }
+            };
+            using var service = new MediaStateService(source, clock, NullLogger<MediaStateService>.Instance);
+            await service.StartAsync(default);
+            await service.WaitForInitializationAsync();
+            clock.Advance(TimeSpan.FromSeconds(1));
+            clock.Advance(TimeSpan.FromSeconds(1));
+            Check(service.State == source.Current, "The timer invented a timestamp for an empty session timeline.");
+
+            source.Current = source.Current with { EndTime = TimeSpan.FromMinutes(3), LastUpdatedTime = clock.GetUtcNow() };
+            source.Notify();
+            await UntilAsync(() => service.State.HasTimeline);
+            clock.Advance(TimeSpan.FromSeconds(2));
+            Check(service.State.GetText(MediaTextField.Position, clock.GetUtcNow()) == "0:02", "Progress did not resume.");
         });
 
         await run("Media service rejects old asynchronous reads after a newer track completes", async () =>
