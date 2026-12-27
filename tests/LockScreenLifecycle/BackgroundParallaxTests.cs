@@ -676,6 +676,93 @@ internal static class BackgroundParallaxTests
                 livePresenter.Unload();
             }
         });
+
+        run("Viewport resize preserves attitude baseline while display orientation changes rebuild baseline including 180 degree flips", () =>
+        {
+            var source = new FakeAccelerometerSource
+            {
+                IsSupported = true,
+                InitialSnapshot = new AccelerometerSnapshot
+                {
+                    IsAvailable = true,
+                    Acceleration = new Vector3(0f, -0.9f, -0.43589f),
+                    Timestamp = DateTimeOffset.UnixEpoch,
+                    Orientation = AccelerometerOrientation.Landscape
+                }
+            };
+            StartPresenterHost(source);
+            Window.Current.SetVisible(true);
+            var scene = new SceneSettings
+            {
+                Background = new BackgroundSettings
+                {
+                    ParallaxStrength = 0,
+                    AttitudeParallaxStrength = 100
+                }
+            };
+            var presenter = new ScenePresenter { Scene = scene };
+            presenter.BackgroundViewportElement.Resize(1025, 768);
+            presenter.Load();
+            try
+            {
+                SettleAt(0);
+                // 发送多次倾斜读数使 80ms 低通滤波充分收敛。
+                for (var step = 1; step <= 20; step++)
+                {
+                    source.Publish(new AccelerometerSnapshot
+                    {
+                        IsAvailable = true,
+                        Acceleration = new Vector3(0.45f, -0.8f, -0.39686f),
+                        Timestamp = DateTimeOffset.UnixEpoch.AddMilliseconds(step * 40),
+                        Orientation = AccelerometerOrientation.Landscape
+                    });
+                }
+
+                SettleAt(1200);
+                var visual = GetParallaxVisual(presenter);
+                var offsetAtWide = visual.EvaluateTranslation().X;
+                Check(offsetAtWide > 5, $"Expected positive attitude offset before resize, got {offsetAtWide}.");
+
+                // 仅调整窗口尺寸（跨越宽高比阈值 1025x768 -> 700x768），不改变实际显示方向，应保留姿态基准并按新视口宽度重算像素偏移。
+                presenter.BackgroundViewportElement.Resize(700, 768);
+                SettleAt(2400);
+                var offsetAtNarrow = visual.EvaluateTranslation().X;
+                CheckNear(offsetAtNarrow, offsetAtWide * (700.0 / 1025.0),
+                    "Viewport resize unexpectedly reset the attitude baseline instead of scaling pixel offset.");
+
+                // 视口尺寸保持不变，模拟 180° 翻转（Landscape -> LandscapeFlipped），新坐标系下的首个有效读数应重建基准并归零偏移。
+                source.Publish(new AccelerometerSnapshot
+                {
+                    IsAvailable = true,
+                    Acceleration = new Vector3(-0.45f, -0.8f, -0.39686f),
+                    Timestamp = DateTimeOffset.UnixEpoch.AddMilliseconds(900),
+                    Orientation = AccelerometerOrientation.LandscapeFlipped
+                });
+                SettleAt(3600);
+                CheckNear(visual.EvaluateTranslation().X, 0,
+                    "180 degree orientation change did not rebuild baseline from the first reading in the new coordinate frame.");
+
+                // 在新坐标系下相对新基准继续倾斜，应产生新的偏移。
+                for (var step = 1; step <= 20; step++)
+                {
+                    source.Publish(new AccelerometerSnapshot
+                    {
+                        IsAvailable = true,
+                        Acceleration = new Vector3(0f, -0.9f, -0.43589f),
+                        Timestamp = DateTimeOffset.UnixEpoch.AddMilliseconds(900 + step * 40),
+                        Orientation = AccelerometerOrientation.LandscapeFlipped
+                    });
+                }
+
+                SettleAt(4800);
+                Check(visual.EvaluateTranslation().X > 3,
+                    "Attitude parallax did not respond relative to the rebuilt baseline after 180 degree flip.");
+            }
+            finally
+            {
+                presenter.Unload();
+            }
+        });
     }
 
     private sealed class WallpaperStream : Windows.Storage.Streams.IRandomAccessStream

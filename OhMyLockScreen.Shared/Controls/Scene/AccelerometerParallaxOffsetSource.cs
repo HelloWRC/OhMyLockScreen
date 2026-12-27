@@ -25,6 +25,7 @@ internal sealed class AccelerometerParallaxOffsetSource : IParallaxOffsetSource
     private Vector3 _filteredGravity;
     private DateTimeOffset _lastTimestamp;
     private bool _hasBaseline;
+    private AccelerometerOrientation _baselineOrientation;
     private Vector3 _baselineRight;
     private Vector3 _baselineDown;
     private Vector2 _offset;
@@ -245,6 +246,13 @@ internal sealed class AccelerometerParallaxOffsetSource : IParallaxOffsetSource
             var availabilityChanged = !_isAvailable;
             _isAvailable = true;
 
+            var hadOffset = _offset != Vector2.Zero;
+            if (_hasBaseline && snapshot.Orientation != _baselineOrientation)
+            {
+                // 实际显示方向变化（含 180° 翻转）导致读数坐标系切换时，丢弃旧滤波状态并用新坐标系首帧重建基准。
+                ResetStateLocked();
+            }
+
             if (!_hasFilteredGravity)
             {
                 _filteredGravity = normalizedSample;
@@ -266,8 +274,8 @@ internal sealed class AccelerometerParallaxOffsetSource : IParallaxOffsetSource
 
             if (!_hasBaseline)
             {
-                EstablishBaselineLocked(_filteredGravity);
-                shouldNotify = availabilityChanged || _offset != Vector2.Zero;
+                EstablishBaselineLocked(_filteredGravity, snapshot.Orientation);
+                shouldNotify = availabilityChanged || hadOffset;
                 _offset = Vector2.Zero;
             }
             else
@@ -293,7 +301,7 @@ internal sealed class AccelerometerParallaxOffsetSource : IParallaxOffsetSource
         }
     }
 
-    private void EstablishBaselineLocked(Vector3 baselineGravity)
+    private void EstablishBaselineLocked(Vector3 baselineGravity, AccelerometerOrientation orientation)
     {
         // 在正常立放/微仰/平放姿态下，屏幕右向 (1, 0, 0) 与重力近似正交；极端侧躺时退化到 +Z。
         var right = Vector3.UnitX - Vector3.Dot(Vector3.UnitX, baselineGravity) * baselineGravity;
@@ -304,6 +312,7 @@ internal sealed class AccelerometerParallaxOffsetSource : IParallaxOffsetSource
 
         _baselineRight = Vector3.Normalize(right);
         _baselineDown = Vector3.Normalize(Vector3.Cross(baselineGravity, _baselineRight));
+        _baselineOrientation = orientation;
         _hasBaseline = true;
     }
 
@@ -313,6 +322,7 @@ internal sealed class AccelerometerParallaxOffsetSource : IParallaxOffsetSource
         _filteredGravity = Vector3.Zero;
         _lastTimestamp = default;
         _hasBaseline = false;
+        _baselineOrientation = AccelerometerOrientation.None;
         _baselineRight = Vector3.Zero;
         _baselineDown = Vector3.Zero;
         _offset = Vector2.Zero;

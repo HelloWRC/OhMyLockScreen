@@ -82,7 +82,6 @@ public sealed partial class ScenePresenter : ISceneParallaxHost
     private long _multiplierUnlockStartTimestamp;
     private int _accelerometerDispatchPending;
     private bool _appliedAttitudeAvailability;
-    private bool? _lastParallaxViewportLandscape;
 
     private Compositor? _parallaxCompositor;
     private CompositionPropertySet? _sceneParallaxProps;
@@ -274,7 +273,6 @@ public sealed partial class ScenePresenter : ISceneParallaxHost
     {
         UpdateParallaxInput();
         ReleaseAccelerometerParallax();
-        _lastParallaxViewportLandscape = null;
         _isParallaxFrozen = false;
         _isUnlockAnimatingMultiplier = false;
 
@@ -687,17 +685,6 @@ public sealed partial class ScenePresenter : ISceneParallaxHost
         var now = _parallaxClock.GetTimestamp();
         var width = BackgroundViewport.ActualWidth;
         var height = BackgroundViewport.ActualHeight;
-        if (width > 0 && height > 0)
-        {
-            var isLandscape = width >= height;
-            if (_lastParallaxViewportLandscape is { } previous && previous != isLandscape)
-            {
-                _accelerometerParallax?.Reset();
-            }
-
-            _lastParallaxViewportLandscape = isLandscape;
-        }
-
         var canAnimate = CanAnimateParallax;
         if (canAnimate && _isParallaxFrozen)
         {

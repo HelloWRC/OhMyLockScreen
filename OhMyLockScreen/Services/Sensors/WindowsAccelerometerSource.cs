@@ -52,6 +52,7 @@ public sealed class WindowsAccelerometerSource(ILogger<WindowsAccelerometerSourc
 
         var sync = new Lock();
         var stopped = false;
+        var currentOrientation = AccelerometerOrientation.None;
         DisplayInformation? displayInformation = null;
 
         try
@@ -60,7 +61,7 @@ public sealed class WindowsAccelerometerSource(ILogger<WindowsAccelerometerSourc
             accelerometer.ReportInterval = minimumInterval > DesiredReportIntervalMs
                 ? minimumInterval
                 : DesiredReportIntervalMs;
-            displayInformation = TryAttachDisplayOrientation(accelerometer, OnOrientationChanged);
+            displayInformation = TryAttachDisplayOrientation(accelerometer, OnOrientationChanged, out currentOrientation);
             accelerometer.ReadingChanged += OnReadingChanged;
         }
         catch (Exception exception)
@@ -107,7 +108,20 @@ public sealed class WindowsAccelerometerSource(ILogger<WindowsAccelerometerSourc
         {
             try
             {
-                accelerometer.ReadingTransform = sender.CurrentOrientation;
+                var orientation = sender.CurrentOrientation;
+                var mapped = MapOrientation(orientation);
+                lock (sync)
+                {
+                    if (stopped)
+                    {
+                        return;
+                    }
+
+                    accelerometer.ReadingTransform = orientation;
+                    currentOrientation = mapped;
+                }
+
+                PublishReading(accelerometer.GetCurrentReading());
             }
             catch (Exception exception)
             {
@@ -129,17 +143,25 @@ public sealed class WindowsAccelerometerSource(ILogger<WindowsAccelerometerSourc
 
         void PublishReading(AccelerometerReading? reading)
         {
-            if (reading == null || !TryCreateSnapshot(reading, out var snapshot))
+            if (reading == null)
             {
                 return;
             }
 
+            AccelerometerOrientation orientation;
             lock (sync)
             {
                 if (stopped)
                 {
                     return;
                 }
+
+                orientation = currentOrientation;
+            }
+
+            if (!TryCreateSnapshot(reading, orientation, out var snapshot))
+            {
+                return;
             }
 
             publish(snapshot);
@@ -148,22 +170,35 @@ public sealed class WindowsAccelerometerSource(ILogger<WindowsAccelerometerSourc
 
     private DisplayInformation? TryAttachDisplayOrientation(
         Accelerometer accelerometer,
-        TypedEventHandler<DisplayInformation, object> handler)
+        TypedEventHandler<DisplayInformation, object> handler,
+        out AccelerometerOrientation orientation)
     {
         try
         {
             var displayInformation = DisplayInformation.GetForCurrentView();
-            accelerometer.ReadingTransform = displayInformation.CurrentOrientation;
+            var current = displayInformation.CurrentOrientation;
+            accelerometer.ReadingTransform = current;
             displayInformation.OrientationChanged += handler;
+            orientation = MapOrientation(current);
             return displayInformation;
         }
         catch (Exception exception)
         {
             // Desktop XAML Island 或无 CoreWindow 的调用线程无法访问 DisplayInformation，保持默认方向即可。
             logger.LogDebug(exception, "当前视图无法订阅 DisplayInformation，沿用加速度计默认方向");
+            orientation = AccelerometerOrientation.None;
             return null;
         }
     }
+
+    private static AccelerometerOrientation MapOrientation(DisplayOrientations orientation) => orientation switch
+    {
+        DisplayOrientations.Landscape => AccelerometerOrientation.Landscape,
+        DisplayOrientations.Portrait => AccelerometerOrientation.Portrait,
+        DisplayOrientations.LandscapeFlipped => AccelerometerOrientation.LandscapeFlipped,
+        DisplayOrientations.PortraitFlipped => AccelerometerOrientation.PortraitFlipped,
+        _ => AccelerometerOrientation.None
+    };
 
     private static void DetachDisplayOrientation(
         DisplayInformation? displayInformation,
@@ -197,7 +232,10 @@ public sealed class WindowsAccelerometerSource(ILogger<WindowsAccelerometerSourc
         }
     }
 
-    private static bool TryCreateSnapshot(AccelerometerReading reading, out AccelerometerSnapshot snapshot)
+    private static bool TryCreateSnapshot(
+        AccelerometerReading reading,
+        AccelerometerOrientation orientation,
+        out AccelerometerSnapshot snapshot)
     {
         var x = reading.AccelerationX;
         var y = reading.AccelerationY;
@@ -212,7 +250,8 @@ public sealed class WindowsAccelerometerSource(ILogger<WindowsAccelerometerSourc
         {
             IsAvailable = true,
             Acceleration = new Vector3((float)x, (float)y, (float)z),
-            Timestamp = reading.Timestamp
+            Timestamp = reading.Timestamp,
+            Orientation = orientation
         };
         return true;
     }
