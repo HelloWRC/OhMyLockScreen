@@ -32,6 +32,16 @@
                         AutomationProperties.Name="启用调试菜单"
                         IsOn="{x:Bind Settings.IsDebugOptionsEnabled, Mode=TwoWay}" />
                 </toolkit:SettingsCard>
+                <toolkit:SettingsCard
+                    Header="显示帧率"
+                    Description="在窗口右下角显示帧率与帧时间抖动指示器。">
+                    <toolkit:SettingsCard.HeaderIcon>
+                        <icons:FluentIcon Icon="Gauge" />
+                    </toolkit:SettingsCard.HeaderIcon>
+                    <ToggleSwitch
+                        AutomationProperties.Name="显示帧率"
+                        IsOn="{x:Bind Settings.ShowFrameRate, Mode=TwoWay}" />
+                </toolkit:SettingsCard>
                 <toolkit:SettingsExpander
                     Header="原生堆栈测试"
                     Description="启用 Sentry 遥测后，以下测试会向 Sentry 上报异常。">

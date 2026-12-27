@@ -12,6 +12,7 @@ using OhMyLockScreen.Core.Models.EditorWindow;
 using OhMyLockScreen.FutariNo.Abstractions.Services;
 using OhMyLockScreen.FutariNo.Services.EditorWindow;
 using OhMyLockScreen.Helpers.UI;
+using OhMyLockScreen.Controls.UI;
 using OhMyLockScreen.Core;
 using OhMyLockScreen.Shared.Controls.UI;
 using OhMyLockScreen.Hosting;
@@ -55,6 +56,55 @@ internal static class InfrastructureTests
 
     internal static async Task RunActivationRoutingAsync(Func<string, Func<Task>, Task> runAsync)
     {
+        await runAsync("Frame rate indicator follows the debug setting across views and settings reloads", async () =>
+        {
+            var app = new App(() => BuildHost(new HostedProbe()));
+            var editor = Window.Current;
+            var lockWindow = new Window();
+            LockScreenHosting.IsHosted = () => ReferenceEquals(Window.Current, lockWindow);
+
+            app.Launch(new LaunchActivatedEventArgs());
+            var service = IAppHost.GetRequiredService<SettingsService>();
+            var editorHost = (WindowToastHost)editor.Content!;
+            Check(editorHost.DebugOverlay is FrameRateIndicator,
+                "The editor view did not attach a FrameRateIndicator.");
+            var editorIndicator = (FrameRateIndicator)editorHost.DebugOverlay!;
+            Check(ReferenceEquals(editorIndicator.CaptureTarget, editorHost.Frame),
+                "The editor FrameRateIndicator did not target its Frame.");
+            Check(!service.Settings.ShowFrameRate && !editorIndicator.IsActive && !app.DebugSettings.EnableFrameRateCounter,
+                "The frame rate indicator should be off by default and DebugSettings.EnableFrameRateCounter must remain off.");
+            var page = new DebugSettingsPage();
+            page.Settings.ShowFrameRate = true;
+            Check(editorIndicator.IsActive && !app.DebugSettings.EnableFrameRateCounter,
+                "The editor frame rate indicator did not activate immediately without enabling DebugSettings.EnableFrameRateCounter.");
+
+            service.ReloadSettings();
+            Window.Current = lockWindow;
+            app.Launch(new LaunchActivatedEventArgs());
+            var lockHost = (WindowToastHost)lockWindow.Content!;
+            Check(lockHost.DebugOverlay is FrameRateIndicator,
+                "The lock view did not attach a FrameRateIndicator.");
+            var lockIndicator = (FrameRateIndicator)lockHost.DebugOverlay!;
+            Check(ReferenceEquals(lockIndicator.CaptureTarget, lockHost.Frame),
+                "The lock FrameRateIndicator did not target its Frame.");
+            Check(lockIndicator.IsActive && !app.DebugSettings.EnableFrameRateCounter,
+                "The lock view did not use the saved frame rate setting.");
+
+            Window.Current = editor;
+            page.Settings.ShowFrameRate = false;
+            Check(!editorIndicator.IsActive && !app.DebugSettings.EnableFrameRateCounter,
+                "The editor frame rate indicator stayed on after settings reload.");
+            Window.Current = lockWindow;
+            lockWindow.Dispatcher.Drain();
+            Check(!lockIndicator.IsActive && !app.DebugSettings.EnableFrameRateCounter,
+                "The lock view frame rate indicator stayed on.");
+
+            lockWindow.Close();
+            Check(!lockIndicator.IsActive && lockIndicator.CaptureTarget is null && lockHost.DebugOverlay is null,
+                "Closing a view did not detach and disable its FrameRateIndicator.");
+            await app.ExitAsync();
+        });
+
         await runAsync("The shared entry routes desktop and lock-screen activations to their own windows", async () =>
         {
             TestEnvironment.SeedCompletedOobe();

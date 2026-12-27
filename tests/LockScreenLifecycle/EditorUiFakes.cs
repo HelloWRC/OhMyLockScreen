@@ -24,6 +24,16 @@ namespace OhMyLockScreen.Services.Scene
 
 namespace OhMyLockScreen.Services.Display
 {
+    internal static class DisplayTopologyNative
+    {
+        internal static double GetWindowRefreshRate(nint hwnd) => hwnd switch
+        {
+            1 => 60,
+            2 => 165,
+            _ => 0
+        };
+    }
+
     public sealed class WindowsDisplayTopologyService : IDisplayTopologyService
     {
         public event EventHandler? TopologyChanged;

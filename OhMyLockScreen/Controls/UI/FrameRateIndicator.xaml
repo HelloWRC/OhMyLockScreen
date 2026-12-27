@@ -1,0 +1,239 @@
+<UserControl
+    x:Class="OhMyLockScreen.Controls.UI.FrameRateIndicator"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    mc:Ignorable="d"
+    HorizontalAlignment="Right"
+    VerticalAlignment="Bottom"
+    IsHitTestVisible="False"
+    IsTabStop="False"
+    Opacity="0">
+    <UserControl.OpacityTransition>
+        <ScalarTransition Duration="0:0:0.167" />
+    </UserControl.OpacityTransition>
+    <UserControl.Resources>
+        <ScalarTransition x:Key="IndicatorFade" Duration="0:0:0.167" />
+        <ScalarTransition x:Key="JitterFade" Duration="0:0:0.200" />
+        <AcrylicBrush
+            x:Key="IdleBackgroundBrush"
+            BackgroundSource="Backdrop"
+            TintColor="#24282E"
+            TintOpacity="0.38"
+            TintLuminosityOpacity="0.72"
+            FallbackColor="#CC24282E" />
+        <AcrylicBrush
+            x:Key="SmoothBackgroundBrush"
+            BackgroundSource="Backdrop"
+            TintColor="#9CD817"
+            TintOpacity="0.56"
+            TintLuminosityOpacity="0.68"
+            FallbackColor="#E09CD817" />
+        <AcrylicBrush
+            x:Key="ModerateBackgroundBrush"
+            BackgroundSource="Backdrop"
+            TintColor="#F7C61A"
+            TintOpacity="0.56"
+            TintLuminosityOpacity="0.68"
+            FallbackColor="#E0F7C61A" />
+        <AcrylicBrush
+            x:Key="PoorBackgroundBrush"
+            BackgroundSource="Backdrop"
+            TintColor="#BF261A"
+            TintOpacity="0.62"
+            TintLuminosityOpacity="0.78"
+            FallbackColor="#E0BF261A" />
+
+        <SolidColorBrush x:Key="DarkPillTextBrush" Color="#FF111111" />
+        <SolidColorBrush x:Key="DarkPillUnitTextBrush" Color="#BF111111" />
+        <SolidColorBrush x:Key="LightPillTextBrush" Color="#FFFFFFFF" />
+        <SolidColorBrush x:Key="LightPillUnitTextBrush" Color="#D9FFFFFF" />
+        <SolidColorBrush x:Key="IdlePillTextBrush" Color="#E6FFFFFF" />
+        <SolidColorBrush x:Key="IdlePillUnitTextBrush" Color="#A6FFFFFF" />
+
+        <SolidColorBrush x:Key="BrightPillBorderBrush" Color="#22000000" />
+        <SolidColorBrush x:Key="DarkPillBorderBrush" Color="#26FFFFFF" />
+
+        <!-- 从右向左的固定 osu! 抖动渐变配色：索引 0 黄、1..2 橙、3..9 朱红 -->
+        <SolidColorBrush x:Key="JitterYellowBrush" Color="#FFFFCC1A" />
+        <SolidColorBrush x:Key="JitterOrangeBrush" Color="#FFFF9214" />
+        <SolidColorBrush x:Key="JitterRedBrush" Color="#FFFF3B14" />
+    </UserControl.Resources>
+
+    <Grid
+        Margin="0,0,12,12"
+        ColumnSpacing="6"
+        RowSpacing="4"
+        IsHitTestVisible="False">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="Auto" />
+            <ColumnDefinition Width="Auto" />
+        </Grid.ColumnDefinitions>
+
+        <!-- 右上独立 FPS 胶囊 -->
+        <Border
+            x:Name="FpsPillBorder"
+            OpacityTransition="{StaticResource IndicatorFade}"
+            Grid.Row="0"
+            Grid.Column="1"
+            MinWidth="84"
+            MinHeight="28"
+            Padding="10,3,10,3"
+            CornerRadius="6"
+            BorderThickness="1"
+            BorderBrush="{StaticResource DarkPillBorderBrush}"
+            Background="{StaticResource IdleBackgroundBrush}"
+            HorizontalAlignment="Stretch"
+            IsHitTestVisible="False">
+            <StackPanel
+                Orientation="Horizontal"
+                HorizontalAlignment="Center"
+                VerticalAlignment="Center"
+                Spacing="2"
+                IsHitTestVisible="False">
+                <TextBlock
+                    x:Name="FpsValueTextBlock"
+                    Text="0"
+                    FontSize="15"
+                    FontWeight="SemiBold"
+                    LineHeight="18"
+                    VerticalAlignment="Bottom"
+                    Typography.NumeralAlignment="Tabular"
+                    Foreground="{StaticResource IdlePillTextBrush}" />
+                <TextBlock
+                    x:Name="FpsUnitTextBlock"
+                    Text="fps"
+                    FontSize="11"
+                    FontWeight="Medium"
+                    LineHeight="15"
+                    Margin="0,0,0,1"
+                    VerticalAlignment="Bottom"
+                    Foreground="{StaticResource IdlePillUnitTextBrush}" />
+            </StackPanel>
+        </Border>
+
+        <!-- 左下抖动方块条（紧贴 ms 胶囊左侧，从右向左增长，无灰底占位块） -->
+        <StackPanel
+            Grid.Row="1"
+            Grid.Column="0"
+            Orientation="Horizontal"
+            HorizontalAlignment="Right"
+            VerticalAlignment="Bottom"
+            Spacing="4"
+            Margin="0,0,0,1"
+            IsHitTestVisible="False">
+            <Border
+                x:Name="JitterBlock9"
+                Width="9"
+                Height="10"
+                CornerRadius="2.5"
+                Background="{StaticResource JitterRedBrush}"
+                Opacity="0"
+                OpacityTransition="{StaticResource JitterFade}" />
+            <Border
+                x:Name="JitterBlock8"
+                Width="9"
+                Height="10"
+                CornerRadius="2.5"
+                Background="{StaticResource JitterRedBrush}"
+                Opacity="0"
+                OpacityTransition="{StaticResource JitterFade}" />
+            <Border
+                x:Name="JitterBlock7"
+                Width="9"
+                Height="10"
+                CornerRadius="2.5"
+                Background="{StaticResource JitterRedBrush}"
+                Opacity="0"
+                OpacityTransition="{StaticResource JitterFade}" />
+            <Border
+                x:Name="JitterBlock6"
+                Width="9"
+                Height="10"
+                CornerRadius="2.5"
+                Background="{StaticResource JitterRedBrush}"
+                Opacity="0"
+                OpacityTransition="{StaticResource JitterFade}" />
+            <Border
+                x:Name="JitterBlock5"
+                Width="9"
+                Height="10"
+                CornerRadius="2.5"
+                Background="{StaticResource JitterRedBrush}"
+                Opacity="0"
+                OpacityTransition="{StaticResource JitterFade}" />
+            <Border
+                x:Name="JitterBlock4"
+                Width="9"
+                Height="10"
+                CornerRadius="2.5"
+                Background="{StaticResource JitterRedBrush}"
+                Opacity="0"
+                OpacityTransition="{StaticResource JitterFade}" />
+            <Border
+                x:Name="JitterBlock3"
+                Width="9"
+                Height="10"
+                CornerRadius="2.5"
+                Background="{StaticResource JitterRedBrush}"
+                Opacity="0"
+                OpacityTransition="{StaticResource JitterFade}" />
+            <Border
+                x:Name="JitterBlock2"
+                Width="9"
+                Height="10"
+                CornerRadius="2.5"
+                Background="{StaticResource JitterOrangeBrush}"
+                Opacity="0"
+                OpacityTransition="{StaticResource JitterFade}" />
+            <Border
+                x:Name="JitterBlock1"
+                Width="9"
+                Height="10"
+                CornerRadius="2.5"
+                Background="{StaticResource JitterOrangeBrush}"
+                Opacity="0"
+                OpacityTransition="{StaticResource JitterFade}" />
+            <Border
+                x:Name="JitterBlock0"
+                Width="9"
+                Height="10"
+                CornerRadius="2.5"
+                Background="{StaticResource JitterYellowBrush}"
+                Opacity="0"
+                OpacityTransition="{StaticResource JitterFade}" />
+        </StackPanel>
+
+        <!-- 右下独立帧时间 ms 胶囊（与上胶囊同宽右对齐） -->
+        <Border
+            x:Name="FrameTimePillBorder"
+            Grid.Row="1"
+            Grid.Column="1"
+            MinWidth="84"
+            MinHeight="28"
+            Padding="10,3,10,3"
+            CornerRadius="6"
+            BorderThickness="1"
+            BorderBrush="{StaticResource DarkPillBorderBrush}"
+            Background="{StaticResource IdleBackgroundBrush}"
+            HorizontalAlignment="Stretch"
+            IsHitTestVisible="False">
+            <TextBlock
+                x:Name="FrameTimeTextBlock"
+                Text="--ms"
+                HorizontalAlignment="Center"
+                VerticalAlignment="Center"
+                TextAlignment="Center"
+                FontSize="14"
+                FontWeight="Medium"
+                LineHeight="18"
+                Typography.NumeralAlignment="Tabular"
+                Foreground="{StaticResource IdlePillTextBrush}" />
+        </Border>
+    </Grid>
+</UserControl>

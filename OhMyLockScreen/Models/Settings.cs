@@ -82,6 +82,8 @@ public partial class Settings : ObservableObject
     private bool _autoUpdatePlugins;
     [ObservableProperty]
     private bool _isDebugOptionsEnabled;
+    [ObservableProperty]
+    private bool _showFrameRate;
 
     private List<MonitorSceneBinding> _monitorSceneBindings = [];
 

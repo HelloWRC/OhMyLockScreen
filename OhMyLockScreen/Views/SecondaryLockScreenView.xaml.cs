@@ -1,6 +1,9 @@
 using System.Diagnostics;
+using System.Reactive.Linq;
+using DynamicData.Binding;
 using Microsoft.Extensions.Logging;
 using OhMyLockScreen.Controls;
+using OhMyLockScreen.Core;
 using OhMyLockScreen.Services;
 using OhMyLockScreen.Services.Plugins;
 using OhMyLockScreen.Shared.Models.Scene;
@@ -23,6 +26,7 @@ public sealed partial class SecondaryLockScreenView : UserControl
     private readonly PointerEventHandler _pointerPressedFocusHandler;
 
     private CoreDispatcher? _dispatcher;
+    private IDisposable? _frameRateSubscription;
     private SceneSettings? _pendingScene;
     private CoreDispatcher? _pendingDispatcher;
     private bool _pendingPrepareEntrance;
@@ -77,10 +81,21 @@ public sealed partial class SecondaryLockScreenView : UserControl
         _pendingScene = scene;
         _pendingDispatcher = dispatcher;
         _pendingPrepareEntrance = prepareEntrance;
+        _dispatcher ??= dispatcher;
 
         if (!_isViewLoaded || !_isPresenterLoaded)
         {
+            if (_isViewLoaded && _dispatcher != null)
+            {
+                AttachFrameRateSubscription(_dispatcher);
+            }
+
             return;
+        }
+
+        if (_dispatcher != null)
+        {
+            AttachFrameRateSubscription(_dispatcher);
         }
 
         ApplyPendingScene();
@@ -107,6 +122,7 @@ public sealed partial class SecondaryLockScreenView : UserControl
         _isTearingDown = true;
         _pendingScene = null;
         ++_revealGeneration;
+        DetachFrameRateSubscription();
         RemoveHandler(PointerPressedEvent, _pointerPressedFocusHandler);
         SecondaryScenePresenter.CancelEntranceAnimation();
         LoadingOverlay.HideImmediate();
@@ -183,6 +199,7 @@ public sealed partial class SecondaryLockScreenView : UserControl
         if (_dispatcher != null)
         {
             _dismissal.Attach(_dispatcher);
+            AttachFrameRateSubscription(_dispatcher);
         }
 
         if (_isPresenterLoaded && _pendingScene != null)
@@ -202,6 +219,7 @@ public sealed partial class SecondaryLockScreenView : UserControl
         _isPresenterLoaded = false;
         _pendingScene = null;
         ++_revealGeneration;
+        DetachFrameRateSubscription();
         SecondaryScenePresenter.CancelEntranceAnimation();
         LoadingOverlay.HideImmediate();
         _dismissal.Detach();
@@ -252,6 +270,55 @@ public sealed partial class SecondaryLockScreenView : UserControl
                 SecondaryScenePresenter.PlayEntranceAnimation();
             }
         });
+    }
+
+    private void AttachFrameRateSubscription(CoreDispatcher dispatcher)
+    {
+        if (_isTearingDown || !_isViewLoaded || _frameRateSubscription != null)
+        {
+            return;
+        }
+
+        var settingsService = IAppHost.TryGetService<SettingsService>();
+        if (settingsService == null)
+        {
+            FrameRateIndicator.IsActive = false;
+            return;
+        }
+
+        void Apply(bool enabled)
+        {
+            if (_isTearingDown || !_isViewLoaded)
+            {
+                FrameRateIndicator.IsActive = false;
+                return;
+            }
+
+            FrameRateIndicator.IsActive = enabled;
+        }
+
+        _frameRateSubscription = settingsService.WhenValueChanged(source => source.Settings.ShowFrameRate)
+            .DistinctUntilChanged()
+            .Subscribe(enabled =>
+            {
+                if (dispatcher.HasThreadAccess)
+                {
+                    Apply(enabled);
+                }
+                else
+                {
+                    _ = dispatcher.TryRunAsync(
+                        CoreDispatcherPriority.Normal,
+                        () => Apply(settingsService.Settings.ShowFrameRate));
+                }
+            });
+    }
+
+    private void DetachFrameRateSubscription()
+    {
+        _frameRateSubscription?.Dispose();
+        _frameRateSubscription = null;
+        FrameRateIndicator.IsActive = false;
     }
 
     private void OnSceneDismissalRequested(object? sender, EventArgs e)

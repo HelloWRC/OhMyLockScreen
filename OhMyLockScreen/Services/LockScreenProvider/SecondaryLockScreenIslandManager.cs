@@ -302,6 +302,7 @@ internal sealed class SecondaryLockScreenIslandManager : IDisposable
                 return;
             }
 
+            view.FrameRateIndicator.HostWindow = host.HostWindow;
             var entry = new IslandEntry
             {
                 Monitor = monitor,

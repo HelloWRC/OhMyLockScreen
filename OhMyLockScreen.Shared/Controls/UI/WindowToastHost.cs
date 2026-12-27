@@ -14,10 +14,35 @@ public sealed class WindowToastHost : Grid
     private readonly Window _window;
     private readonly CoreApplicationViewTitleBar _titleBar;
     private FrameworkElement? _page;
+    private UIElement? _debugOverlay;
     private bool _attached;
 
     public Frame Frame { get; }
     public AppToastAdorner Toasts { get; } = new();
+
+    public UIElement? DebugOverlay
+    {
+        get => _debugOverlay;
+        set
+        {
+            VerifyAccess();
+            if (ReferenceEquals(_debugOverlay, value))
+            {
+                return;
+            }
+
+            if (_debugOverlay is not null)
+            {
+                Children.Remove(_debugOverlay);
+            }
+
+            _debugOverlay = value;
+            if (value is not null)
+            {
+                Children.Add(value);
+            }
+        }
+    }
 
     public WindowToastHost(Window window, Frame frame)
     {
@@ -146,6 +171,12 @@ public sealed class WindowToastHost : Grid
         {
             _page.ActualThemeChanged -= OnThemeChanged;
             _page = null;
+        }
+
+        if (_debugOverlay is not null)
+        {
+            Children.Remove(_debugOverlay);
+            _debugOverlay = null;
         }
 
         Toasts.Clear();

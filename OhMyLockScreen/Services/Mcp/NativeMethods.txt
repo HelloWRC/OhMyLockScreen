@@ -10,3 +10,4 @@ HttpSendResponseEntityBody
 HttpCancelHttpRequest
 HttpWaitForDisconnectEx
 CancelIoEx
+EnumDisplaySettings

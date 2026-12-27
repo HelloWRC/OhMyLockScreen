@@ -213,6 +213,8 @@ internal sealed unsafe class PrivateXamlIslandHost : IDisposable
     private bool _useTopMostToolWindow;
     private bool _tornDown;
 
+    internal nint HostWindow => _hostHwnd;
+
     internal PrivateXamlIslandHost(Action? onDisplayChange = null, ILogger? logger = null)
     {
         _onDisplayChange = onDisplayChange;

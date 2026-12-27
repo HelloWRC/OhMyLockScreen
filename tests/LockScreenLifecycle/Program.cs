@@ -124,6 +124,13 @@ if (args.Contains("--startup-telemetry-only"))
     return;
 }
 
+if (args.Contains("--frame-rate-only"))
+{
+    FrameRateMetricsTests.Run(Run);
+    Console.WriteLine($"All {passed} frame rate checks passed.");
+    return;
+}
+
 if (args.Contains("--activation-only"))
 {
     await InfrastructureTests.RunOobeAsync(RunAsync);
@@ -313,6 +320,7 @@ await InfrastructureTests.RunEditorRelaunchAsync(RunAsync);
 await InfrastructureTests.RunShellExperienceRecoveryAsync(RunAsync);
 await InfrastructureTests.RunAsync(Run, RunAsync);
 await StartupTelemetryTests.RunAsync(RunAsync);
+FrameRateMetricsTests.Run(Run);
 LockScreenReplacementTests.Run(Run);
 await LockScreenReplacementTests.RunAsync(RunAsync);
 AudioSpectrumTests.Run(Run);

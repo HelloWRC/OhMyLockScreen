@@ -70,6 +70,7 @@ internal sealed partial class SceneWindow : IDisposable
             ApplyTitleBarTheme();
             _uiSettings.ColorValuesChanged += OnColorValuesChanged;
             AttachIsland();
+            _view.FrameRateIndicator.HostWindow = _hwnd;
             _view.CloseRequested += RequestClose;
             _island.Content = _view;
             ResizeIsland();

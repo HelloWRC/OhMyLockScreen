@@ -1,5 +1,7 @@
 using System;
 using System.Diagnostics;
+using System.Reactive.Linq;
+using DynamicData.Binding;
 using Windows.ApplicationModel;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -79,6 +81,8 @@ public sealed partial class App : Application
         internal IDisposable? ProxyWarningSubscription { get; set; }
         internal IDisposable? DesktopCloseHooks { get; set; }
         internal IDisposable? DesktopBackdropSubscription { get; set; }
+        internal FrameRateIndicator? FrameRateIndicator { get; set; }
+        internal IDisposable? FrameRateSubscription { get; set; }
         internal LockScreenLoadingOverlay? StartupLoadingOverlay { get; set; }
     }
 
@@ -333,6 +337,14 @@ public sealed partial class App : Application
                 state.DesktopCloseHooks = null;
                 state.DesktopBackdropSubscription?.Dispose();
                 state.DesktopBackdropSubscription = null;
+                state.FrameRateSubscription?.Dispose();
+                state.FrameRateSubscription = null;
+                if (state.FrameRateIndicator is { } frameRateIndicator)
+                {
+                    frameRateIndicator.IsActive = false;
+                    frameRateIndicator.CaptureTarget = null;
+                    state.FrameRateIndicator = null;
+                }
                 if (state.FutariNoFailureHandler is { } futariNoHandler)
                 {
                     if (IAppHost.TryGetService<FutariNoLaunchMonitor>() is { } futariNoMonitor)
@@ -599,6 +611,38 @@ public sealed partial class App : Application
         activationKind is ActivationKind.LockScreen or ActivationKind.LockScreenComponent ||
         LockScreenHosting.IsWindowHostedByLockScreen();
 
+    private IDisposable ObserveFrameRateSetting(
+        CoreDispatcher dispatcher,
+        ViewActivation activation,
+        FrameRateIndicator indicator,
+        SettingsService service)
+    {
+        void Apply(bool enabled)
+        {
+            if (_isExiting || activation.IsClosed)
+            {
+                indicator.IsActive = false;
+                return;
+            }
+
+            indicator.IsActive = enabled;
+        }
+
+        return service.WhenValueChanged(source => source.Settings.ShowFrameRate)
+            .DistinctUntilChanged()
+            .Subscribe(enabled =>
+            {
+                if (dispatcher.HasThreadAccess)
+                {
+                    Apply(enabled);
+                }
+                else
+                {
+                    _ = dispatcher.TryRunAsync(CoreDispatcherPriority.Normal, () => Apply(service.Settings.ShowFrameRate));
+                }
+            });
+    }
+
     private void ShowMainPage(Window window, ViewActivation activation)
     {
         var trackColdStart = StartupTelemetry.IsPrimaryWindow(window);
@@ -660,6 +704,37 @@ public sealed partial class App : Application
 
             rootFrame = toastHost.Frame;
             PluginXamlResources.AttachToView(rootFrame);
+            if (activation.FrameRateIndicator is not { } frameRateIndicator)
+            {
+                frameRateIndicator = new FrameRateIndicator
+                {
+                    CaptureTarget = rootFrame
+                };
+                activation.FrameRateIndicator = frameRateIndicator;
+            }
+            else if (!ReferenceEquals(frameRateIndicator.CaptureTarget, rootFrame))
+            {
+                frameRateIndicator.CaptureTarget = rootFrame;
+            }
+
+            if (!ReferenceEquals(toastHost.DebugOverlay, frameRateIndicator))
+            {
+                toastHost.DebugOverlay = frameRateIndicator;
+            }
+
+            var settingsService = IAppHost.TryGetService<SettingsService>();
+            if (settingsService != null)
+            {
+                activation.FrameRateSubscription ??= ObserveFrameRateSetting(
+                    window.Dispatcher,
+                    activation,
+                    frameRateIndicator,
+                    settingsService);
+            }
+            else
+            {
+                frameRateIndicator.IsActive = false;
+            }
             if (isLockScreen)
             {
                 activation.DesktopBackdropSubscription?.Dispose();
@@ -671,7 +746,7 @@ public sealed partial class App : Application
             else
             {
                 DesktopBackdrop.ApplyRootFrameStyle(rootFrame);
-                if (IAppHost.TryGetService<SettingsService>() is { } settingsService)
+                if (settingsService != null)
                 {
                     activation.DesktopBackdropSubscription ??= DesktopBackdrop.Attach(rootFrame, settingsService);
                 }

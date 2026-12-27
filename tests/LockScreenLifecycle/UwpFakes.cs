@@ -701,8 +701,14 @@ namespace Windows.UI.Xaml
         Collapsed
     }
 
+    public sealed class DebugSettings
+    {
+        public bool EnableFrameRateCounter { get; set; }
+    }
+
     public class Application
     {
+        public DebugSettings DebugSettings => Window.Current.DebugSettings;
         public Dictionary<object, object> Resources { get; } = [];
 
         public static Application? Current
@@ -777,6 +783,8 @@ namespace Windows.UI.Xaml
 
     public sealed class Window
     {
+        internal DebugSettings DebugSettings { get; } = new();
+
         [ThreadStatic]
         private static Window? current;
         public static Window Current
@@ -1273,6 +1281,70 @@ namespace OhMyLockScreen.Services.Diagnostics
 
         internal static SentryNativeStack? Capture(Exception exception, Windows.UI.Xaml.UnhandledExceptionEventArgs? args) =>
             args?.NativeStack;
+    }
+
+    internal sealed class WgcFrameRateSampler : IDisposable
+    {
+        internal static Func<FrameRateMetricsCalculator, Windows.UI.Xaml.UIElement, bool>? TryStartOverride { get; set; }
+        internal static WgcFrameRateSampler? LastCreated { get; private set; }
+
+        private readonly FrameRateMetricsCalculator _calculator;
+
+        internal WgcFrameRateSampler(FrameRateMetricsCalculator calculator)
+        {
+            _calculator = calculator;
+            LastCreated = this;
+        }
+
+        public bool IsUnavailable { get; private set; }
+        public bool IsStarted { get; private set; }
+        public bool IsDisposed { get; private set; }
+        public Windows.UI.Xaml.UIElement? Target { get; private set; }
+
+        public event EventHandler? Unavailable;
+
+        public bool TryStart(Windows.UI.Xaml.UIElement target)
+        {
+            if (IsDisposed)
+            {
+                return false;
+            }
+
+            Target = target;
+            bool started = TryStartOverride?.Invoke(_calculator, target) ?? true;
+            if (!started)
+            {
+                IsUnavailable = true;
+                return false;
+            }
+
+            IsStarted = true;
+            return true;
+        }
+
+        public void Stop()
+        {
+            IsStarted = false;
+        }
+
+        public void Dispose()
+        {
+            IsStarted = false;
+            IsDisposed = true;
+        }
+
+        internal void SimulateUnavailable()
+        {
+            IsUnavailable = true;
+            IsStarted = false;
+            Unavailable?.Invoke(this, EventArgs.Empty);
+        }
+
+        internal static void ResetTestHooks()
+        {
+            TryStartOverride = null;
+            LastCreated = null;
+        }
     }
 }
 

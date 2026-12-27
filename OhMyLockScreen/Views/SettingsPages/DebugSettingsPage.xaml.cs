@@ -13,11 +13,12 @@ namespace OhMyLockScreen.Views.SettingsPages;
 [SettingsPageInfo("debug", "调试", Icon.Bug, SettingsPageCategory.Debug)]
 public sealed partial class DebugSettingsPage : SettingsPageBase
 {
-    public Settings Settings { get; }
+    private readonly SettingsService _settingsService = IAppHost.GetRequiredService<SettingsService>();
+
+    public Settings Settings => _settingsService.Settings;
 
     public DebugSettingsPage()
     {
-        Settings = IAppHost.GetRequiredService<SettingsService>().Settings;
         InitializeComponent();
     }
 

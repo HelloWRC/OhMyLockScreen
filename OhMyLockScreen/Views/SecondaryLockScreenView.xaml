@@ -13,5 +13,6 @@
     <Grid x:Name="RootGrid" Background="Transparent">
         <scene:ScenePresenter x:Name="SecondaryScenePresenter" />
         <controls:LockScreenLoadingOverlay x:Name="LoadingOverlay" />
+        <controls:FrameRateIndicator x:Name="FrameRateIndicator" x:FieldModifier="internal" CaptureTarget="{x:Bind SecondaryScenePresenter}" />
     </Grid>
 </UserControl>

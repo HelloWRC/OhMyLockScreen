@@ -214,6 +214,119 @@ namespace OhMyLockScreen.Controls.UI
             OverlayRoot.Children.Add(LoadingProgressRing);
         }
     }
+
+    public sealed partial class FrameRateIndicator
+    {
+        internal Windows.UI.Xaml.Controls.Border FpsPillBorder { get; } = new()
+        {
+            IsHitTestVisible = false
+        };
+
+        internal Windows.UI.Xaml.Controls.Border FrameTimePillBorder { get; } = new()
+        {
+            IsHitTestVisible = false
+        };
+
+        internal Windows.UI.Xaml.Controls.TextBlock FpsValueTextBlock { get; } = new()
+        {
+            Text = "0"
+        };
+
+        internal Windows.UI.Xaml.Controls.TextBlock FpsUnitTextBlock { get; } = new()
+        {
+            Text = "fps"
+        };
+
+        internal Windows.UI.Xaml.Controls.TextBlock FrameTimeTextBlock { get; } = new()
+        {
+            Text = "--ms"
+        };
+
+        internal Windows.UI.Xaml.Controls.Border JitterBlock0 { get; } = new() { Opacity = 0 };
+        internal Windows.UI.Xaml.Controls.Border JitterBlock1 { get; } = new() { Opacity = 0 };
+        internal Windows.UI.Xaml.Controls.Border JitterBlock2 { get; } = new() { Opacity = 0 };
+        internal Windows.UI.Xaml.Controls.Border JitterBlock3 { get; } = new() { Opacity = 0 };
+        internal Windows.UI.Xaml.Controls.Border JitterBlock4 { get; } = new() { Opacity = 0 };
+        internal Windows.UI.Xaml.Controls.Border JitterBlock5 { get; } = new() { Opacity = 0 };
+        internal Windows.UI.Xaml.Controls.Border JitterBlock6 { get; } = new() { Opacity = 0 };
+        internal Windows.UI.Xaml.Controls.Border JitterBlock7 { get; } = new() { Opacity = 0 };
+        internal Windows.UI.Xaml.Controls.Border JitterBlock8 { get; } = new() { Opacity = 0 };
+        internal Windows.UI.Xaml.Controls.Border JitterBlock9 { get; } = new() { Opacity = 0 };
+
+        private void InitializeComponent()
+        {
+            HorizontalAlignment = Windows.UI.Xaml.HorizontalAlignment.Right;
+            VerticalAlignment = Windows.UI.Xaml.VerticalAlignment.Bottom;
+            IsHitTestVisible = false;
+            Opacity = 0;
+
+            Resources["IdleBackgroundBrush"] = new Windows.UI.Xaml.Media.AcrylicBrush
+            {
+                BackgroundSource = Windows.UI.Xaml.Media.AcrylicBackgroundSource.Backdrop,
+                TintColor = Windows.UI.Color.FromArgb(255, 0x24, 0x28, 0x2E),
+                TintOpacity = 0.38,
+                TintLuminosityOpacity = 0.72,
+                FallbackColor = Windows.UI.Color.FromArgb(0xCC, 0x24, 0x28, 0x2E)
+            };
+            Resources["SmoothBackgroundBrush"] = new Windows.UI.Xaml.Media.AcrylicBrush
+            {
+                BackgroundSource = Windows.UI.Xaml.Media.AcrylicBackgroundSource.Backdrop,
+                TintColor = Windows.UI.Color.FromArgb(255, 0x9C, 0xD8, 0x17),
+                TintOpacity = 0.56,
+                TintLuminosityOpacity = 0.68,
+                FallbackColor = Windows.UI.Color.FromArgb(0xE0, 0x9C, 0xD8, 0x17)
+            };
+            Resources["ModerateBackgroundBrush"] = new Windows.UI.Xaml.Media.AcrylicBrush
+            {
+                BackgroundSource = Windows.UI.Xaml.Media.AcrylicBackgroundSource.Backdrop,
+                TintColor = Windows.UI.Color.FromArgb(255, 0xF7, 0xC6, 0x1A),
+                TintOpacity = 0.56,
+                TintLuminosityOpacity = 0.68,
+                FallbackColor = Windows.UI.Color.FromArgb(0xE0, 0xF7, 0xC6, 0x1A)
+            };
+            Resources["PoorBackgroundBrush"] = new Windows.UI.Xaml.Media.AcrylicBrush
+            {
+                BackgroundSource = Windows.UI.Xaml.Media.AcrylicBackgroundSource.Backdrop,
+                TintColor = Windows.UI.Color.FromArgb(255, 0xBF, 0x26, 0x1A),
+                TintOpacity = 0.62,
+                TintLuminosityOpacity = 0.78,
+                FallbackColor = Windows.UI.Color.FromArgb(0xE0, 0xBF, 0x26, 0x1A)
+            };
+
+            Resources["DarkPillTextBrush"] = new Windows.UI.Xaml.Media.SolidColorBrush(Windows.UI.Color.FromArgb(0xFF, 0x11, 0x11, 0x11));
+            Resources["DarkPillUnitTextBrush"] = new Windows.UI.Xaml.Media.SolidColorBrush(Windows.UI.Color.FromArgb(0xBF, 0x11, 0x11, 0x11));
+            Resources["LightPillTextBrush"] = new Windows.UI.Xaml.Media.SolidColorBrush(Windows.UI.Color.FromArgb(0xFF, 0xFF, 0xFF, 0xFF));
+            Resources["LightPillUnitTextBrush"] = new Windows.UI.Xaml.Media.SolidColorBrush(Windows.UI.Color.FromArgb(0xD9, 0xFF, 0xFF, 0xFF));
+            Resources["IdlePillTextBrush"] = new Windows.UI.Xaml.Media.SolidColorBrush(Windows.UI.Color.FromArgb(0xE6, 0xFF, 0xFF, 0xFF));
+            Resources["IdlePillUnitTextBrush"] = new Windows.UI.Xaml.Media.SolidColorBrush(Windows.UI.Color.FromArgb(0xA6, 0xFF, 0xFF, 0xFF));
+            Resources["BrightPillBorderBrush"] = new Windows.UI.Xaml.Media.SolidColorBrush(Windows.UI.Color.FromArgb(0x22, 0x00, 0x00, 0x00));
+            Resources["DarkPillBorderBrush"] = new Windows.UI.Xaml.Media.SolidColorBrush(Windows.UI.Color.FromArgb(0x26, 0xFF, 0xFF, 0xFF));
+
+            var yellowBrush = new Windows.UI.Xaml.Media.SolidColorBrush(Windows.UI.Color.FromArgb(0xFF, 0xFF, 0xCC, 0x1A));
+            var orangeBrush = new Windows.UI.Xaml.Media.SolidColorBrush(Windows.UI.Color.FromArgb(0xFF, 0xFF, 0x92, 0x14));
+            var redBrush = new Windows.UI.Xaml.Media.SolidColorBrush(Windows.UI.Color.FromArgb(0xFF, 0xFF, 0x3B, 0x14));
+            Resources["JitterYellowBrush"] = yellowBrush;
+            Resources["JitterOrangeBrush"] = orangeBrush;
+            Resources["JitterRedBrush"] = redBrush;
+
+            FpsPillBorder.Background = (Windows.UI.Xaml.Media.Brush)Resources["IdleBackgroundBrush"];
+            FrameTimePillBorder.Background = (Windows.UI.Xaml.Media.Brush)Resources["IdleBackgroundBrush"];
+            FpsValueTextBlock.Foreground = (Windows.UI.Xaml.Media.Brush)Resources["IdlePillTextBrush"];
+            FpsUnitTextBlock.Foreground = (Windows.UI.Xaml.Media.Brush)Resources["IdlePillUnitTextBrush"];
+            FrameTimeTextBlock.Foreground = (Windows.UI.Xaml.Media.Brush)Resources["IdlePillTextBrush"];
+
+            JitterBlock0.Background = yellowBrush;
+            JitterBlock1.Background = orangeBrush;
+            JitterBlock2.Background = orangeBrush;
+            JitterBlock3.Background = redBrush;
+            JitterBlock4.Background = redBrush;
+            JitterBlock5.Background = redBrush;
+            JitterBlock6.Background = redBrush;
+            JitterBlock7.Background = redBrush;
+            JitterBlock8.Background = redBrush;
+            JitterBlock9.Background = redBrush;
+        }
+    }
 }
 
 namespace OhMyLockScreen.Controls.Update

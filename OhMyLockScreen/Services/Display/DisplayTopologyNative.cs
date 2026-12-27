@@ -1,6 +1,9 @@
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using OhMyLockScreen.Models.Display;
+using OhMyLockScreen.Services.LockScreenProvider;
+using Windows.Win32;
+using Windows.Win32.Graphics.Gdi;
 
 namespace OhMyLockScreen.Services.Display;
 
@@ -152,6 +155,27 @@ internal static unsafe partial class DisplayTopologyNative
         int Bottom,
         uint DpiX,
         uint DpiY);
+
+    internal static double GetWindowRefreshRate(nint hwnd)
+    {
+        if (hwnd == 0)
+        {
+            hwnd = SecondaryLockScreenNative.GetCoreWindowHandle(Windows.UI.Xaml.Window.Current?.CoreWindow);
+        }
+
+        var monitor = SecondaryLockScreenNative.GetMonitorHandleForWindow(hwnd);
+        MONITORINFOEXW info = default;
+        info.CbSize = (uint)sizeof(MONITORINFOEXW);
+        if (monitor == 0 || GetMonitorInfoW(monitor, &info) == 0)
+        {
+            return 0;
+        }
+
+        DEVMODEW mode = default;
+        mode.dmSize = (ushort)sizeof(DEVMODEW);
+        return PInvoke.EnumDisplaySettings(info.SzDevice, ENUM_DISPLAY_SETTINGS_MODE.ENUM_CURRENT_SETTINGS, &mode)
+            && mode.dmDisplayFrequency > 1 ? mode.dmDisplayFrequency : 0;
+    }
 
     internal static List<DisplayMonitorInfo> EnumerateMonitors(
         Func<string, string?>? resolveCachedSerial = null)
