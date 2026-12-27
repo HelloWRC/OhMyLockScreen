@@ -40,9 +40,9 @@ internal static class ParallaxMotionMath
     internal static double GetAmount(double strength) =>
         DefaultAmount * (NormalizeStrength(strength) / 100);
 
-    internal static Vector2 CalculateTargetOffset(Point? pointerInScene, double width, double height, double amount)
+    internal static Vector2 CalculateNormalizedPointerOffset(Point? pointerInScene, double width, double height)
     {
-        if (amount <= 0 || pointerInScene is not { } position || width <= 0 || height <= 0)
+        if (pointerInScene is not { } position || width <= 0 || height <= 0)
         {
             return Vector2.Zero;
         }
@@ -52,8 +52,72 @@ internal static class ParallaxMotionMath
         var halfWidth = width / 2;
         var halfHeight = height / 2;
         return new Vector2(
-            CalculateAxisOffset(position.X - halfWidth, halfWidth, viewportScale, amount),
-            CalculateAxisOffset(position.Y - halfHeight, halfHeight, viewportScale, amount));
+            CalculateNormalizedAxisOffset(position.X - halfWidth, viewportScale),
+            CalculateNormalizedAxisOffset(position.Y - halfHeight, viewportScale));
+    }
+
+    internal static Vector2 CombineNormalizedOffsets(Vector2 primary, Vector2 secondary) =>
+        new(
+            Math.Clamp(primary.X + secondary.X, -1f, 1f),
+            Math.Clamp(primary.Y + secondary.Y, -1f, 1f));
+
+    internal static Vector2 CalculateTargetOffset(
+        Vector2 pointerNormalized,
+        double pointerAmount,
+        Vector2 attitudeNormalized,
+        double attitudeAmount,
+        double width,
+        double height)
+    {
+        var maxAmount = Math.Max(pointerAmount, attitudeAmount);
+        if (maxAmount <= 0 || width <= 0 || height <= 0)
+        {
+            return Vector2.Zero;
+        }
+
+        var weightedX = Math.Clamp(pointerNormalized.X, -1f, 1f) * pointerAmount
+            + Math.Clamp(attitudeNormalized.X, -1f, 1f) * attitudeAmount;
+        var weightedY = Math.Clamp(pointerNormalized.Y, -1f, 1f) * pointerAmount
+            + Math.Clamp(attitudeNormalized.Y, -1f, 1f) * attitudeAmount;
+        var clampedX = Math.Clamp(weightedX, -maxAmount, maxAmount);
+        var clampedY = Math.Clamp(weightedY, -maxAmount, maxAmount);
+        if (clampedX == 0 && clampedY == 0)
+        {
+            return Vector2.Zero;
+        }
+
+        return new Vector2(
+            (float)(clampedX * (width * 0.5)),
+            (float)(clampedY * (height * 0.5)));
+    }
+
+    internal static Vector2 CalculateTargetOffset(Vector2 normalizedOffset, double width, double height, double amount)
+    {
+        if (amount <= 0 || width <= 0 || height <= 0)
+        {
+            return Vector2.Zero;
+        }
+
+        var clampedX = Math.Clamp(normalizedOffset.X, -1f, 1f);
+        var clampedY = Math.Clamp(normalizedOffset.Y, -1f, 1f);
+        if (clampedX == 0f && clampedY == 0f)
+        {
+            return Vector2.Zero;
+        }
+
+        return new Vector2(
+            (float)(clampedX * (width * 0.5) * amount),
+            (float)(clampedY * (height * 0.5) * amount));
+    }
+
+    internal static Vector2 CalculateTargetOffset(Point? pointerInScene, double width, double height, double amount)
+    {
+        if (amount <= 0 || pointerInScene is not { } position || width <= 0 || height <= 0)
+        {
+            return Vector2.Zero;
+        }
+
+        return CalculateTargetOffset(CalculateNormalizedPointerOffset(position, width, height), width, height, amount);
     }
 
     internal static double EvaluateCubicBezier(double progress, Vector2 cp1, Vector2 cp2)
@@ -153,9 +217,9 @@ internal static class ParallaxMotionMath
             cy * (1 - scale) + translation.Y);
     }
 
-    private static float CalculateAxisOffset(double distance, double halfExtent, double viewportScale, double amount)
+    private static float CalculateNormalizedAxisOffset(double distance, double viewportScale)
     {
         var saturation = 1 - Math.Pow(SaturationBase, Math.Abs(distance) / viewportScale);
-        return (float)Math.CopySign(saturation * halfExtent * amount, distance);
+        return (float)Math.CopySign(saturation, distance);
     }
 }

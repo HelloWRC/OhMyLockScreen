@@ -271,7 +271,11 @@ public sealed partial class ScenePresenter : UserControl, ISceneBlobContext, IDe
         Deactivate();
     }
 
-    private void OnWindowVisibilityChanged(object sender, VisibilityChangedEventArgs args) => UpdateBackgroundAudio();
+    private void OnWindowVisibilityChanged(object sender, VisibilityChangedEventArgs args)
+    {
+        UpdateBackgroundAudio();
+        SyncAccelerometerParallax();
+    }
 
     private void OnWindowClosed(object sender, CoreWindowEventArgs args)
     {
@@ -309,6 +313,7 @@ public sealed partial class ScenePresenter : UserControl, ISceneBlobContext, IDe
     private Task PlayUnlockAnimationCoreAsync()
     {
         IsDismissing = true;
+        SyncAccelerometerParallax();
         CancelEntranceAnimation();
         StopVideoIdleMonitoring();
         UpdateBackgroundAudio();
