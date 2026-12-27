@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 using Windows.System;
 using Windows.UI.ViewManagement;
 using Windows.UI.Xaml.Hosting;
+using OhMyLockScreen.Models.Display;
 using OhMyLockScreen.Views;
 using WinRT;
 
@@ -27,7 +28,7 @@ internal sealed partial class SceneWindow : IDisposable
     private static ushort _atom;
 
     private readonly DesktopWindowXamlSource _island = new();
-    private readonly DesktopSceneHost _view = new();
+    private readonly DesktopSceneHost _view;
     private readonly UISettings _uiSettings = new();
     private readonly DispatcherQueue? _queue = DispatcherQueue.GetForCurrentThread();
     private nint _hwnd;
@@ -37,12 +38,21 @@ internal sealed partial class SceneWindow : IDisposable
     private nint _smallIcon;
     private bool? _isDarkTitleBar;
     private bool _disposed;
+    private readonly bool _screenSaver;
+    private readonly nint _previewParent;
+    private DispatcherQueueTimer? _inputTimer;
+    private const uint WmDestroy = 2, WmSetCursor = 0x20, WmDisplayChange = 0x7E;
 
     internal Guid? SceneId => _view.SceneId;
+    internal bool IsClosed => _disposed;
     internal event Action? Closed;
 
-    internal SceneWindow()
+    internal SceneWindow(DisplayMonitorInfo? monitor = null, nint previewParent = 0)
     {
+        _screenSaver = monitor != null;
+        _previewParent = previewParent;
+        var preview = previewParent != 0 ? new ScreenSaverPreview() : null;
+        _view = preview?.SceneHost ?? new DesktopSceneHost();
         try
         {
             if (_atom == 0)
@@ -62,17 +72,22 @@ internal sealed partial class SceneWindow : IDisposable
             }
 
             const uint style = 0x00CF0000 | 0x02000000; // WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN
-            _hwnd = CreateWindowExW(0, ClassName, DefaultTitle, style, UseDefault, UseDefault,
-                UseDefault, UseDefault, 0, 0, Module, 0);
+            _hwnd = monitor == null
+                ? CreateWindowExW(0, ClassName, DefaultTitle, style, UseDefault, UseDefault,
+                    UseDefault, UseDefault, 0, 0, Module, 0)
+                : CreateScreenSaverWindow(monitor);
             if (_hwnd == 0) throw new Win32Exception(Marshal.GetLastWin32Error());
             Windows.Add(_hwnd, this);
-            ApplyWindowIcons();
-            ApplyTitleBarTheme();
-            _uiSettings.ColorValuesChanged += OnColorValuesChanged;
+            if (!_screenSaver)
+            {
+                ApplyWindowIcons();
+                ApplyTitleBarTheme();
+                _uiSettings.ColorValuesChanged += OnColorValuesChanged;
+            }
             AttachIsland();
             _view.FrameRateIndicator.HostWindow = _hwnd;
             _view.CloseRequested += RequestClose;
-            _island.Content = _view;
+            _island.Content = preview != null ? preview : _view;
             ResizeIsland();
         }
         catch
@@ -97,14 +112,69 @@ internal sealed partial class SceneWindow : IDisposable
         _child = child;
     }
 
-    internal async Task ShowAsync(Guid sceneId, CancellationToken token)
+    private nint CreateScreenSaverWindow(DisplayMonitorInfo monitor)
     {
+        const uint popup = 0x80000000, clipChildren = 0x02000000;
+        const uint topmostToolWindow = 0x88;
+        if (_previewParent != 0)
+        {
+            if (!GetClientRect(_previewParent, out var area)) throw new ArgumentException("无效的屏保预览窗口。");
+            return CreateWindowExW(0, ClassName, "", popup | clipChildren, 0, 0,
+                area.Right, area.Bottom, 0, 0, Module, 0);
+        }
+        return CreateWindowExW(topmostToolWindow, ClassName, "", popup | clipChildren,
+            monitor.Left, monitor.Top, monitor.Width, monitor.Height, 0, 0, Module, 0);
+    }
+
+    private void WatchInput()
+    {
+        // XAML 岛及嵌入的子窗口可能先处理输入，不依赖父窗口收到按键。
+        var input = new LastInputInfo { Size = (uint)Marshal.SizeOf<LastInputInfo>() };
+        if (!GetLastInputInfo(ref input))
+        {
+            RequestClose();
+            return;
+        }
+        var initial = input.Time;
+        _inputTimer = _queue!.CreateTimer();
+        _inputTimer.Interval = TimeSpan.FromMilliseconds(100);
+        _inputTimer.Tick += (_, _) =>
+        {
+            if (!_disposed && (!GetLastInputInfo(ref input) || input.Time != initial)) RequestClose();
+        };
+        _inputTimer.Start();
+    }
+
+    internal async Task ShowAsync(Guid? sceneId, CancellationToken token)
+    {
+        if (_previewParent != 0)
+        {
+            // AppContainer 无权在控制面板下直接创建子窗口，等启动器挂接后才显示。
+            var started = Environment.TickCount64;
+            while (GetParent(_hwnd) != _previewParent)
+            {
+                if (_disposed || Environment.TickCount64 - started > 5000)
+                {
+                    Dispose();
+                    return;
+                }
+                await Task.Delay(40, token);
+            }
+            if (GetClientRect(_previewParent, out var area))
+                SetWindowPos(_hwnd, 0, 0, 0, area.Right, area.Bottom, 0x34);
+        }
         if (IsIconic(_hwnd)) ShowWindow(_hwnd, 9);
-        else if (!IsWindowVisible(_hwnd)) ShowWindow(_hwnd, 5);
-        SetForegroundWindow(_hwnd);
+        else if (!IsWindowVisible(_hwnd)) ShowWindow(_hwnd, _previewParent == 0 ? 5 : 4);
+        if (_previewParent == 0) SetForegroundWindow(_hwnd);
+        if (_screenSaver && _previewParent == 0)
+        {
+            SetCursor(0);
+            WatchInput();
+        }
         _view.SetVisible(true);
-        await _view.ShowAsync(sceneId, token);
-        UpdateTitle();
+        if (sceneId == null) return;
+        await _view.ShowAsync(sceneId.Value, token, _screenSaver);
+        if (!_screenSaver) UpdateTitle();
     }
 
     private void UpdateTitle()
@@ -181,6 +251,15 @@ internal sealed partial class SceneWindow : IDisposable
         {
             switch (message)
             {
+                case WmSetCursor when window._screenSaver && window._previewParent == 0:
+                    SetCursor(0);
+                    return 1;
+                case WmDestroy when window._previewParent != 0:
+                    window._queue!.TryEnqueue(window.Dispose);
+                    break;
+                case WmDisplayChange when window._screenSaver && window._previewParent == 0:
+                    window.RequestClose();
+                    break;
                 case WmClose:
                     window.Dispose();
                     return 0;
@@ -191,11 +270,11 @@ internal sealed partial class SceneWindow : IDisposable
                 case WmShowWindow:
                     window._view.SetVisible(wParam != 0 && !IsIconic(hwnd));
                     break;
-                case WmSettingChange:
+                case WmSettingChange when !window._screenSaver:
                     if (lParam != 0 && string.Equals(Marshal.PtrToStringUni(lParam), "ImmersiveColorSet", StringComparison.Ordinal))
                         window.ApplyTitleBarTheme();
                     break;
-                case WmDpiChanged:
+                case WmDpiChanged when !window._screenSaver:
                     var box = *(Rect*)lParam;
                     SetWindowPos(hwnd, 0, box.Left, box.Top, box.Right - box.Left, box.Bottom - box.Top, 0x14);
                     window.ApplyWindowIcons((uint)(wParam & 0xFFFF));
@@ -228,6 +307,7 @@ internal sealed partial class SceneWindow : IDisposable
     {
         if (_disposed) return;
         _disposed = true;
+        _inputTimer?.Stop();
         _uiSettings.ColorValuesChanged -= OnColorValuesChanged;
         _view.CloseRequested -= RequestClose;
         _view.Dispose();
@@ -248,6 +328,19 @@ internal sealed partial class SceneWindow : IDisposable
     }
 
     private delegate nint WindowProcedure(nint window, uint message, nint wParam, nint lParam);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct LastInputInfo
+    {
+        public uint Size, Time;
+    }
+
+    [DllImport("user32")]
+    private static extern bool GetLastInputInfo(ref LastInputInfo info);
+    [DllImport("user32")]
+    private static extern nint SetCursor(nint cursor);
+    [DllImport("user32")]
+    private static extern nint GetParent(nint window);
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     private struct WindowClassEx

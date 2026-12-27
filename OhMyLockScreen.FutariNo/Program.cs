@@ -18,7 +18,7 @@ internal static partial class Program
                     return await EditorWindowRecovery.RunAsync(logging.CreateLogger(typeof(EditorWindowRecovery)));
                 }
             default:
-                return 2;
+                return await ScreenSaver.RunAsync(args);
         }
     }
 

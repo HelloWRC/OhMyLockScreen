@@ -186,7 +186,7 @@ public sealed class PluginCatalog(string localStatePath, ILogger? logger = null)
             }
         }
 
-        var lease = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+        var lease = File.Open(path, FileMode.OpenOrCreate, FileAccess.Read, FileShare.Read);
         try
         {
             _plugins.AddRange(ReadActive());

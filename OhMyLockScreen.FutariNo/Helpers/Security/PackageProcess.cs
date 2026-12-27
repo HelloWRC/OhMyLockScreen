@@ -90,7 +90,47 @@ internal static unsafe partial class PackageProcess
             throw new UnauthorizedAccessException("启动进程的包身份不匹配。");
         }
 
-        var entries = ReadCapabilities(process, package.FamilyName);
-        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join("\n", entries))));
+        return Fingerprint(ReadCapabilities(process, package.FamilyName));
     }
+
+    private static string Fingerprint(string[] entries) =>
+        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join("\n", entries))));
+
+    // 屏保冷启动没有 UWP 令牌可复制，只使用清单中场景所需的能力。
+    private static readonly Lazy<SecurityIdentifier[]> ScreenSaverSids = new(() =>
+        new[] { "internetClient", "picturesLibrary", "globalMediaControl", "bluetooth" }
+            .SelectMany(DeriveCapabilities).Distinct().ToArray());
+
+    internal static string ScreenSaverCapabilities(string family)
+    {
+        var package = AppContainerIdentity.DeriveAppContainerSid(family);
+        var entries = ScreenSaverSids.Value.Select(sid => $"{sid.Value} attributes=4")
+            .Append($"S-1-15-3-{package["S-1-15-2-".Length..]} attributes=4").ToArray();
+        Array.Sort(entries, StringComparer.Ordinal);
+        return Fingerprint(entries);
+    }
+
+    private static SecurityIdentifier[] DeriveCapabilities(string name)
+    {
+        Check(DeriveCapabilitySidsFromName(name, out var groups, out var groupCount, out var sids, out var count));
+        try
+        {
+            var result = new SecurityIdentifier[count];
+            for (var i = 0; i < count; i++) result[i] = new SecurityIdentifier(sids[i]);
+            return result;
+        }
+        finally
+        {
+            for (var i = 0; i < count; i++) LocalFree(sids[i]);
+            for (var i = 0; i < groupCount; i++) LocalFree(groups[i]);
+            LocalFree((nint)sids);
+            LocalFree((nint)groups);
+        }
+    }
+
+    [LibraryImport("kernelbase.dll", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
+    private static partial int DeriveCapabilitySidsFromName(string name, out nint* groups, out uint groupCount,
+        out nint* sids, out uint count);
+    [LibraryImport("kernel32.dll")]
+    private static partial nint LocalFree(nint memory);
 }

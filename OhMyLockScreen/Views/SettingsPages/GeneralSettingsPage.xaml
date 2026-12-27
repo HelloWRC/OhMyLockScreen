@@ -44,6 +44,18 @@
                     </toolkit:SettingsCard>
                     <toolkit:SettingsCard
                         Margin="{StaticResource SettingTopMargin}"
+                        Header="屏幕保护程序"
+                        Description="电脑空闲时显示当前锁屏场景。可在弹出的系统设置窗口中调整等待时间。">
+                        <toolkit:SettingsCard.HeaderIcon>
+                            <icons:FluentIcon Icon="Desktop" />
+                        </toolkit:SettingsCard.HeaderIcon>
+                        <Button
+                            Content="设为屏保"
+                            ToolTipService.ToolTip="替换当前屏保。等待时间为零时，Windows 可能将其改为 15 分钟。"
+                            Click="OnInstallScreenSaverClick" />
+                    </toolkit:SettingsCard>
+                    <toolkit:SettingsCard
+                        Margin="{StaticResource SettingTopMargin}"
                         Header="启用 Mica 背景"
                         Description="在桌面会话窗口中使用 Mica 背景材质；在不支持的系统上自动回退为纯色背景。">
                         <toolkit:SettingsCard.HeaderIcon>

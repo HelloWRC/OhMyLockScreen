@@ -2,7 +2,7 @@
 
 ## 构建环境与签名
 
-启动和打包项目为 `OhMyLockScreen.Uwp`。MSIX 仅声明 `App`，交付 UWP、Desktop 和 FutariNo 三个可执行文件及各自的运行时配置。两个启动器引用同一 `OhMyLockScreen.dll`，保持旧场景中的程序集标识。类库 XAML 位于 `ms-appx:///OhMyLockScreen/`，应用图片、许可证和清单资产保留包根相对路径。
+启动和打包项目为 `OhMyLockScreen.Uwp`。MSIX 仅声明 `App`，交付 UWP、Desktop 和 FutariNo 三个托管程序及各自的运行时配置，另随包交付按目标架构编译的[原生屏保启动器](app-lifecycle.md#windows-屏幕保护程序) `OhMyLockScreen.scr`。两个客户端引用同一 `OhMyLockScreen.dll`，保持旧场景中的程序集标识。类库 XAML 位于 `ms-appx:///OhMyLockScreen/`，应用图片、许可证和清单资产保留包根相对路径。
 
 - 构建需要 UWP / XAML 构建工具、对应 Windows SDK 与 VC++ 14 UWP 运行库 SDK，并沿用项目现有签名配置。
 - 主应用与 `NativeStackProbe` 还需要 Visual Studio 的 MSVC x86/x64 编译工具和 C++/WinRT 头文件。`NativeStack.targets` 按目标 RID 构建并打包原生 XAML 异常回调库 `OhMyLockScreen.NativeStack.dll`。

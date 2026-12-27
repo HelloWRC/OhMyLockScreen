@@ -30,7 +30,9 @@ internal sealed class DesktopCoordinator(ILogger<DesktopCoordinator> logger) : I
                 if (candidate.SessionId != editor.SessionId || candidate.HasExited) continue;
                 if (!string.Equals(candidate.MainModule?.FileName, Path.Combine(AppContext.BaseDirectory,
                         "OhMyLockScreen.Desktop.exe"), StringComparison.OrdinalIgnoreCase)) continue;
-                if (PackageProcess.Verify(candidate) != expected)
+                var capabilities = PackageProcess.Verify(candidate);
+                if (capabilities == PackageProcess.ScreenSaverCapabilities(Package.Current.Id.FamilyName)) continue;
+                if (capabilities != expected)
                     throw new UnauthorizedAccessException("现有桌面进程的权限与编辑器不符。");
                 return Process.GetProcessById(candidate.Id);
             }
@@ -98,6 +100,14 @@ internal sealed class DesktopCoordinator(ILogger<DesktopCoordinator> logger) : I
 
     private sealed class Commands(DesktopCoordinator owner, Process editor) : IDesktopHostRpc
     {
+        public Task<string?> InstallScreenSaverAsync(CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!new PluginAuthorizationDialog().IsDesktopUnlocked)
+                return Task.FromResult<string?>("请解锁后再设置屏幕保护程序。");
+            return Task.FromResult(ScreenSaver.Install());
+        }
+
         public async Task<string?> OpenDesktopAsync(Guid sceneId, CancellationToken cancellationToken)
         {
             if (sceneId == Guid.Empty) throw new ArgumentException("场景标识为空。");

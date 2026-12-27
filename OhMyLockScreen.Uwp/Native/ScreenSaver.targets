@@ -1,0 +1,31 @@
+<Project>
+  <PropertyGroup>
+    <_ScreenSaverSource>$(MSBuildThisFileDirectory)ScreenSaver.cpp</_ScreenSaverSource>
+    <_ScreenSaverResources>$(MSBuildThisFileDirectory)ScreenSaver.rc</_ScreenSaverResources>
+    <_ScreenSaverIconDir>$(MSBuildThisFileDirectory)..\..\OhMyLockScreen\Assets\Logos</_ScreenSaverIconDir>
+    <_ScreenSaverName>OhMyLockScreen.scr</_ScreenSaverName>
+  </PropertyGroup>
+
+  <Target Name="CompileScreenSaver"
+          Inputs="$(_ScreenSaverSource);$(_ScreenSaverResources);$(_ScreenSaverIconDir)\OhMyLockScreen.ico;$(MSBuildThisFileFullPath)"
+          Outputs="$(IntermediateOutputPath)$(_ScreenSaverName)">
+    <PropertyGroup>
+      <_ScreenSaverArch Condition="'$(RuntimeIdentifier)' == 'win-x64'">amd64</_ScreenSaverArch>
+      <_ScreenSaverArch Condition="'$(RuntimeIdentifier)' == 'win-x86'">amd64_x86</_ScreenSaverArch>
+    </PropertyGroup>
+    <Error Condition="'$(_ScreenSaverArch)' == ''" Text="Unsupported screen saver architecture $(RuntimeIdentifier)." />
+    <MakeDir Directories="$(IntermediateOutputPath)" />
+    <Exec WorkingDirectory="$(IntermediateOutputPath)"
+          Command="call &quot;$(VSInstallRoot)\VC\Auxiliary\Build\vcvarsall.bat&quot; $(_ScreenSaverArch) &amp;&amp; rc.exe /nologo /i &quot;$(_ScreenSaverIconDir)&quot; /fo ScreenSaver.res &quot;$(_ScreenSaverResources)&quot; &amp;&amp; cl.exe /nologo /std:c++20 /EHsc /O2 /MT /W4 &quot;$(_ScreenSaverSource)&quot; ScreenSaver.res user32.lib /link /SUBSYSTEM:WINDOWS /OUT:$(_ScreenSaverName)" />
+  </Target>
+
+  <Target Name="IncludeScreenSaver"
+          BeforeTargets="AssignTargetPaths;GetCopyToOutputDirectoryItems;ComputeFilesToPublish"
+          DependsOnTargets="CompileScreenSaver" Condition="'$(DesignTimeBuild)' != 'true'">
+    <ItemGroup>
+      <Content Include="$(IntermediateOutputPath)$(_ScreenSaverName)" Link="$(_ScreenSaverName)"
+               CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+      <FileWrites Include="$(IntermediateOutputPath)$(_ScreenSaverName);$(IntermediateOutputPath)ScreenSaver.obj;$(IntermediateOutputPath)ScreenSaver.res" />
+    </ItemGroup>
+  </Target>
+</Project>

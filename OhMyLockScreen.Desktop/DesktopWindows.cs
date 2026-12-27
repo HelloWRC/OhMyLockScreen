@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging;
 using OhMyLockScreen.Core;
 using OhMyLockScreen.Core.Abstractions.Services.Rpc;
+using OhMyLockScreen.Services.Display;
 using Windows.System;
 
 namespace OhMyLockScreen.Desktop;
@@ -24,6 +25,57 @@ internal sealed class DesktopWindows : IDesktopClientRpc, IDisposable
     }
 
     internal Task Completion => _finished.Task;
+
+    // 控制面板的 /p 可以在 Windows 启动 /s 时仍然存活。
+    internal static string InstanceName(string family, nint? saverParent) => saverParent switch
+    {
+        null => $@"Local\{family}.Desktop",
+        0 => $@"Local\{family}.ScreenSaver",
+        _ => $@"Local\{family}.ScreenSaverPreview"
+    };
+
+    internal async Task ShowScreenSaverAsync(IMonitorSceneBindingService bindings, nint parent)
+    {
+        var monitors = bindings.GetMonitors();
+        var scenes = bindings.ResolveAllMonitorScenes(monitors);
+        using var exit = new CancellationTokenSource();
+        var loads = new List<Task>();
+        foreach (var monitor in monitors)
+        {
+            if (parent != 0 && !monitor.IsPrimary) continue;
+            var window = new SceneWindow(monitor, parent);
+            _windows.Add(monitor.DeviceName, window);
+            window.Closed += () =>
+            {
+                _windows.Remove(monitor.DeviceName);
+                _finished.TrySetResult();
+            };
+            var id = scenes[monitor.DeviceName];
+            loads.Add(ShowMonitorAsync(window, id == Guid.Empty ? null : id, parent != 0, exit.Token));
+        }
+        if (loads.Count == 0) throw new InvalidOperationException("未找到活动显示器。");
+        await Completion;
+        exit.Cancel();
+        CloseAll();
+        await Task.WhenAll(loads);
+    }
+
+    private static async Task ShowMonitorAsync(SceneWindow window, Guid? id, bool preview, CancellationToken token)
+    {
+        try
+        {
+            await window.ShowAsync(id, token);
+            if (!window.IsClosed)
+                IAppHost.TryGetService<ILogger<DesktopWindows>>()?.LogInformation(
+                    "屏保窗口就绪，进程 {Pid}，预览 {Preview}，已加载场景 {HasScene}",
+                    Environment.ProcessId, preview, window.SceneId.HasValue);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested || window.IsClosed) { }
+        catch (Exception error)
+        {
+            IAppHost.TryGetService<ILogger<DesktopWindows>>()?.LogError(error, "屏保场景加载失败");
+        }
+    }
 
     public Task<string?> ShowPreviewAsync(Guid sceneId, CancellationToken cancellationToken) =>
         ShowAsync(Preview, sceneId, cancellationToken);
@@ -61,7 +113,7 @@ internal sealed class DesktopWindows : IDesktopClientRpc, IDisposable
     public Task ClosePreviewHostAsync(CancellationToken cancellationToken) =>
         DispatchAsync(() =>
         {
-            foreach (var window in _windows.Values.ToArray()) window.Dispose();
+            CloseAll();
             _finished.TrySetResult();
             return Task.FromResult(true);
         }, cancellationToken);
@@ -94,9 +146,14 @@ internal sealed class DesktopWindows : IDesktopClientRpc, IDisposable
         }
     }
 
+    private void CloseAll()
+    {
+        foreach (var window in _windows.Values.ToArray()) window.Dispose();
+    }
+
     public void Dispose()
     {
         _startup.Dispose();
-        foreach (var window in _windows.Values.ToArray()) window.Dispose();
+        CloseAll();
     }
 }

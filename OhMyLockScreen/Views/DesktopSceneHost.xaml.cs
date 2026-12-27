@@ -5,6 +5,7 @@ using OhMyLockScreen.Services;
 using OhMyLockScreen.Services.Plugins;
 using OhMyLockScreen.Services.Scene;
 using OhMyLockScreen.Shared.Controls.Scene;
+using OhMyLockScreen.Shared.Models.Scene;
 using Windows.System;
 using Windows.UI.Core;
 using Windows.UI.Xaml;
@@ -46,7 +47,7 @@ public sealed partial class DesktopSceneHost : UserControl, IDisposable
         if (_current.Content is ScenePresenter presenter) presenter.SetDesktopVisibility(visible);
     }
 
-    internal async Task ShowAsync(Guid id, CancellationToken token)
+    internal async Task ShowAsync(Guid id, CancellationToken token, bool screenSaver = false)
     {
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(_closed.Token, token);
         lifetime.CancelAfter(TimeSpan.FromSeconds(12));
@@ -56,6 +57,7 @@ public sealed partial class DesktopSceneHost : UserControl, IDisposable
         {
             var scene = _scenes.Load(id);
             var presenter = (ScenePresenter)((DataTemplate)Resources["SceneTemplate"]).LoadContent();
+            presenter.ShowSystemBackgroundPreview = screenSaver && scene.Background.Mode == BackgroundMode.None;
             presenter.SetDesktopVisibility(false);
             presenter.Scene = scene;
             var loaded = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -74,7 +76,7 @@ public sealed partial class DesktopSceneHost : UserControl, IDisposable
                 await loaded.Task.WaitAsync(lifetime.Token);
                 await presenter.WaitForBackgroundReadyAsync().WaitAsync(lifetime.Token);
                 lifetime.Token.ThrowIfCancellationRequested();
-                if (failure != null) throw new InvalidDataException(failure);
+                if (failure != null && !screenSaver) throw new InvalidDataException(failure);
             }
             finally
             {
@@ -88,7 +90,7 @@ public sealed partial class DesktopSceneHost : UserControl, IDisposable
             presenter.DismissalRequested += OnDismissal;
             presenter.SetDesktopVisibility(_visible);
             pending.Opacity = 1;
-            pending.IsHitTestVisible = true;
+            pending.IsHitTestVisible = !screenSaver;
         }
         catch
         {

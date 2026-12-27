@@ -31,6 +31,28 @@ Desktop 使用 Win32 消息循环和系统 XAML Islands。窗口的显隐、激�
 
 两个客户端都必须处于本包 AppContainer 中。FutariNo 从核验过的 UWP 进程读取能力，排除创建容器时由系统补入的本包能力 SID。Desktop 在初始化插件前校验实际身份和能力，失败时不得退回普通全信任启动。详见 [ADR-0008](../adr/0008-desktop-scene-lifetime.md)。
 
+## Windows 屏幕保护程序
+
+用户在「通用」中选择「设为屏保」时，FutariNo 将包内原生启动器安装到 `LocalState\OhMyLockScreen.scr`，再以该路径调用 `desk.cpl,InstallScreenSaver`。系统设置能识别这个文件并显示 OhMyLockScreen，无需新增注册表虚拟化排除项。含空格的路径必须先取得无空格的短路径，否则拒绝安装。
+
+启动器按当前用户 WindowsApps 下的 `omls-screensaver.exe` 执行别名调用包内 FutariNo，避免绑定版本化的安装目录。别名停用时需先在 Windows 设置中重新启用。正常卸载时启动器随应用数据清理，保留数据的开发部署会保留该文件。删除文件与清除系统屏保选择是两个独立操作。
+
+- `/s` 在系统指定的桌面启动独立的 Desktop 实例，按锁屏的显示器绑定加载已保存场景。未绑定的副屏保留黑底。检测到会话输入或显示器配置变化即关闭全部屏保窗口。启动器等待子进程退出，恢复登录由 Windows 负责。
+- `/p HWND` 在指定窗口预览主屏场景。预览的逻辑高度固定为 1080，逻辑宽度按预览区实际宽高比计算，整幅画面等比缩放至铺满预览区。全屏屏保和普通桌面窗口仍按各自的实际尺寸排版。AppContainer 直接跨进程创建子窗口可能返回拒绝访问，FutariNo 仅挂接自己创建的 Desktop 进程中的场景窗口。原生启动器等待别名进程退出时仍需处理窗口消息，否则控制面板可能等待约 5 秒才显示预览。关闭预览容器不影响编辑器的桌面预览。
+- `/c`、`/c:HWND` 和无参数启动均打开包内主应用。
+
+控制面板保持打开时，Windows 仍可能因空闲而启动全屏屏保。桌面场景窗口、控制面板预览和全屏屏保分别使用独立的单实例锁。后两者拥有相同的 AppContainer 能力，FutariNo 按已核验的客户端进程区分它们的连接和资源，任一退出都不影响另一方。
+
+### 屏保桌面的兼容性验证
+
+[独立测试包](../../tests/ScreenSaverAliasProbe)在 Windows 11 26300.10251、未启用恢复登录保护时验证了以下行为。
+
+- 将应用执行别名的完整路径写入 `SCRNSAVE.EXE` 后，空闲超时由 `winlogon.exe` 在 `Screen-saver` 桌面以 `/s` 启动包内全信任进程。它创建的同包 AppContainer 子进程继承该桌面，能通过 `WindowsXamlManager` 和 `DesktopWindowXamlSource` 加载 XAML 并更新屏幕像素。测试未加载正式应用的场景或插件。
+- 包内全信任进程直接写入 `HKCU\Control Panel\Desktop` 时，默认虚拟化下包内回读成功，包外看不到更改。对该键单独声明 `virtualization:ExcludedKey` 后，包外能读到屏保路径、超时和启用状态。单写注册表后当前会话仍保留原超时，调用 `SystemParametersInfoW` 设置超时并启用后才触发屏保。
+- 默认虚拟化下，包内全信任进程通过 `CreateProcessW` 调用 [`rundll32.exe desk.cpl,InstallScreenSaver`](https://learn.microsoft.com/windows/win32/devnotes/scrnsave-exe) 安装真实 `.scr` 或应用执行别名时，实测 `rundll32.exe` 没有包身份。包外可见路径和启用状态，原超时为 0 时变为 900 秒。命令弹出系统屏保设置，直接关闭窗口后写入仍保留。
+- 对同一条不含空格的 `.exe` 别名路径，带引号时引号被原样写入，未观察到空闲启动。不带引号时系统写入与 `GetShortPathNameW` 一致的 8.3 短路径，空闲启动及 AppContainer 内 XAML 绘制均通过。两种情况下系统屏保下拉框都显示“（无）”。未验证路径含空格、无短文件名或包更新后的行为。
+- 在同一系统上用进程内隔离的当前用户配置加载 `desk.cpl`，面板还会列出当前 `SCRNSAVE.EXE` 所在目录的其他 `.scr`。同目录、同名、内容相同的两个文件中，配置指向 `.scr` 时选中对应条目，指向 `.exe` 时即使有同名 `.scr` 仍选中“（无）”。应用执行别名的长、短路径结果一致。面板选中项不能用来判断别名是否已设置，需单独核对当前屏保路径及会话启用状态。
+
 ## 导航结构与设置页
 
 - 桌面首次使用引导（`OobePage`）由 `Settings.IsOobeCompleted` 控制，旧配置缺少该字段时也会进入引导。重复激活保留当前步骤，退出后未完成的引导从欢迎页重来。通用设置中的「重新开始」会重置完成状态。锁屏视图始终独立进入 `MainPage`。

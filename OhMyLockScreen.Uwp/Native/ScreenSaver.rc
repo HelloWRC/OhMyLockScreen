@@ -1,0 +1,6 @@
+100 ICON "OhMyLockScreen.ico"
+
+STRINGTABLE
+BEGIN
+    1 "OhMyLockScreen"
+END

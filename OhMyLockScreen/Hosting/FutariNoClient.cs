@@ -15,11 +15,12 @@ namespace OhMyLockScreen.Hosting;
 
 internal static class FutariNoServiceCollectionExtensions
 {
-    public static IServiceCollection AddFutariNo(this IServiceCollection services)
+    public static IServiceCollection AddFutariNo(this IServiceCollection services, bool screenSaver = false)
     {
         services.AddSingleton<FutariNoLaunchMonitor>();
         services.AddTransient<ApplicationSession>();
-        return services.AddHostedService<FutariNoClient>();
+        return services.AddHostedService(provider =>
+            ActivatorUtilities.CreateInstance<FutariNoClient>(provider, screenSaver));
     }
 }
 
@@ -48,7 +49,8 @@ internal sealed class ApplicationSession : IApplicationSessionRpc
 internal sealed class FutariNoClient(
     RpcConnection connection,
     FutariNoLaunchMonitor monitor,
-    IServiceProvider services) : IHostedService, IDisposable
+    IServiceProvider services,
+    bool screenSaver) : IHostedService, IDisposable
 {
     public Task StartAsync(CancellationToken cancellationToken)
     {
@@ -91,7 +93,9 @@ internal sealed class FutariNoClient(
         var directory = Path.Combine(ApplicationData.Current.LocalFolder.Path, FutariNoStartup.DirectoryName);
         Directory.CreateDirectory(directory);
         var desktop = services.GetService<IDesktopClientRpc>();
-        var extension = desktop == null ? FutariNoStartup.RequestExtension : FutariNoStartup.DesktopRequestExtension;
+        var extension = desktop == null || screenSaver
+            ? FutariNoStartup.RequestExtension
+            : FutariNoStartup.DesktopRequestExtension;
         var request = Path.Combine(directory, $"{startup.SessionId:N}{extension}");
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(FutariNoStartup.Timeout);
@@ -112,7 +116,7 @@ internal sealed class FutariNoClient(
             await pipe.WaitForConnectionAsync(token).ConfigureAwait(false);
             session = connection.CreateSession(pipe);
             session.AddTarget<IApplicationSessionRpc>(application);
-            if (desktop != null) session.AddTarget(desktop);
+            if (desktop != null && !screenSaver) session.AddTarget(desktop);
             session.AddPluginTargets(services);
             session.StartListening();
             await Task.WhenAny(application.Ready, session.Completion).WaitAsync(token).ConfigureAwait(false);

@@ -1,7 +1,9 @@
 using Microsoft.Extensions.Logging.Abstractions;
 using OhMyLockScreen.Core.Plugins;
 using OhMyLockScreen.Desktop;
+using OhMyLockScreen.Models.Display;
 using OhMyLockScreen.Services;
+using OhMyLockScreen.Services.Display;
 using OhMyLockScreen.Services.Scene;
 using Windows.Storage;
 
@@ -9,6 +11,17 @@ internal static class DesktopLifecycleTests
 {
     internal static async Task RunAsync(Func<string, Func<Task>, Task> run)
     {
+        await run("An embedded screen saver preview cannot block the full-screen instance", () =>
+        {
+            var family = $"test-{Guid.NewGuid():N}";
+            using var preview = new Mutex(false, DesktopWindows.InstanceName(family, 42), out var previewStarted);
+            using var full = new Mutex(false, DesktopWindows.InstanceName(family, 0), out var fullStarted);
+            using var desktop = new Mutex(false, DesktopWindows.InstanceName(family, null), out var desktopStarted);
+            using var duplicate = new Mutex(false, DesktopWindows.InstanceName(family, 0), out var duplicateStarted);
+            Check(previewStarted && fullStarted && desktopStarted && !duplicateStarted);
+            return Task.CompletedTask;
+        });
+
         await run("Preview always addresses its own window, even if another window shows the same scene", async () =>
         {
             SceneWindow.Created.Clear();
@@ -31,6 +44,40 @@ internal static class DesktopLifecycleTests
             Check(SceneWindow.Created.Count == 3 && display.SceneId == b);
             await windows.ClosePreviewHostAsync(default);
             Check(windows.Completion.IsCompletedSuccessfully && SceneWindow.Created.All(w => w.ClosedByHost));
+        });
+
+        await run("Screen saver follows monitor assignments, covers blank displays and closes all windows together", async () =>
+        {
+            var root = ApplicationData.Current.LocalFolder.Path;
+            using var settings = new SettingsService(NullLogger<SettingsService>.Instance, Path.Combine(root, "Settings.json"));
+            await settings.LoadSettingsAsync();
+            using var scenes = new SceneService(settings, NullLogger<SceneService>.Instance, root);
+            scenes.Initialize();
+            var primary = scenes.ActiveSceneId;
+            var other = scenes.Create("Secondary").SceneId;
+            var topology = new MultiMonitorBindingTests.FakeDisplayTopologyService(
+                Monitor(1), Monitor(2), Monitor(3));
+            using var bindings = new MonitorSceneBindingService(settings, scenes, topology);
+            bindings.SetMonitorScene(topology.GetMonitors()[1], other);
+            SceneWindow.Created.Clear();
+            using var windows = new DesktopWindows(new Windows.System.DispatcherQueue());
+            var running = windows.ShowScreenSaverAsync(bindings, 0);
+            Check(!running.IsCompleted && SceneWindow.Created.Count == 3);
+            Check(SceneWindow.Created[0].SceneId == primary && SceneWindow.Created[1].SceneId == other);
+            Check(SceneWindow.Created[2].History.Count == 0);
+            SceneWindow.Created[1].Dispose();
+            await running.WaitAsync(TimeSpan.FromSeconds(2));
+            Check(SceneWindow.Created.All(window => window.IsClosed));
+
+            SceneWindow.Created.Clear();
+            using var preview = new DesktopWindows(new Windows.System.DispatcherQueue());
+            var embedded = preview.ShowScreenSaverAsync(bindings, 42);
+            Check(SceneWindow.Created.Single() is { Parent: 42 } window && window.SceneId == primary);
+            SceneWindow.Created.Single().Dispose();
+            await embedded.WaitAsync(TimeSpan.FromSeconds(2));
+
+            static DisplayMonitorInfo Monitor(int index) => new(index, $"DISPLAY{index}", index, "", index == 1,
+                0, 0, 1920, 1080, 96, 96, new MonitorIdentity { DevicePath = $"monitor-{index}" });
         });
 
         await run("Desktop reads saved snapshots without creating backups or updating editor settings", async () =>
@@ -118,16 +165,22 @@ namespace OhMyLockScreen.Desktop
     {
         internal static List<SceneWindow> Created { get; } = [];
         internal List<Guid> History { get; } = [];
-        internal Guid? SceneId => History.LastOrDefault();
+        internal Guid? SceneId => History.Count == 0 ? null : History[^1];
+        internal bool IsClosed => ClosedByHost;
+        internal nint Parent { get; }
         internal bool ClosedByHost { get; private set; }
         internal event Action? Closed;
 
-        internal SceneWindow() => Created.Add(this);
+        internal SceneWindow(DisplayMonitorInfo? monitor = null, nint previewParent = 0)
+        {
+            Parent = previewParent;
+            Created.Add(this);
+        }
 
-        internal Task ShowAsync(Guid sceneId, CancellationToken token)
+        internal Task ShowAsync(Guid? sceneId, CancellationToken token)
         {
             if (sceneId == Guid.Empty) throw new InvalidDataException();
-            History.Add(sceneId);
+            if (sceneId.HasValue) History.Add(sceneId.Value);
             return Task.CompletedTask;
         }
 

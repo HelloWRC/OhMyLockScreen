@@ -82,6 +82,7 @@
   </Target>
   <Import Project="..\OhMyLockScreen\GenerateDependenciesManifest.targets" />
   <Import Project="..\OhMyLockScreen\Native\NativeStack.targets" />
+  <Import Project="Native\ScreenSaver.targets" />
   <Target Name="CollectDesktopLauncher" BeforeTargets="IncludeFutariNoPublishFiles" Condition="'$(DesignTimeBuild)' != 'true'">
     <MSBuild Projects="../OhMyLockScreen.Desktop/OhMyLockScreen.Desktop.csproj"
              Targets="GetDesktopLauncherFiles" Properties="Configuration=$(Configuration);Platform=$(Platform)"

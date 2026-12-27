@@ -18,7 +18,7 @@ using Windows.UI.Xaml.Controls;
 
 internal static class MultiMonitorBindingTests
 {
-    private sealed class FakeDisplayTopologyService : IDisplayTopologyService
+    internal sealed class FakeDisplayTopologyService : IDisplayTopologyService
     {
         private IReadOnlyList<DisplayMonitorInfo> _monitors;
 

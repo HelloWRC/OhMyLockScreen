@@ -7,6 +7,7 @@ using OhMyLockScreen.Models.Mcp;
 using OhMyLockScreen.Models.Update;
 using OhMyLockScreen.Services;
 using OhMyLockScreen.Core;
+using OhMyLockScreen.Core.Abstractions.Services.Rpc;
 using OhMyLockScreen.Shared.Abstractions.Controls;
 using OhMyLockScreen.Shared.Attributes;
 using OhMyLockScreen.Shared.Controls.UI;
@@ -317,6 +318,27 @@ public sealed partial class GeneralSettingsPage : SettingsPageBase
         finally
         {
             _isConfirmingMcpEnable = false;
+        }
+    }
+
+    private async void OnInstallScreenSaverClick(object sender, RoutedEventArgs args)
+    {
+        var dispatcher = Dispatcher;
+        var button = (Button)sender;
+        button.IsEnabled = false;
+        try
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+            var error = await IAppHost.GetRequiredService<IDesktopHostRpc>().InstallScreenSaverAsync(timeout.Token);
+            if (error != null) DispatchIfLoaded(() => this.ShowErrorToast(error));
+        }
+        catch (Exception error)
+        {
+            DispatchIfLoaded(() => this.ShowErrorToast("无法设置屏幕保护程序", error));
+        }
+        finally
+        {
+            await dispatcher.RunAsync(CoreDispatcherPriority.Normal, () => button.IsEnabled = true);
         }
     }
 

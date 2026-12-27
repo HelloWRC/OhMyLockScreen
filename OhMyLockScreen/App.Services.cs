@@ -70,7 +70,7 @@ public sealed partial class App
 
     private static IHost CreateHost() => BuildHost(null);
 
-    internal static IHost BuildHost(IDesktopClientRpc? desktop)
+    internal static IHost BuildHost(IDesktopClientRpc? desktop, bool screenSaver = false)
     {
         var hostCreateStart = Stopwatch.GetTimestamp();
         var polyStart = Stopwatch.GetTimestamp();
@@ -90,7 +90,7 @@ public sealed partial class App
                 logging.AddFilter<FileLoggerProvider>(null, FileLoggerProvider.MinimumLevel);
                 logging.Services.AddSingleton<ILoggerProvider>(_ => fileLogger);
             })
-            .ConfigureServices(services => ConfigureServices(services, desktop))
+            .ConfigureServices(services => ConfigureServices(services, desktop, screenSaver))
             .ConfigureServices((context, services) => ConfigurePlugins(context, services, fileLogger, desktop != null));
 
         try
@@ -184,13 +184,13 @@ public sealed partial class App
         services.AddSettingsPage<PluginsSettingsPage>();
     }
 
-    private static void ConfigureServices(IServiceCollection services, IDesktopClientRpc? desktop)
+    private static void ConfigureServices(IServiceCollection services, IDesktopClientRpc? desktop, bool screenSaver)
     {
         services.AddWeatherIconTemplate(WeatherIconIds.Lucide, "Lucide（默认）", "LucideWeatherIconTemplate");
         services.AddWeatherIconTemplate(WeatherIconIds.FluentDesign, "Fluent Design", "FluentDesignWeatherIconTemplate");
         services.AddWeatherIconTemplate(WeatherIconIds.SimpleText, "纯文本", "SimpleTextWeatherIconTemplate");
         services.AddSingleton<IHostLifetime, UwpHostLifetime>();
-        services.AddFutariNo();
+        services.AddFutariNo(screenSaver);
         if (desktop != null) services.AddSingleton(desktop);
         else ConfigureEditorServices(services);
         services.AddRpcService<IAudioSpectrumRpc>();

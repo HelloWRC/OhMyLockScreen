@@ -7,6 +7,7 @@ namespace OhMyLockScreen.Core.Abstractions.Services.Rpc;
 [JsonRpcContract, GenerateShape(IncludeMethods = MethodShapeFlags.PublicInstance)]
 public partial interface IDesktopHostRpc
 {
+    Task<string?> InstallScreenSaverAsync(CancellationToken cancellationToken);
     Task<string?> OpenDesktopAsync(Guid sceneId, CancellationToken cancellationToken);
     Task<Guid?> PrepareDesktopRestartAsync(CancellationToken cancellationToken);
 }

@@ -13,6 +13,7 @@ using OhMyLockScreen.Core.Services.Rpc;
 using OhMyLockScreen.FutariNo.Helpers.Security;
 using OhMyLockScreen.FutariNo.Services.Audio;
 using OhMyLockScreen.Services.Audio;
+using Windows.ApplicationModel;
 using Windows.Storage;
 
 namespace OhMyLockScreen.FutariNo.Hosting;
@@ -21,7 +22,14 @@ internal sealed class ClientSessions(IServiceProvider services, ILogger logger) 
 {
     private readonly RpcConnection _connection = services.GetRequiredService<RpcConnection>();
     private readonly DesktopCoordinator _desktop = services.GetRequiredService<DesktopCoordinator>();
-    private readonly Dictionary<bool, Client> _clients = [];
+    internal enum Role
+    {
+        Editor,
+        Desktop,
+        ScreenSaver
+    }
+
+    private readonly Dictionary<(Role Role, int ProcessId), Client> _clients = [];
 
     private sealed record Client(Process Process, IServiceScope Scope, RpcSession Session, AudioSpectrumHost Audio)
         : IDisposable
@@ -35,7 +43,7 @@ internal sealed class ClientSessions(IServiceProvider services, ILogger logger) 
         }
     }
 
-    internal static Process VerifyClient(int pid, out bool desktop)
+    internal static Process VerifyClient(int pid, out Role role)
     {
         var process = Process.GetProcessById(pid);
         try
@@ -44,10 +52,13 @@ internal sealed class ClientSessions(IServiceProvider services, ILogger logger) 
             var image = process.MainModule?.FileName;
             bool IsImage(string name) => string.Equals(image, Path.Combine(AppContext.BaseDirectory, name),
                 StringComparison.OrdinalIgnoreCase);
-            desktop = IsImage("OhMyLockScreen.Desktop.exe");
+            var desktop = IsImage("OhMyLockScreen.Desktop.exe");
             if (process.SessionId != self.SessionId || (!desktop && !IsImage("OhMyLockScreen.Uwp.exe")))
                 throw new UnauthorizedAccessException("应用进程身份不匹配。");
-            PackageProcess.Verify(process);
+            var capabilities = PackageProcess.Verify(process);
+            role = desktop ? Role.Desktop : Role.Editor;
+            if (desktop && capabilities == PackageProcess.ScreenSaverCapabilities(Package.Current.Id.FamilyName))
+                role = Role.ScreenSaver;
             return process;
         }
         catch
@@ -60,17 +71,19 @@ internal sealed class ClientSessions(IServiceProvider services, ILogger logger) 
     internal async Task AttachAsync(AppContainerPipe pipes, FutariNoStartup startup,
         NamedPipeClientStream stream, CancellationToken token)
     {
-        var process = VerifyClient(startup.ProcessId, out var desktop);
+        var process = VerifyClient(startup.ProcessId, out var role);
         var client = new Client(process, services.CreateScope(), _connection.CreateClientSession(stream),
             new AudioSpectrumHost(services.GetRequiredService<AudioSpectrumService>(), pipes));
         try
         {
             RetireClosed();
-            if (_clients.ContainsKey(desktop))
+            // 屏保预览与全屏的权限相同，按核验过的进程隔离连接，其他角色仍只允许一个客户端。
+            var key = (role, role == Role.ScreenSaver ? process.Id : 0);
+            if (_clients.ContainsKey(key))
                 throw new InvalidOperationException("该客户端仍有活动会话。");
 
             var session = client.Session;
-            if (!desktop)
+            if (role == Role.Editor)
             {
                 session.AddTarget(services.GetRequiredService<ILockScreenProviderRpc>());
                 session.AddTarget(services.GetRequiredService<ILockScreenUnlockRpc>());
@@ -86,10 +99,10 @@ internal sealed class ClientSessions(IServiceProvider services, ILogger logger) 
             if (!await application.ConfirmSessionAsync(startup.SessionId, startup.Proof, token).WaitAsync(token))
                 throw new UnauthorizedAccessException("客户端拒绝了会话。");
 
-            if (desktop) _desktop.Attach(process, session);
-            else _connection.SetPrimaryClient(session);
-            _clients.Add(desktop, client);
-            logger.LogInformation("{Role} 会话已就绪，进程 {Pid}", desktop ? "Desktop" : "UWP", process.Id);
+            if (role == Role.Desktop) _desktop.Attach(process, session);
+            if (role == Role.Editor) _connection.SetPrimaryClient(session);
+            _clients.Add(key, client);
+            logger.LogInformation("{Role} 会话已就绪，进程 {Pid}", role, process.Id);
         }
         catch
         {
@@ -147,13 +160,13 @@ internal sealed class ClientSessions(IServiceProvider services, ILogger logger) 
 
     private void RetireClosed()
     {
-        foreach (var (desktop, client) in _clients.ToArray())
+        foreach (var (key, client) in _clients.ToArray())
         {
             if (!client.Session.Completion.IsCompleted && !client.Process.HasExited) continue;
-            _clients.Remove(desktop);
-            if (desktop) _desktop.Detach(client.Session);
-            else _connection.SetPrimaryClient(null);
-            logger.LogInformation("会话已结束，进程 {Pid}", client.Process.Id);
+            _clients.Remove(key);
+            if (key.Role == Role.Desktop) _desktop.Detach(client.Session);
+            if (key.Role == Role.Editor) _connection.SetPrimaryClient(null);
+            logger.LogInformation("{Role} 会话已结束，进程 {Pid}", key.Role, client.Process.Id);
             client.Dispose();
         }
     }

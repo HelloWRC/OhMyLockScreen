@@ -44,12 +44,18 @@ internal static partial class Program
             using var timeout = new CancellationTokenSource(FutariNoStartup.Timeout);
             logger.LogInformation("FutariNo {Version} 启动，进程 ID {ProcessId}", IAppHost.AppVersionLong, Environment.ProcessId);
             var pipes = new AppContainerPipe(logging.CreateLogger<AppContainerPipe>());
-            var (startup, stream) = await pipes.AcceptStartupAsync(timeout.Token)
-                ?? throw new IOException("未找到有效的应用会话启动请求。");
+            // 屏保启动器同时创建 Desktop 和服务宿主，请求可能稍后才到达。
+            var incoming = await pipes.AcceptStartupAsync(timeout.Token);
+            while (incoming == null)
+            {
+                await Task.Delay(100, timeout.Token);
+                incoming = await pipes.AcceptStartupAsync(timeout.Token);
+            }
+            var (startup, stream) = incoming.Value;
             await using var pipe = stream;
-            using var origin = ClientSessions.VerifyClient(startup.ProcessId, out var desktop);
-            if (desktop) throw new UnauthorizedAccessException("只有 UWP 客户端能启动服务宿主。");
-            using var existing = DesktopCoordinator.FindExisting(origin);
+            using var origin = ClientSessions.VerifyClient(startup.ProcessId, out var role);
+            if (role == ClientSessions.Role.Desktop) throw new UnauthorizedAccessException("桌面预览不能启动服务宿主。");
+            using var existing = role == ClientSessions.Role.Editor ? DesktopCoordinator.FindExisting(origin) : null;
             var started = origin.StartTime.ToUniversalTime().Ticks;
             if (existing != null) started = Math.Min(started, existing.StartTime.ToUniversalTime().Ticks);
             plugins = PreparePlugins(started, logging, timeout.Token);

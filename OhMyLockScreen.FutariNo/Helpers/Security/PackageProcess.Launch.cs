@@ -2,6 +2,8 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Security.Principal;
+using Microsoft.Win32.SafeHandles;
+using OhMyLockScreen.Core.Models.Rpc;
 
 namespace OhMyLockScreen.FutariNo.Helpers.Security;
 
@@ -56,10 +58,44 @@ internal static unsafe partial class PackageProcess
                 var id = new SecurityIdentifier(sourceEntries[i].Sid).Value;
                 if (id != implicitSid) selected[length++] = sourceEntries[i];
             }
-            return StartRestricted(family, (nint)selected, length, expectedCapabilities);
+            using var process = StartRestricted(family, (nint)selected, length, expectedCapabilities, out var pid);
+            return pid;
         });
 
-    private static uint StartRestricted(string family, nint allowed, uint count, string expectedCapabilities)
+    internal static SafeProcessHandle StartScreenSaver(string family, nint previewParent)
+    {
+        var sids = ScreenSaverSids.Value;
+        var bytes = new byte[sids.Sum(sid => sid.BinaryLength)];
+        fixed (byte* buffer = bytes)
+        {
+            var entries = stackalloc SidAndAttributes[sids.Length];
+            var offset = 0;
+            for (var i = 0; i < sids.Length; i++)
+            {
+                sids[i].GetBinaryForm(bytes, offset);
+                entries[i] = new() { Sid = (nint)(buffer + offset), Attributes = 4 };
+                offset += sids[i].BinaryLength;
+            }
+            return StartRestricted(family, (nint)entries, (uint)sids.Length, $"--screensaver {previewParent}", out _);
+        }
+    }
+
+    internal static void StartServiceHost()
+    {
+        // 服务可能比屏保存活更久，后续编辑器预览和对话框必须留在用户桌面。
+        var directory = AppContext.BaseDirectory;
+        var executable = Path.Combine(directory, "OhMyLockScreen.FutariNo.exe");
+        fixed (char* desktop = @"WinSta0\Default")
+        fixed (char* command = $"\"{executable}\" {FutariNoStartup.Argument}\0".ToCharArray())
+        {
+            var startup = new StartupInfoEx { Size = (uint)(sizeof(StartupInfoEx) - IntPtr.Size), Desktop = (nint)desktop };
+            Check(CreateProcessW(executable, (nint)command, 0, 0, 0, 0, 0, directory, ref startup, out var child));
+            CloseHandle(child.Thread);
+            CloseHandle(child.Process);
+        }
+    }
+
+    private static SafeProcessHandle StartRestricted(string family, nint allowed, uint count, string arguments, out uint pid)
     {
         const nuint SecurityAttribute = 0x20009;
         const uint ExtendedStartupInfoPresent = 0x80000;
@@ -82,13 +118,13 @@ internal static unsafe partial class PackageProcess
                     var startup = new StartupInfoEx { Size = (uint)sizeof(StartupInfoEx), Attributes = list };
                     var directory = AppContext.BaseDirectory;
                     var executable = Path.Combine(directory, "OhMyLockScreen.Desktop.exe");
-                    fixed (char* command = $"\"{executable}\" {expectedCapabilities}\0".ToCharArray())
+                    fixed (char* command = $"\"{executable}\" {arguments}\0".ToCharArray())
                     {
                         Check(CreateProcessW(executable, (nint)command, 0, 0, 0, ExtendedStartupInfoPresent,
                             0, directory, ref startup, out var child));
                         CloseHandle(child.Thread);
-                        CloseHandle(child.Process);
-                        return child.ProcessId;
+                        pid = child.ProcessId;
+                        return new SafeProcessHandle(child.Process, ownsHandle: true);
                     }
                 }
             }
