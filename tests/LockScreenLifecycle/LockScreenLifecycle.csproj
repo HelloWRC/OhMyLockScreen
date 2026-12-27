@@ -80,6 +80,7 @@
     <Compile Remove="../../OhMyLockScreen/Controls/Components/MediaParts.cs" />
     <Compile Remove="../../OhMyLockScreen/Controls/Components/MediaSettingsControls.cs" />
     <Compile Remove="../../OhMyLockScreen/Services/Media/WindowsMediaSessionSource.cs" />
+    <Compile Remove="../../OhMyLockScreen/Services/Sensors/WindowsAccelerometerSource.cs" />
     <Compile Remove="../../OhMyLockScreen/Services/SystemStatus/AudioVolume*.cs" />
     <Compile Remove="../../OhMyLockScreen/Controls/Components/SystemStatusSettingsControl.cs" />
     <Compile Remove="../../OhMyLockScreen/Controls/Components/WeatherComponentSettingsControl.cs" />

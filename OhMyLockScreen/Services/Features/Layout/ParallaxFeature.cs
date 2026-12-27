@@ -19,7 +19,8 @@ public sealed class ParallaxFeature : FeatureBase<LayerPresenter, ParallaxFeatur
     private IDecoratorRegistration? _decoratorRegistration;
     private ISceneParallaxRegistration? _parallaxRegistration;
     private ISceneParallaxHost? _registeredHost;
-    private double? _strengthOverride;
+    private double? _pointerStrengthOverride;
+    private double? _attitudeStrengthOverride;
     private long? _hostCallbackToken;
 
     public override void Attach(LayerPresenter target)
@@ -41,11 +42,14 @@ public sealed class ParallaxFeature : FeatureBase<LayerPresenter, ParallaxFeatur
             _bindings.Add(settings.WhenValueChanged(source => source.OverrideStrength)
                 .CombineLatest(
                     settings.WhenValueChanged(source => source.Strength),
-                    (overrideStrength, strength) => overrideStrength ? (double?)strength : null)
+                    settings.WhenValueChanged(source => source.AttitudeStrength),
+                    (overrideStrength, strength, attitudeStrength) => overrideStrength
+                        ? ((double?)strength, (double?)attitudeStrength)
+                        : ((double?)null, (double?)null))
                 .DistinctUntilChanged()
-                .Subscribe(strengthOverride =>
+                .Subscribe(strengthOverrides =>
                 {
-                    _strengthOverride = strengthOverride;
+                    (_pointerStrengthOverride, _attitudeStrengthOverride) = strengthOverrides;
                     SyncParallaxRegistration();
                 }));
         }
@@ -77,7 +81,8 @@ public sealed class ParallaxFeature : FeatureBase<LayerPresenter, ParallaxFeatur
         var decorator = _decoratorRegistration;
         _decoratorRegistration = null;
         _wrapper = null;
-        _strengthOverride = null;
+        _pointerStrengthOverride = null;
+        _attitudeStrengthOverride = null;
         decorator?.Dispose();
     }
 
@@ -111,14 +116,14 @@ public sealed class ParallaxFeature : FeatureBase<LayerPresenter, ParallaxFeatur
 
             if (host != null && _wrapper != null)
             {
-                var registration = host.Register(_wrapper, _strengthOverride);
+                var registration = host.Register(_wrapper, _pointerStrengthOverride, _attitudeStrengthOverride);
                 _registeredHost = host;
                 _parallaxRegistration = registration;
             }
         }
         else if (_parallaxRegistration != null)
         {
-            _parallaxRegistration.SetStrengthOverride(_strengthOverride);
+            _parallaxRegistration.SetStrengthOverrides(_pointerStrengthOverride, _attitudeStrengthOverride);
         }
     }
 }

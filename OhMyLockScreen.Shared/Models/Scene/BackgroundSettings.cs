@@ -6,6 +6,7 @@ namespace OhMyLockScreen.Shared.Models.Scene;
 public partial class BackgroundSettings : ObservableObject
 {
     private const double DefaultParallaxStrength = 100;
+    private const double DefaultAttitudeParallaxStrength = 0;
 
     [ObservableProperty]
     [property: SchemaAnnotation("背景模式：None 跟随系统或默认背景（预览占位），Video 使用 BlobId 对应视频，Image 使用 ImageBlobId 或系统锁屏壁纸。")]
@@ -24,14 +25,24 @@ public partial class BackgroundSettings : ObservableObject
     private bool _playOnce;
 
     private double _parallaxStrength = DefaultParallaxStrength;
+    private double _attitudeParallaxStrength = DefaultAttitudeParallaxStrength;
 
-    [SchemaAnnotation("全局背景视差强度百分比（0 禁用，100 为标准强度，200 为双倍）；未覆写视差强度的图层会继承该值。", Minimum = 0, Maximum = 200, Unit = "%")]
+    [SchemaAnnotation("全局背景鼠标视差强度百分比（0 禁用，100 为标准强度，200 为双倍）；未覆写视差强度的图层会继承该值。", Minimum = 0, Maximum = 200, Unit = "%")]
     public double ParallaxStrength
     {
         get => _parallaxStrength;
         set => SetProperty(ref _parallaxStrength, double.IsFinite(value)
             ? Math.Clamp(value, 0, 200)
             : DefaultParallaxStrength);
+    }
+
+    [SchemaAnnotation("全局背景姿态视差强度百分比（默认 0 禁用，100 为标准强度，200 为双倍）；未覆写视差强度的图层会继承该值。", Minimum = 0, Maximum = 200, Unit = "%")]
+    public double AttitudeParallaxStrength
+    {
+        get => _attitudeParallaxStrength;
+        set => SetProperty(ref _attitudeParallaxStrength, double.IsFinite(value)
+            ? Math.Clamp(value, 0, 200)
+            : DefaultAttitudeParallaxStrength);
     }
 }
 

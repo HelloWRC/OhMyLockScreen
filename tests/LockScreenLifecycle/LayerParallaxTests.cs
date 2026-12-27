@@ -7,13 +7,16 @@ using OhMyLockScreen.Controls.Editor;
 using OhMyLockScreen.Models.Features.Layout;
 using OhMyLockScreen.Services.FeatureHost;
 using OhMyLockScreen.Services.Features.Layout;
+using OhMyLockScreen.Services.Sensors;
 using OhMyLockScreen.Core;
 using OhMyLockScreen.Shared.Abstractions.Services.FeatureHost;
+using OhMyLockScreen.Shared.Abstractions.Services.Sensors;
 using OhMyLockScreen.Shared.Controls.Scene;
 using OhMyLockScreen.Shared.Extensions.FeatureHost;
 using OhMyLockScreen.Shared.Helpers.UI;
 using OhMyLockScreen.Shared.Models.FeatureHost;
 using OhMyLockScreen.Shared.Models.Scene;
+using OhMyLockScreen.Shared.Models.Sensors;
 using OhMyLockScreen.Shared.Services.FeatureHost;
 using Windows.Devices.Input;
 using Windows.Foundation;
@@ -51,8 +54,8 @@ internal static class LayerParallaxTests
                 "Parallax feature metadata did not match its settings model or control.");
 
             var defaults = new ParallaxFeatureSettings();
-            Check(!defaults.OverrideStrength && defaults.Strength == 100,
-                "ParallaxFeatureSettings did not default to following background with 100% override strength.");
+            Check(!defaults.OverrideStrength && defaults.Strength == 100 && defaults.AttitudeStrength == 0,
+                "ParallaxFeatureSettings did not default to following background with 100% pointer and 0% attitude override strength.");
         });
 
         run("ParallaxFeatureSettings clamps values and round-trips through polymorphic FeatureInfo JSON", () =>
@@ -69,6 +72,12 @@ internal static class LayerParallaxTests
             Check(settings.Strength == 100, "NaN strength did not fall back to 100.");
             settings.Strength = double.PositiveInfinity;
             Check(settings.Strength == 100, "Infinite strength did not fall back to 100.");
+            settings.AttitudeStrength = -10;
+            Check(settings.AttitudeStrength == 0, "Negative attitude strength was not clamped to 0.");
+            settings.AttitudeStrength = 250;
+            Check(settings.AttitudeStrength == 200, "Oversized attitude strength was not clamped to 200.");
+            settings.AttitudeStrength = double.NaN;
+            Check(settings.AttitudeStrength == 0, "NaN attitude strength did not fall back to 0.");
             settings.OverrideStrength = true;
             settings.Strength = 0;
 
@@ -86,8 +95,58 @@ internal static class LayerParallaxTests
             var restored = JsonSerializer.Deserialize<FeatureInfo>(json, options);
             Check(restored?.Settings is ParallaxFeatureSettings roundTripped
                 && roundTripped.OverrideStrength
-                && roundTripped.Strength == 0,
-                "ParallaxFeatureSettings did not round-trip 0% override strength accurately.");
+                && roundTripped.Strength == 0
+                && roundTripped.AttitudeStrength == 0,
+                "ParallaxFeatureSettings did not round-trip 0% pointer and attitude override strengths accurately.");
+
+            var legacyZero = JsonSerializer.Deserialize<FeatureInfo>(
+                """{"Id":"omls.features.layout.parallax","Settings":{"$type":"omls.features.layout.parallax","OverrideStrength":true,"Strength":0}}""",
+                options);
+            Check(legacyZero?.Settings is ParallaxFeatureSettings legacyZeroSettings
+                && legacyZeroSettings.OverrideStrength
+                && legacyZeroSettings.Strength == 0
+                && legacyZeroSettings.AttitudeStrength == 0,
+                "Legacy ParallaxFeatureSettings without AttitudeStrength did not default attitude strength to 0.");
+
+            var source = new FakeAccelerometerSource
+            {
+                InitialSnapshot = new AccelerometerSnapshot
+                {
+                    IsAvailable = true,
+                    Acceleration = new Vector3(0f, -0.9f, -0.43589f),
+                    Timestamp = DateTimeOffset.UnixEpoch
+                }
+            };
+            StartParallaxHost(source);
+            Window.Current.SetVisible(true);
+            var scene = new SceneSettings { Background = new BackgroundSettings { ParallaxStrength = 0, AttitudeParallaxStrength = 0 } };
+            var presenter = new ScenePresenter { Scene = scene };
+            var layerModel = new LayerSettings { Features = [legacyZero!] };
+            var layer = new LayerPresenter { Layer = layerModel, ParallaxHost = presenter.ParallaxHost };
+            presenter.BackgroundViewportElement.Resize(1024, 768);
+            presenter.Load();
+            layer.Load();
+            try
+            {
+                var parallaxBorder = GetParallaxBorder(layer);
+                parallaxBorder.Resize(1024, 768);
+                source.Publish(new AccelerometerSnapshot
+                {
+                    IsAvailable = true,
+                    Acceleration = new Vector3(0.45f, -0.8f, -0.39686f),
+                    Timestamp = DateTimeOffset.UnixEpoch.AddMilliseconds(32)
+                });
+                SettleAt(0);
+                var layerVisual = ElementCompositionPreview.GetElementVisual(parallaxBorder);
+                CheckNear(layerVisual.EvaluateScale().X, 1, "Legacy disabled layer parallax still scaled.");
+                CheckNear(layerVisual.EvaluateTranslation().X, 0, "Legacy disabled layer parallax still moved with attitude.");
+                Check(source.WatchCount == 0, "Legacy disabled layer parallax unexpectedly subscribed to the accelerometer.");
+            }
+            finally
+            {
+                layer.Unload();
+                presenter.Unload();
+            }
         });
 
         run("Layer parallax matches wallpaper parallax Composition timing, aspect scaling, saturation and background changes", () =>
@@ -578,6 +637,91 @@ internal static class LayerParallaxTests
                 presenter.Unload();
             }
         });
+
+        run("Layer attitude parallax does not zoom when accelerometer watch fails and tracks runtime availability changes", () =>
+        {
+            var failingSource = new FakeAccelerometerSource
+            {
+                IsSupported = true,
+                FailWatchWithUnavailable = true
+            };
+            StartParallaxHost(failingSource);
+            Window.Current.SetVisible(true);
+            var scene = new SceneSettings
+            {
+                Background = new BackgroundSettings
+                {
+                    ParallaxStrength = 0,
+                    AttitudeParallaxStrength = 0
+                }
+            };
+            var presenter = new ScenePresenter { Scene = scene };
+            presenter.BackgroundViewportElement.Resize(1024, 768);
+            presenter.Load();
+            var layer = CreateLoadedLayer(presenter, new ParallaxFeatureSettings
+            {
+                OverrideStrength = true,
+                Strength = 0,
+                AttitudeStrength = 200
+            });
+            try
+            {
+                var border = GetParallaxBorder(layer);
+                border.Resize(1024, 768);
+                SettleAt(0);
+                var visual = ElementCompositionPreview.GetElementVisual(border);
+                Check(failingSource.WatchCount == 1, "Layer attitude parallax did not attempt to subscribe.");
+                CheckNear(visual.EvaluateScale().X, 1, "Layer still zoomed when accelerometer subscription failed.");
+            }
+            finally
+            {
+                layer.Unload();
+                presenter.Unload();
+            }
+
+            var liveSource = new FakeAccelerometerSource
+            {
+                IsSupported = true,
+                InitialSnapshot = null
+            };
+            StartParallaxHost(liveSource);
+            Window.Current.SetVisible(true);
+            var livePresenter = new ScenePresenter { Scene = scene };
+            livePresenter.BackgroundViewportElement.Resize(1024, 768);
+            livePresenter.Load();
+            var liveLayer = CreateLoadedLayer(livePresenter, new ParallaxFeatureSettings
+            {
+                OverrideStrength = true,
+                Strength = 0,
+                AttitudeStrength = 200
+            });
+            try
+            {
+                var border = GetParallaxBorder(liveLayer);
+                border.Resize(1024, 768);
+                SettleAt(0);
+                var visual = ElementCompositionPreview.GetElementVisual(border);
+                CheckNear(visual.EvaluateScale().X, 1, "Layer zoomed before any available accelerometer reading arrived.");
+
+                liveSource.Publish(new AccelerometerSnapshot
+                {
+                    IsAvailable = true,
+                    Acceleration = new Vector3(0f, -0.9f, -0.43589f),
+                    Timestamp = DateTimeOffset.UnixEpoch
+                });
+                SettleAt(1200);
+                CheckNear(visual.EvaluateScale().X, 1.04, "Layer did not zoom after accelerometer became available.");
+
+                liveSource.Publish(AccelerometerSnapshot.Unavailable);
+                SettleAt(2400);
+                CheckNear(visual.EvaluateScale().X, 1, "Layer did not clear scale after accelerometer became unavailable.");
+            }
+            finally
+            {
+                liveLayer.Unload();
+                livePresenter.Unload();
+            }
+        });
     }
 
     private static Border GetParallaxBorder(LayerPresenter layer)
@@ -603,7 +747,7 @@ internal static class LayerParallaxTests
         return layer;
     }
 
-    private static void StartParallaxHost()
+    private static void StartParallaxHost(IAccelerometerSource? accelerometerSource = null)
     {
         IAppHost.Host = new HostBuilder().ConfigureServices(services =>
         {
@@ -613,6 +757,12 @@ internal static class LayerParallaxTests
             services.AddSingleton<TimeProvider, ManualParallaxClock>();
             services.AddFeature<ParallaxFeature, ParallaxSettingsControl>();
             services.AddFeature<TransformFeature, TransformSettingsControl>();
+            if (accelerometerSource != null)
+            {
+                services.AddSingleton(accelerometerSource);
+                services.AddSingleton<AccelerometerService>();
+                services.AddSingleton<IAccelerometerService>(provider => provider.GetRequiredService<AccelerometerService>());
+            }
         }).Build();
     }
 
