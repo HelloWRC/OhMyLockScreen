@@ -631,7 +631,7 @@ public sealed partial class ScenePresenter : ISceneParallaxHost
     {
         // 先复位合并标记再读取最新偏移与可用状态，保证回调执行期间新到达的读数不会被吞掉。
         Volatile.Write(ref _accelerometerDispatchPending, 0);
-        if (!IsActive)
+        if (!IsActive || IsDismissing || _parallaxMultiplier < 1)
         {
             return;
         }
