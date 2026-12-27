@@ -1224,11 +1224,18 @@
                                     Visibility="{x:Bind GetSystemWallpaperButtonVisibility(ViewModel.Scene.Background.ImageBlobId), Mode=OneWay}" />
                             </StackPanel>
                             <Slider
-                                Header="{x:Bind FormatParallaxStrength(ViewModel.Scene.Background.ParallaxStrength), Mode=OneWay}"
+                                Header="{x:Bind FormatPointerParallaxStrength(ViewModel.Scene.Background.ParallaxStrength), Mode=OneWay}"
                                 Minimum="0"
                                 Maximum="200"
                                 StepFrequency="1"
                                 Value="{x:Bind ViewModel.Scene.Background.ParallaxStrength, Mode=TwoWay}" />
+                            <Slider
+                                Header="{x:Bind FormatAttitudeParallaxStrength(ViewModel.Scene.Background.AttitudeParallaxStrength), Mode=OneWay}"
+                                IsEnabled="{x:Bind IsAttitudeParallaxAvailable, Mode=OneWay}"
+                                Minimum="0"
+                                Maximum="200"
+                                StepFrequency="1"
+                                Value="{x:Bind ViewModel.Scene.Background.AttitudeParallaxStrength, Mode=TwoWay}" />
                         </StackPanel>
                     </StackPanel>
                 </ContentControl>

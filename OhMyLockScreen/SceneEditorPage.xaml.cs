@@ -15,6 +15,7 @@ using OhMyLockScreen.Shared.Abstractions.Models.FeatureHost;
 using OhMyLockScreen.Shared.Abstractions.Controls;
 using OhMyLockScreen.Shared.Abstractions.Services.FeatureHost;
 using OhMyLockScreen.Shared.Abstractions.Services.Scene;
+using OhMyLockScreen.Shared.Abstractions.Services.Sensors;
 using OhMyLockScreen.Shared.Controls.Scene;
 using OhMyLockScreen.Shared.Models.FeatureHost;
 using OhMyLockScreen.Shared.Models.Scene;
@@ -882,7 +883,12 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
         }
     }
 
-    private string FormatParallaxStrength(double strength) => $"背景视差 {strength:0}%";
+    private bool IsAttitudeParallaxAvailable =>
+        IAppHost.TryGetService<IAccelerometerService>()?.IsSupported == true;
+
+    private string FormatPointerParallaxStrength(double strength) => $"鼠标视差强度 {strength:0}%";
+
+    private string FormatAttitudeParallaxStrength(double strength) => $"姿态视差强度 {strength:0}%";
 
     private bool IsImageBackground(BackgroundMode mode) => mode == BackgroundMode.Image;
 
