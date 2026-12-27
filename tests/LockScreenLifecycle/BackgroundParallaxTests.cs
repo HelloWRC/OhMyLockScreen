@@ -1,7 +1,9 @@
 using System.Numerics;
+using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using OhMyLockScreen;
+using OhMyLockScreen.Core.Helpers.Serialization;
 using OhMyLockScreen.Services.FeatureHost;
 using OhMyLockScreen.Services.Sensors;
 using OhMyLockScreen.Core;
@@ -591,6 +593,64 @@ internal static class BackgroundParallaxTests
                     "Viewport resize animation omitted explicit 0.0f keyframe.");
                 SettleAt(clockMs);
                 CheckNear(visual.EvaluateTranslation().X, 0, "Viewport resize return did not settle at center.");
+            }
+            finally
+            {
+                presenter.Unload();
+            }
+        });
+
+        run("AttitudeParallaxStrength defaults to 0 so legacy disabled scenes stay stationary without subscribing", () =>
+        {
+            AutoJsonPolymorphicRegistrationHelper.DiscoverAndRegisterForAssembly(typeof(SceneSettings).Assembly);
+            var options = new JsonSerializerOptions
+            {
+                TypeInfoResolver = AutoJsonPolymorphicRegistrationHelper.CreateJsonTypeInfoResolver()
+            };
+
+            var defaults = new BackgroundSettings();
+            Check(defaults.ParallaxStrength == 100 && defaults.AttitudeParallaxStrength == 0,
+                "BackgroundSettings did not default ParallaxStrength to 100 and AttitudeParallaxStrength to 0.");
+
+            defaults.AttitudeParallaxStrength = double.NaN;
+            Check(defaults.AttitudeParallaxStrength == 0, "NaN AttitudeParallaxStrength did not fall back to 0.");
+
+            var legacyDisabled = JsonSerializer.Deserialize<BackgroundSettings>("""{"Mode":0,"ParallaxStrength":0}""", options)!;
+            Check(legacyDisabled.ParallaxStrength == 0 && legacyDisabled.AttitudeParallaxStrength == 0,
+                "Legacy BackgroundSettings without AttitudeParallaxStrength did not default attitude strength to 0.");
+
+            var explicitAttitude = JsonSerializer.Deserialize<BackgroundSettings>("""{"ParallaxStrength":0,"AttitudeParallaxStrength":120}""", options)!;
+            Check(explicitAttitude.ParallaxStrength == 0 && explicitAttitude.AttitudeParallaxStrength == 120,
+                "Explicit AttitudeParallaxStrength was not preserved during deserialization.");
+
+            var source = new FakeAccelerometerSource
+            {
+                InitialSnapshot = new AccelerometerSnapshot
+                {
+                    IsAvailable = true,
+                    Acceleration = new Vector3(0f, -0.9f, -0.43589f),
+                    Timestamp = DateTimeOffset.UnixEpoch
+                }
+            };
+            StartPresenterHost(source);
+            Window.Current.SetVisible(true);
+            var scene = new SceneSettings { Background = legacyDisabled };
+            var presenter = new ScenePresenter { Scene = scene };
+            presenter.BackgroundViewportElement.Resize(1024, 768);
+            presenter.Load();
+            try
+            {
+                source.Publish(new AccelerometerSnapshot
+                {
+                    IsAvailable = true,
+                    Acceleration = new Vector3(0.45f, -0.8f, -0.39686f),
+                    Timestamp = DateTimeOffset.UnixEpoch.AddMilliseconds(32)
+                });
+                SettleAt(0);
+                var visual = GetParallaxVisual(presenter);
+                CheckNear(visual.EvaluateScale().X, 1, "Legacy disabled parallax scene still scaled the background.");
+                CheckNear(visual.EvaluateTranslation().X, 0, "Legacy disabled parallax scene still moved with attitude.");
+                Check(source.WatchCount == 0, "Legacy disabled parallax scene unexpectedly subscribed to the accelerometer.");
             }
             finally
             {
