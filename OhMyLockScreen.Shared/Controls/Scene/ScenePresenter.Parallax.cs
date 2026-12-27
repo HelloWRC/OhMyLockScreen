@@ -81,6 +81,7 @@ public sealed partial class ScenePresenter : ISceneParallaxHost
     private double _multiplierUnlockStart = 1;
     private long _multiplierUnlockStartTimestamp;
     private int _accelerometerDispatchPending;
+    private bool _appliedAttitudeAvailability;
     private bool? _lastParallaxViewportLandscape;
 
     private Compositor? _parallaxCompositor;
@@ -98,18 +99,21 @@ public sealed partial class ScenePresenter : ISceneParallaxHost
     private static bool IsAttitudeParallaxSupported =>
         IAppHost.TryGetService<IAccelerometerService>()?.IsSupported == true;
 
-    private bool HasActiveAttitudeParallaxStrength
+    private bool IsAttitudeReadingAvailable =>
+        _accelerometerParallax?.IsAvailable == true;
+
+    private bool HasConfiguredAttitudeParallaxStrength
     {
         get
         {
-            if (GetBackgroundAttitudeParallaxStrength() > 0)
+            if (GetConfiguredBackgroundAttitudeParallaxStrength() > 0)
             {
                 return true;
             }
 
             foreach (var entry in _layerParallaxes)
             {
-                if (GetLayerAttitudeParallaxStrength(entry.AttitudeStrengthOverride) > 0)
+                if (GetConfiguredLayerAttitudeParallaxStrength(entry.AttitudeStrengthOverride) > 0)
                 {
                     return true;
                 }
@@ -123,7 +127,7 @@ public sealed partial class ScenePresenter : ISceneParallaxHost
         CanAnimateParallax
         && !IsDismissing
         && IsParallaxViewVisible
-        && HasActiveAttitudeParallaxStrength;
+        && HasConfiguredAttitudeParallaxStrength;
 
     private void InitializeParallax()
     {
@@ -173,13 +177,14 @@ public sealed partial class ScenePresenter : ISceneParallaxHost
             var width = BackgroundViewport.ActualWidth;
             var height = BackgroundViewport.ActualHeight;
             var canAnimate = CanAnimateParallax && !_isParallaxFrozen;
+            SyncAccelerometerParallax();
+            _appliedAttitudeAvailability = IsAttitudeReadingAvailable;
             var changed = registration.Motion.SetStrength(
                 GetLayerParallaxStrength(registration.PointerStrengthOverride),
-                GetLayerAttitudeParallaxStrength(registration.AttitudeStrengthOverride),
+                GetEffectiveLayerAttitudeParallaxStrength(registration.AttitudeStrengthOverride),
                 now,
                 canAnimate,
                 _parallaxOutQuintEasing);
-            SyncAccelerometerParallax();
             var (pointerOffset, attitudeOffset) = GetParallaxOffsets(width, height);
             changed |= registration.Motion.UpdateTarget(
                 pointerOffset,
@@ -375,7 +380,7 @@ public sealed partial class ScenePresenter : ISceneParallaxHost
             : 0;
     }
 
-    private double GetBackgroundAttitudeParallaxStrength()
+    private double GetConfiguredBackgroundAttitudeParallaxStrength()
     {
         var background = Scene?.Background;
         return IsActive && IsAttitudeParallaxSupported && background != null
@@ -383,6 +388,9 @@ public sealed partial class ScenePresenter : ISceneParallaxHost
             ? background.AttitudeParallaxStrength
             : 0;
     }
+
+    private double GetEffectiveBackgroundAttitudeParallaxStrength() =>
+        IsAttitudeReadingAvailable ? GetConfiguredBackgroundAttitudeParallaxStrength() : 0;
 
     private double GetLayerParallaxStrength(double? strengthOverride)
     {
@@ -394,7 +402,7 @@ public sealed partial class ScenePresenter : ISceneParallaxHost
         return strengthOverride ?? Scene?.Background?.ParallaxStrength ?? 0;
     }
 
-    private double GetLayerAttitudeParallaxStrength(double? attitudeStrengthOverride)
+    private double GetConfiguredLayerAttitudeParallaxStrength(double? attitudeStrengthOverride)
     {
         if (!IsActive || !IsAttitudeParallaxSupported)
         {
@@ -403,6 +411,9 @@ public sealed partial class ScenePresenter : ISceneParallaxHost
 
         return attitudeStrengthOverride ?? Scene?.Background?.AttitudeParallaxStrength ?? 0;
     }
+
+    private double GetEffectiveLayerAttitudeParallaxStrength(double? attitudeStrengthOverride) =>
+        IsAttitudeReadingAvailable ? GetConfiguredLayerAttitudeParallaxStrength(attitudeStrengthOverride) : 0;
 
     private void UpdateLayerParallaxStrength(LayerParallaxRegistration registration)
     {
@@ -415,13 +426,14 @@ public sealed partial class ScenePresenter : ISceneParallaxHost
         var width = BackgroundViewport.ActualWidth;
         var height = BackgroundViewport.ActualHeight;
         var canAnimate = CanAnimateParallax && !_isParallaxFrozen;
+        SyncAccelerometerParallax();
+        _appliedAttitudeAvailability = IsAttitudeReadingAvailable;
         var changed = registration.Motion.SetStrength(
             GetLayerParallaxStrength(registration.PointerStrengthOverride),
-            GetLayerAttitudeParallaxStrength(registration.AttitudeStrengthOverride),
+            GetEffectiveLayerAttitudeParallaxStrength(registration.AttitudeStrengthOverride),
             now,
             canAnimate,
             _parallaxOutQuintEasing);
-        SyncAccelerometerParallax();
         var (pointerOffset, attitudeOffset) = GetParallaxOffsets(width, height);
         changed |= registration.Motion.UpdateTarget(
             pointerOffset,
@@ -469,9 +481,12 @@ public sealed partial class ScenePresenter : ISceneParallaxHost
             _isParallaxFrozen = false;
         }
 
+        SyncAccelerometerParallax();
+        _appliedAttitudeAvailability = IsAttitudeReadingAvailable;
+
         _backgroundParallax.SetStrength(
             GetBackgroundParallaxStrength(),
-            GetBackgroundAttitudeParallaxStrength(),
+            GetEffectiveBackgroundAttitudeParallaxStrength(),
             now,
             canAnimate,
             _parallaxOutQuintEasing);
@@ -481,13 +496,12 @@ public sealed partial class ScenePresenter : ISceneParallaxHost
         {
             layerChanged |= entry.Motion.SetStrength(
                 GetLayerParallaxStrength(entry.PointerStrengthOverride),
-                GetLayerAttitudeParallaxStrength(entry.AttitudeStrengthOverride),
+                GetEffectiveLayerAttitudeParallaxStrength(entry.AttitudeStrengthOverride),
                 now,
                 canAnimate,
                 _parallaxOutQuintEasing);
         }
 
-        SyncAccelerometerParallax();
         var (pointerOffset, attitudeOffset) = GetParallaxOffsets(width, height);
         _backgroundParallax.UpdateTarget(
             pointerOffset,
@@ -569,6 +583,7 @@ public sealed partial class ScenePresenter : ISceneParallaxHost
     private void ReleaseAccelerometerParallax()
     {
         Interlocked.Exchange(ref _accelerometerDispatchPending, 0);
+        _appliedAttitudeAvailability = false;
         var source = _accelerometerParallax;
         _accelerometerParallax = null;
         if (source != null)
@@ -616,11 +631,48 @@ public sealed partial class ScenePresenter : ISceneParallaxHost
 
     private void FlushAccelerometerParallaxUpdate()
     {
-        // 先复位合并标记再读取最新偏移，保证回调执行期间新到达的读数不会被吞掉。
+        // 先复位合并标记再读取最新偏移与可用状态，保证回调执行期间新到达的读数不会被吞掉。
         Volatile.Write(ref _accelerometerDispatchPending, 0);
-        if (IsActive)
+        if (!IsActive)
         {
-            UpdateParallaxTarget();
+            return;
+        }
+
+        if (_appliedAttitudeAvailability != IsAttitudeReadingAvailable)
+        {
+            ApplyEffectiveParallaxStrengths();
+        }
+
+        UpdateParallaxTarget();
+    }
+
+    private void ApplyEffectiveParallaxStrengths()
+    {
+        var now = _parallaxClock.GetTimestamp();
+        var canAnimate = CanAnimateParallax && !_isParallaxFrozen;
+        _appliedAttitudeAvailability = IsAttitudeReadingAvailable;
+
+        _backgroundParallax.SetStrength(
+            GetBackgroundParallaxStrength(),
+            GetEffectiveBackgroundAttitudeParallaxStrength(),
+            now,
+            canAnimate,
+            _parallaxOutQuintEasing);
+
+        var layerChanged = false;
+        foreach (var entry in _layerParallaxes)
+        {
+            layerChanged |= entry.Motion.SetStrength(
+                GetLayerParallaxStrength(entry.PointerStrengthOverride),
+                GetEffectiveLayerAttitudeParallaxStrength(entry.AttitudeStrengthOverride),
+                now,
+                canAnimate,
+                _parallaxOutQuintEasing);
+        }
+
+        if (layerChanged)
+        {
+            RaiseLayerParallaxUpdated();
         }
     }
 
@@ -739,16 +791,17 @@ public sealed partial class ScenePresenter : ISceneParallaxHost
 
     private void ResumeFrozenParallax(long now)
     {
+        _appliedAttitudeAvailability = IsAttitudeReadingAvailable;
         _backgroundParallax.ResumeScale(
             GetBackgroundParallaxStrength(),
-            GetBackgroundAttitudeParallaxStrength(),
+            GetEffectiveBackgroundAttitudeParallaxStrength(),
             now,
             _parallaxOutQuintEasing);
         foreach (var entry in _layerParallaxes)
         {
             entry.Motion.ResumeScale(
                 GetLayerParallaxStrength(entry.PointerStrengthOverride),
-                GetLayerAttitudeParallaxStrength(entry.AttitudeStrengthOverride),
+                GetEffectiveLayerAttitudeParallaxStrength(entry.AttitudeStrengthOverride),
                 now,
                 _parallaxOutQuintEasing);
         }

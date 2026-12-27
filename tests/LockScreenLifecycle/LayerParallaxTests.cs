@@ -7,13 +7,16 @@ using OhMyLockScreen.Controls.Editor;
 using OhMyLockScreen.Models.Features.Layout;
 using OhMyLockScreen.Services.FeatureHost;
 using OhMyLockScreen.Services.Features.Layout;
+using OhMyLockScreen.Services.Sensors;
 using OhMyLockScreen.Core;
 using OhMyLockScreen.Shared.Abstractions.Services.FeatureHost;
+using OhMyLockScreen.Shared.Abstractions.Services.Sensors;
 using OhMyLockScreen.Shared.Controls.Scene;
 using OhMyLockScreen.Shared.Extensions.FeatureHost;
 using OhMyLockScreen.Shared.Helpers.UI;
 using OhMyLockScreen.Shared.Models.FeatureHost;
 using OhMyLockScreen.Shared.Models.Scene;
+using OhMyLockScreen.Shared.Models.Sensors;
 using OhMyLockScreen.Shared.Services.FeatureHost;
 using Windows.Devices.Input;
 using Windows.Foundation;
@@ -578,6 +581,91 @@ internal static class LayerParallaxTests
                 presenter.Unload();
             }
         });
+
+        run("Layer attitude parallax does not zoom when accelerometer watch fails and tracks runtime availability changes", () =>
+        {
+            var failingSource = new FakeAccelerometerSource
+            {
+                IsSupported = true,
+                FailWatchWithUnavailable = true
+            };
+            StartParallaxHost(failingSource);
+            Window.Current.SetVisible(true);
+            var scene = new SceneSettings
+            {
+                Background = new BackgroundSettings
+                {
+                    ParallaxStrength = 0,
+                    AttitudeParallaxStrength = 0
+                }
+            };
+            var presenter = new ScenePresenter { Scene = scene };
+            presenter.BackgroundViewportElement.Resize(1024, 768);
+            presenter.Load();
+            var layer = CreateLoadedLayer(presenter, new ParallaxFeatureSettings
+            {
+                OverrideStrength = true,
+                Strength = 0,
+                AttitudeStrength = 200
+            });
+            try
+            {
+                var border = GetParallaxBorder(layer);
+                border.Resize(1024, 768);
+                SettleAt(0);
+                var visual = ElementCompositionPreview.GetElementVisual(border);
+                Check(failingSource.WatchCount == 1, "Layer attitude parallax did not attempt to subscribe.");
+                CheckNear(visual.EvaluateScale().X, 1, "Layer still zoomed when accelerometer subscription failed.");
+            }
+            finally
+            {
+                layer.Unload();
+                presenter.Unload();
+            }
+
+            var liveSource = new FakeAccelerometerSource
+            {
+                IsSupported = true,
+                InitialSnapshot = null
+            };
+            StartParallaxHost(liveSource);
+            Window.Current.SetVisible(true);
+            var livePresenter = new ScenePresenter { Scene = scene };
+            livePresenter.BackgroundViewportElement.Resize(1024, 768);
+            livePresenter.Load();
+            var liveLayer = CreateLoadedLayer(livePresenter, new ParallaxFeatureSettings
+            {
+                OverrideStrength = true,
+                Strength = 0,
+                AttitudeStrength = 200
+            });
+            try
+            {
+                var border = GetParallaxBorder(liveLayer);
+                border.Resize(1024, 768);
+                SettleAt(0);
+                var visual = ElementCompositionPreview.GetElementVisual(border);
+                CheckNear(visual.EvaluateScale().X, 1, "Layer zoomed before any available accelerometer reading arrived.");
+
+                liveSource.Publish(new AccelerometerSnapshot
+                {
+                    IsAvailable = true,
+                    Acceleration = new Vector3(0f, -0.9f, -0.43589f),
+                    Timestamp = DateTimeOffset.UnixEpoch
+                });
+                SettleAt(1200);
+                CheckNear(visual.EvaluateScale().X, 1.04, "Layer did not zoom after accelerometer became available.");
+
+                liveSource.Publish(AccelerometerSnapshot.Unavailable);
+                SettleAt(2400);
+                CheckNear(visual.EvaluateScale().X, 1, "Layer did not clear scale after accelerometer became unavailable.");
+            }
+            finally
+            {
+                liveLayer.Unload();
+                livePresenter.Unload();
+            }
+        });
     }
 
     private static Border GetParallaxBorder(LayerPresenter layer)
@@ -603,7 +691,7 @@ internal static class LayerParallaxTests
         return layer;
     }
 
-    private static void StartParallaxHost()
+    private static void StartParallaxHost(IAccelerometerSource? accelerometerSource = null)
     {
         IAppHost.Host = new HostBuilder().ConfigureServices(services =>
         {
@@ -613,6 +701,12 @@ internal static class LayerParallaxTests
             services.AddSingleton<TimeProvider, ManualParallaxClock>();
             services.AddFeature<ParallaxFeature, ParallaxSettingsControl>();
             services.AddFeature<TransformFeature, TransformSettingsControl>();
+            if (accelerometerSource != null)
+            {
+                services.AddSingleton(accelerometerSource);
+                services.AddSingleton<AccelerometerService>();
+                services.AddSingleton<IAccelerometerService>(provider => provider.GetRequiredService<AccelerometerService>());
+            }
         }).Build();
     }
 

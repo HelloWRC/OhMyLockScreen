@@ -18,6 +18,7 @@ internal sealed class AccelerometerParallaxOffsetSource : IParallaxOffsetSource
     private readonly Lock _sync = new();
     private IDisposable? _lease;
     private bool _subscribed;
+    private bool _isAvailable;
     private bool _disposed;
 
     private bool _hasFilteredGravity;
@@ -32,6 +33,17 @@ internal sealed class AccelerometerParallaxOffsetSource : IParallaxOffsetSource
     {
         ArgumentNullException.ThrowIfNull(service);
         _service = service;
+    }
+
+    public bool IsAvailable
+    {
+        get
+        {
+            lock (_sync)
+            {
+                return _isAvailable;
+            }
+        }
     }
 
     public Vector2 Offset
@@ -90,6 +102,7 @@ internal sealed class AccelerometerParallaxOffsetSource : IParallaxOffsetSource
             _lease = null;
             wasSubscribed = _subscribed;
             _subscribed = false;
+            _isAvailable = false;
             ResetStateLocked();
         }
 
@@ -111,6 +124,7 @@ internal sealed class AccelerometerParallaxOffsetSource : IParallaxOffsetSource
             }
 
             _subscribed = true;
+            _isAvailable = false;
             ResetStateLocked();
         }
 
@@ -168,7 +182,8 @@ internal sealed class AccelerometerParallaxOffsetSource : IParallaxOffsetSource
             _lease = null;
             wasSubscribed = _subscribed;
             _subscribed = false;
-            changed = _offset != Vector2.Zero;
+            changed = _isAvailable || _offset != Vector2.Zero;
+            _isAvailable = false;
             ResetStateLocked();
         }
 
@@ -194,7 +209,19 @@ internal sealed class AccelerometerParallaxOffsetSource : IParallaxOffsetSource
     {
         if (!snapshot.IsAvailable)
         {
-            Reset();
+            bool changed;
+            lock (_sync)
+            {
+                changed = _isAvailable || _offset != Vector2.Zero;
+                _isAvailable = false;
+                ResetStateLocked();
+            }
+
+            if (changed)
+            {
+                OffsetChanged?.Invoke(this, EventArgs.Empty);
+            }
+
             return;
         }
 
@@ -206,7 +233,7 @@ internal sealed class AccelerometerParallaxOffsetSource : IParallaxOffsetSource
         }
 
         var normalizedSample = sample / magnitude;
-        bool shouldNotify = false;
+        var shouldNotify = false;
 
         lock (_sync)
         {
@@ -214,6 +241,9 @@ internal sealed class AccelerometerParallaxOffsetSource : IParallaxOffsetSource
             {
                 return;
             }
+
+            var availabilityChanged = !_isAvailable;
+            _isAvailable = true;
 
             if (!_hasFilteredGravity)
             {
@@ -237,20 +267,23 @@ internal sealed class AccelerometerParallaxOffsetSource : IParallaxOffsetSource
             if (!_hasBaseline)
             {
                 EstablishBaselineLocked(_filteredGravity);
+                shouldNotify = availabilityChanged || _offset != Vector2.Zero;
                 _offset = Vector2.Zero;
-                return;
             }
-
-            // 将当前单位重力向量投影到以初始姿态为法向的屏幕切平面，兼顾立放与平放姿态且无万向节锁。
-            var sinX = Vector3.Dot(_filteredGravity, _baselineRight);
-            var sinY = Vector3.Dot(_filteredGravity, _baselineDown);
-            var next = new Vector2(MapProjection(sinX), MapProjection(sinY));
-
-            if (Vector2.DistanceSquared(_offset, next) >= ChangeEpsilonSquared
-                || (next == Vector2.Zero && _offset != Vector2.Zero))
+            else
             {
-                _offset = next;
-                shouldNotify = true;
+                // 将当前单位重力向量投影到以初始姿态为法向的屏幕切平面，兼顾立放与平放姿态且无万向节锁。
+                var sinX = Vector3.Dot(_filteredGravity, _baselineRight);
+                var sinY = Vector3.Dot(_filteredGravity, _baselineDown);
+                var next = new Vector2(MapProjection(sinX), MapProjection(sinY));
+
+                if (availabilityChanged
+                    || Vector2.DistanceSquared(_offset, next) >= ChangeEpsilonSquared
+                    || (next == Vector2.Zero && _offset != Vector2.Zero))
+                {
+                    _offset = next;
+                    shouldNotify = true;
+                }
             }
         }
 

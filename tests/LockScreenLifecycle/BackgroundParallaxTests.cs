@@ -3,10 +3,13 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using OhMyLockScreen;
 using OhMyLockScreen.Services.FeatureHost;
+using OhMyLockScreen.Services.Sensors;
 using OhMyLockScreen.Core;
 using OhMyLockScreen.Shared.Abstractions.Services.FeatureHost;
+using OhMyLockScreen.Shared.Abstractions.Services.Sensors;
 using OhMyLockScreen.Shared.Controls.Scene;
 using OhMyLockScreen.Shared.Models.Scene;
+using OhMyLockScreen.Shared.Models.Sensors;
 using OhMyLockScreen.Shared.Services.FeatureHost;
 using Windows.Devices.Input;
 using Windows.System.UserProfile;
@@ -594,6 +597,85 @@ internal static class BackgroundParallaxTests
                 presenter.Unload();
             }
         });
+
+        run("Failed accelerometer subscription does not zoom background and availability changes sync scale cleanly", () =>
+        {
+            var source = new FakeAccelerometerSource
+            {
+                IsSupported = true,
+                FailWatchWithUnavailable = true
+            };
+            StartPresenterHost(source);
+            Window.Current.SetVisible(true);
+            var scene = new SceneSettings
+            {
+                Background = new BackgroundSettings
+                {
+                    ParallaxStrength = 0,
+                    AttitudeParallaxStrength = 200
+                }
+            };
+            var presenter = new ScenePresenter { Scene = scene };
+            presenter.BackgroundViewportElement.Resize(1024, 768);
+            presenter.Load();
+            try
+            {
+                SettleAt(0);
+                var visual = GetParallaxVisual(presenter);
+                Check(source.WatchCount == 1, "Presenter did not attempt to subscribe to supported accelerometer.");
+                CheckNear(visual.EvaluateScale().X, 1, "Failed accelerometer watch still zoomed the background.");
+                CheckNear(visual.EvaluateTranslation().X, 0, "Failed accelerometer watch still translated the background.");
+            }
+            finally
+            {
+                presenter.Unload();
+            }
+
+            var liveSource = new FakeAccelerometerSource
+            {
+                IsSupported = true,
+                InitialSnapshot = null
+            };
+            StartPresenterHost(liveSource);
+            Window.Current.SetVisible(true);
+            var livePresenter = new ScenePresenter { Scene = scene };
+            livePresenter.BackgroundViewportElement.Resize(1024, 768);
+            livePresenter.Load();
+            try
+            {
+                SettleAt(0);
+                var visual = GetParallaxVisual(livePresenter);
+                Check(liveSource.ActiveWatchCount == 1, "Presenter did not keep accelerometer subscription active.");
+                CheckNear(visual.EvaluateScale().X, 1, "Background zoomed before any available accelerometer reading arrived.");
+
+                liveSource.Publish(new AccelerometerSnapshot
+                {
+                    IsAvailable = true,
+                    Acceleration = new Vector3(0f, -0.9f, -0.43589f),
+                    Timestamp = DateTimeOffset.UnixEpoch
+                });
+                SettleAt(1200);
+                CheckNear(visual.EvaluateScale().X, 1.04, "Background did not zoom once accelerometer reading became available.");
+
+                liveSource.Publish(new AccelerometerSnapshot
+                {
+                    IsAvailable = true,
+                    Acceleration = new Vector3(0.45f, -0.8f, -0.39686f),
+                    Timestamp = DateTimeOffset.UnixEpoch.AddMilliseconds(400)
+                });
+                SettleAt(2400);
+                Check(visual.EvaluateTranslation().X > 1, "Background did not translate with available accelerometer tilt.");
+
+                liveSource.Publish(AccelerometerSnapshot.Unavailable);
+                SettleAt(3600);
+                CheckNear(visual.EvaluateScale().X, 1, "Background did not reset scale when accelerometer became unavailable.");
+                CheckNear(visual.EvaluateTranslation().X, 0, "Background did not reset translation when accelerometer became unavailable.");
+            }
+            finally
+            {
+                livePresenter.Unload();
+            }
+        });
     }
 
     private sealed class WallpaperStream : Windows.Storage.Streams.IRandomAccessStream
@@ -606,7 +688,7 @@ internal static class BackgroundParallaxTests
     private static void CheckNear(double actual, double expected, string message) =>
         Check(Math.Abs(actual - expected) < 0.00001, $"{message} Expected {expected}, got {actual}.");
 
-    private static void StartPresenterHost()
+    private static void StartPresenterHost(IAccelerometerSource? accelerometerSource = null)
     {
         IAppHost.Host = new HostBuilder().ConfigureServices(services =>
         {
@@ -614,6 +696,12 @@ internal static class BackgroundParallaxTests
             services.AddSingleton<FeatureRegistryService>();
             services.AddSingleton<IFeatureService, FeatureService>();
             services.AddSingleton<TimeProvider, ManualParallaxClock>();
+            if (accelerometerSource != null)
+            {
+                services.AddSingleton(accelerometerSource);
+                services.AddSingleton<AccelerometerService>();
+                services.AddSingleton<IAccelerometerService>(provider => provider.GetRequiredService<AccelerometerService>());
+            }
         }).Build();
     }
 
