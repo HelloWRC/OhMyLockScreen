@@ -1224,11 +1224,23 @@
                                     Visibility="{x:Bind GetSystemWallpaperButtonVisibility(ViewModel.Scene.Background.ImageBlobId), Mode=OneWay}" />
                             </StackPanel>
                             <Slider
-                                Header="{x:Bind FormatParallaxStrength(ViewModel.Scene.Background.ParallaxStrength), Mode=OneWay}"
+                                Header="{x:Bind FormatPointerParallaxStrength(ViewModel.Scene.Background.ParallaxStrength), Mode=OneWay}"
                                 Minimum="0"
                                 Maximum="200"
                                 StepFrequency="1"
                                 Value="{x:Bind ViewModel.Scene.Background.ParallaxStrength, Mode=TwoWay}" />
+                            <Slider
+                                Header="{x:Bind FormatAttitudeParallaxStrength(ViewModel.Scene.Background.AttitudeParallaxStrength), Mode=OneWay}"
+                                Minimum="0"
+                                Maximum="200"
+                                StepFrequency="1"
+                                Value="{x:Bind ViewModel.Scene.Background.AttitudeParallaxStrength, Mode=TwoWay}" />
+                            <TextBlock
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                Style="{StaticResource CaptionTextBlockStyle}"
+                                Text="当前设备不支持姿态视差，其仅在支持的设备上生效"
+                                TextWrapping="Wrap"
+                                Visibility="{x:Bind AttitudeParallaxUnsupportedHintVisibility}" />
                         </StackPanel>
                     </StackPanel>
                 </ContentControl>

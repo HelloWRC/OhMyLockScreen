@@ -139,6 +139,7 @@ public sealed partial class ScenePresenter
         Action refresh = args.PropertyName switch
         {
             nameof(BackgroundSettings.ParallaxStrength) => RefreshParallaxStrength,
+            nameof(BackgroundSettings.AttitudeParallaxStrength) => RefreshParallaxStrength,
             nameof(BackgroundSettings.Mode) when SuppressParallaxWithoutBackground => RefreshBackgroundMode,
             _ => RefreshBackgroundSettings
         };
@@ -404,6 +405,7 @@ public sealed partial class ScenePresenter
         if (DesktopVisible == visible) return;
         DesktopVisible = visible;
         UpdateBackgroundAudio();
+        SyncAccelerometerParallax();
         DesktopVisibilityChanged?.Invoke(this, EventArgs.Empty);
     }
 
@@ -519,6 +521,7 @@ public sealed partial class ScenePresenter
         }
 
         _backgroundSuspended = true;
+        SyncAccelerometerParallax();
         ResetParallaxMotion();
         _resumeBackground = _backgroundPath != null && !_backgroundEnded;
         if (_resumeBackground)
@@ -535,6 +538,7 @@ public sealed partial class ScenePresenter
         DispatchBackground(() =>
         {
             _backgroundSuspended = false;
+            SyncAccelerometerParallax();
             UpdateParallaxTarget();
             if (_backgroundEnded)
             {

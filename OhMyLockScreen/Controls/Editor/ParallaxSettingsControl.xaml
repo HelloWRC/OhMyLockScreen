@@ -8,11 +8,24 @@
             Content="覆盖背景视差强度"
             IsChecked="{x:Bind Settings.OverrideStrength, Mode=TwoWay}" />
         <Slider
-            Header="{x:Bind FormatStrength(Settings.Strength), Mode=OneWay}"
+            Header="{x:Bind FormatPointerStrength(Settings.Strength), Mode=OneWay}"
             Minimum="0"
             Maximum="200"
             StepFrequency="1"
             Visibility="{x:Bind Settings.OverrideStrength, Mode=OneWay, Converter={StaticResource BooleanVisibilityConverter}}"
             Value="{x:Bind Settings.Strength, Mode=TwoWay}" />
+        <Slider
+            Header="{x:Bind FormatAttitudeStrength(Settings.AttitudeStrength), Mode=OneWay}"
+            Minimum="0"
+            Maximum="200"
+            StepFrequency="1"
+            Visibility="{x:Bind Settings.OverrideStrength, Mode=OneWay, Converter={StaticResource BooleanVisibilityConverter}}"
+            Value="{x:Bind Settings.AttitudeStrength, Mode=TwoWay}" />
+        <TextBlock
+            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+            Style="{StaticResource CaptionTextBlockStyle}"
+            Text="当前设备不支持姿态视差，其仅在支持的设备上生效"
+            TextWrapping="Wrap"
+            Visibility="{x:Bind GetAttitudeUnsupportedHintVisibility(Settings.OverrideStrength), Mode=OneWay}" />
     </StackPanel>
 </local:ParallaxSettingsControlBase>

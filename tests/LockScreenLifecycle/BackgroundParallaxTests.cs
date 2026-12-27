@@ -1,12 +1,17 @@
 using System.Numerics;
+using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using OhMyLockScreen;
+using OhMyLockScreen.Core.Helpers.Serialization;
 using OhMyLockScreen.Services.FeatureHost;
+using OhMyLockScreen.Services.Sensors;
 using OhMyLockScreen.Core;
 using OhMyLockScreen.Shared.Abstractions.Services.FeatureHost;
+using OhMyLockScreen.Shared.Abstractions.Services.Sensors;
 using OhMyLockScreen.Shared.Controls.Scene;
 using OhMyLockScreen.Shared.Models.Scene;
+using OhMyLockScreen.Shared.Models.Sensors;
 using OhMyLockScreen.Shared.Services.FeatureHost;
 using Windows.Devices.Input;
 using Windows.System.UserProfile;
@@ -594,6 +599,230 @@ internal static class BackgroundParallaxTests
                 presenter.Unload();
             }
         });
+
+        run("AttitudeParallaxStrength defaults to 0 so legacy disabled scenes stay stationary without subscribing", () =>
+        {
+            AutoJsonPolymorphicRegistrationHelper.DiscoverAndRegisterForAssembly(typeof(SceneSettings).Assembly);
+            var options = new JsonSerializerOptions
+            {
+                TypeInfoResolver = AutoJsonPolymorphicRegistrationHelper.CreateJsonTypeInfoResolver()
+            };
+
+            var defaults = new BackgroundSettings();
+            Check(defaults.ParallaxStrength == 100 && defaults.AttitudeParallaxStrength == 0,
+                "BackgroundSettings did not default ParallaxStrength to 100 and AttitudeParallaxStrength to 0.");
+
+            defaults.AttitudeParallaxStrength = double.NaN;
+            Check(defaults.AttitudeParallaxStrength == 0, "NaN AttitudeParallaxStrength did not fall back to 0.");
+
+            var legacyDisabled = JsonSerializer.Deserialize<BackgroundSettings>("""{"Mode":0,"ParallaxStrength":0}""", options)!;
+            Check(legacyDisabled.ParallaxStrength == 0 && legacyDisabled.AttitudeParallaxStrength == 0,
+                "Legacy BackgroundSettings without AttitudeParallaxStrength did not default attitude strength to 0.");
+
+            var explicitAttitude = JsonSerializer.Deserialize<BackgroundSettings>("""{"ParallaxStrength":0,"AttitudeParallaxStrength":120}""", options)!;
+            Check(explicitAttitude.ParallaxStrength == 0 && explicitAttitude.AttitudeParallaxStrength == 120,
+                "Explicit AttitudeParallaxStrength was not preserved during deserialization.");
+
+            var source = new FakeAccelerometerSource
+            {
+                InitialSnapshot = new AccelerometerSnapshot
+                {
+                    IsAvailable = true,
+                    Acceleration = new Vector3(0f, -0.9f, -0.43589f),
+                    Timestamp = DateTimeOffset.UnixEpoch
+                }
+            };
+            StartPresenterHost(source);
+            Window.Current.SetVisible(true);
+            var scene = new SceneSettings { Background = legacyDisabled };
+            var presenter = new ScenePresenter { Scene = scene };
+            presenter.BackgroundViewportElement.Resize(1024, 768);
+            presenter.Load();
+            try
+            {
+                source.Publish(new AccelerometerSnapshot
+                {
+                    IsAvailable = true,
+                    Acceleration = new Vector3(0.45f, -0.8f, -0.39686f),
+                    Timestamp = DateTimeOffset.UnixEpoch.AddMilliseconds(32)
+                });
+                SettleAt(0);
+                var visual = GetParallaxVisual(presenter);
+                CheckNear(visual.EvaluateScale().X, 1, "Legacy disabled parallax scene still scaled the background.");
+                CheckNear(visual.EvaluateTranslation().X, 0, "Legacy disabled parallax scene still moved with attitude.");
+                Check(source.WatchCount == 0, "Legacy disabled parallax scene unexpectedly subscribed to the accelerometer.");
+            }
+            finally
+            {
+                presenter.Unload();
+            }
+        });
+
+        run("Failed accelerometer subscription does not zoom background and availability changes sync scale cleanly", () =>
+        {
+            var source = new FakeAccelerometerSource
+            {
+                IsSupported = true,
+                FailWatchWithUnavailable = true
+            };
+            StartPresenterHost(source);
+            Window.Current.SetVisible(true);
+            var scene = new SceneSettings
+            {
+                Background = new BackgroundSettings
+                {
+                    ParallaxStrength = 0,
+                    AttitudeParallaxStrength = 200
+                }
+            };
+            var presenter = new ScenePresenter { Scene = scene };
+            presenter.BackgroundViewportElement.Resize(1024, 768);
+            presenter.Load();
+            try
+            {
+                SettleAt(0);
+                var visual = GetParallaxVisual(presenter);
+                Check(source.WatchCount == 1, "Presenter did not attempt to subscribe to supported accelerometer.");
+                CheckNear(visual.EvaluateScale().X, 1, "Failed accelerometer watch still zoomed the background.");
+                CheckNear(visual.EvaluateTranslation().X, 0, "Failed accelerometer watch still translated the background.");
+            }
+            finally
+            {
+                presenter.Unload();
+            }
+
+            var liveSource = new FakeAccelerometerSource
+            {
+                IsSupported = true,
+                InitialSnapshot = null
+            };
+            StartPresenterHost(liveSource);
+            Window.Current.SetVisible(true);
+            var livePresenter = new ScenePresenter { Scene = scene };
+            livePresenter.BackgroundViewportElement.Resize(1024, 768);
+            livePresenter.Load();
+            try
+            {
+                SettleAt(0);
+                var visual = GetParallaxVisual(livePresenter);
+                Check(liveSource.ActiveWatchCount == 1, "Presenter did not keep accelerometer subscription active.");
+                CheckNear(visual.EvaluateScale().X, 1, "Background zoomed before any available accelerometer reading arrived.");
+
+                liveSource.Publish(new AccelerometerSnapshot
+                {
+                    IsAvailable = true,
+                    Acceleration = new Vector3(0f, -0.9f, -0.43589f),
+                    Timestamp = DateTimeOffset.UnixEpoch
+                });
+                SettleAt(1200);
+                CheckNear(visual.EvaluateScale().X, 1.04, "Background did not zoom once accelerometer reading became available.");
+
+                liveSource.Publish(new AccelerometerSnapshot
+                {
+                    IsAvailable = true,
+                    Acceleration = new Vector3(0.45f, -0.8f, -0.39686f),
+                    Timestamp = DateTimeOffset.UnixEpoch.AddMilliseconds(400)
+                });
+                SettleAt(2400);
+                Check(visual.EvaluateTranslation().X > 1, "Background did not translate with available accelerometer tilt.");
+
+                liveSource.Publish(AccelerometerSnapshot.Unavailable);
+                SettleAt(3600);
+                CheckNear(visual.EvaluateScale().X, 1, "Background did not reset scale when accelerometer became unavailable.");
+                CheckNear(visual.EvaluateTranslation().X, 0, "Background did not reset translation when accelerometer became unavailable.");
+            }
+            finally
+            {
+                livePresenter.Unload();
+            }
+        });
+
+        run("Viewport resize preserves attitude baseline while display orientation changes rebuild baseline including 180 degree flips", () =>
+        {
+            var source = new FakeAccelerometerSource
+            {
+                IsSupported = true,
+                InitialSnapshot = new AccelerometerSnapshot
+                {
+                    IsAvailable = true,
+                    Acceleration = new Vector3(0f, -0.9f, -0.43589f),
+                    Timestamp = DateTimeOffset.UnixEpoch,
+                    Orientation = AccelerometerOrientation.Landscape
+                }
+            };
+            StartPresenterHost(source);
+            Window.Current.SetVisible(true);
+            var scene = new SceneSettings
+            {
+                Background = new BackgroundSettings
+                {
+                    ParallaxStrength = 0,
+                    AttitudeParallaxStrength = 100
+                }
+            };
+            var presenter = new ScenePresenter { Scene = scene };
+            presenter.BackgroundViewportElement.Resize(1025, 768);
+            presenter.Load();
+            try
+            {
+                SettleAt(0);
+                // 发送多次倾斜读数使 80ms 低通滤波充分收敛。
+                for (var step = 1; step <= 20; step++)
+                {
+                    source.Publish(new AccelerometerSnapshot
+                    {
+                        IsAvailable = true,
+                        Acceleration = new Vector3(0.45f, -0.8f, -0.39686f),
+                        Timestamp = DateTimeOffset.UnixEpoch.AddMilliseconds(step * 40),
+                        Orientation = AccelerometerOrientation.Landscape
+                    });
+                }
+
+                SettleAt(1200);
+                var visual = GetParallaxVisual(presenter);
+                var offsetAtWide = visual.EvaluateTranslation().X;
+                Check(offsetAtWide > 5, $"Expected positive attitude offset before resize, got {offsetAtWide}.");
+
+                // 仅调整窗口尺寸（跨越宽高比阈值 1025x768 -> 700x768），不改变实际显示方向，应保留姿态基准并按新视口宽度重算像素偏移。
+                presenter.BackgroundViewportElement.Resize(700, 768);
+                SettleAt(2400);
+                var offsetAtNarrow = visual.EvaluateTranslation().X;
+                CheckNear(offsetAtNarrow, offsetAtWide * (700.0 / 1025.0),
+                    "Viewport resize unexpectedly reset the attitude baseline instead of scaling pixel offset.");
+
+                // 视口尺寸保持不变，模拟 180° 翻转（Landscape -> LandscapeFlipped），新坐标系下的首个有效读数应重建基准并归零偏移。
+                source.Publish(new AccelerometerSnapshot
+                {
+                    IsAvailable = true,
+                    Acceleration = new Vector3(-0.45f, -0.8f, -0.39686f),
+                    Timestamp = DateTimeOffset.UnixEpoch.AddMilliseconds(900),
+                    Orientation = AccelerometerOrientation.LandscapeFlipped
+                });
+                SettleAt(3600);
+                CheckNear(visual.EvaluateTranslation().X, 0,
+                    "180 degree orientation change did not rebuild baseline from the first reading in the new coordinate frame.");
+
+                // 在新坐标系下相对新基准继续倾斜，应产生新的偏移。
+                for (var step = 1; step <= 20; step++)
+                {
+                    source.Publish(new AccelerometerSnapshot
+                    {
+                        IsAvailable = true,
+                        Acceleration = new Vector3(0f, -0.9f, -0.43589f),
+                        Timestamp = DateTimeOffset.UnixEpoch.AddMilliseconds(900 + step * 40),
+                        Orientation = AccelerometerOrientation.LandscapeFlipped
+                    });
+                }
+
+                SettleAt(4800);
+                Check(visual.EvaluateTranslation().X > 3,
+                    "Attitude parallax did not respond relative to the rebuilt baseline after 180 degree flip.");
+            }
+            finally
+            {
+                presenter.Unload();
+            }
+        });
     }
 
     private sealed class WallpaperStream : Windows.Storage.Streams.IRandomAccessStream
@@ -606,7 +835,7 @@ internal static class BackgroundParallaxTests
     private static void CheckNear(double actual, double expected, string message) =>
         Check(Math.Abs(actual - expected) < 0.00001, $"{message} Expected {expected}, got {actual}.");
 
-    private static void StartPresenterHost()
+    private static void StartPresenterHost(IAccelerometerSource? accelerometerSource = null)
     {
         IAppHost.Host = new HostBuilder().ConfigureServices(services =>
         {
@@ -614,6 +843,12 @@ internal static class BackgroundParallaxTests
             services.AddSingleton<FeatureRegistryService>();
             services.AddSingleton<IFeatureService, FeatureService>();
             services.AddSingleton<TimeProvider, ManualParallaxClock>();
+            if (accelerometerSource != null)
+            {
+                services.AddSingleton(accelerometerSource);
+                services.AddSingleton<AccelerometerService>();
+                services.AddSingleton<IAccelerometerService>(provider => provider.GetRequiredService<AccelerometerService>());
+            }
         }).Build();
     }
 
