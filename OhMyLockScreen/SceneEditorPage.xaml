@@ -1231,11 +1231,16 @@
                                 Value="{x:Bind ViewModel.Scene.Background.ParallaxStrength, Mode=TwoWay}" />
                             <Slider
                                 Header="{x:Bind FormatAttitudeParallaxStrength(ViewModel.Scene.Background.AttitudeParallaxStrength), Mode=OneWay}"
-                                IsEnabled="{x:Bind IsAttitudeParallaxAvailable, Mode=OneWay}"
                                 Minimum="0"
                                 Maximum="200"
                                 StepFrequency="1"
                                 Value="{x:Bind ViewModel.Scene.Background.AttitudeParallaxStrength, Mode=TwoWay}" />
+                            <TextBlock
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                Style="{StaticResource CaptionTextBlockStyle}"
+                                Text="当前设备不支持姿态视差，其仅在支持的设备上生效"
+                                TextWrapping="Wrap"
+                                Visibility="{x:Bind AttitudeParallaxUnsupportedHintVisibility}" />
                         </StackPanel>
                     </StackPanel>
                 </ContentControl>

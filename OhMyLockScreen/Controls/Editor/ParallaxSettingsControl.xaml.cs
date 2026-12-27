@@ -1,5 +1,6 @@
 using OhMyLockScreen.Core;
 using OhMyLockScreen.Shared.Abstractions.Services.Sensors;
+using Windows.UI.Xaml;
 
 namespace OhMyLockScreen.Controls.Editor;
 
@@ -19,6 +20,13 @@ public sealed partial class ParallaxSettingsControl : ParallaxSettingsControlBas
         {
             Bindings.Update();
         }
+    }
+
+    private Visibility GetAttitudeUnsupportedHintVisibility(bool overrideStrength)
+    {
+        return overrideStrength && !IsAttitudeParallaxAvailable
+            ? Visibility.Visible
+            : Visibility.Collapsed;
     }
 
     private string FormatPointerStrength(double strength)

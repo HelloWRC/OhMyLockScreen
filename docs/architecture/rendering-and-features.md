@@ -33,7 +33,7 @@
 ### 图层视差（`omls.features.layout.parallax`）
 
 - 通过 `ISceneParallaxHost` 共享 `ScenePresenter` 的视差驱动，直接观察 `LayerPresenter.ParallaxHost` 并在 `LayerPresenter.Decorators` 注册包装 `Border`（优先级 `DecoratorPriorities.Parallax`），与 `TransformFeature` 独立叠加且不受 `SuppressParallaxWithoutBackground` 抑制。
-- 视差输入源通过 `IParallaxOffsetSource` 解耦为鼠标偏移源（`PointerParallaxOffsetSource`）与加速度计姿态偏移源（`AccelerometerParallaxOffsetSource`）。场景背景与图层视差分别独立配置鼠标强度与姿态强度（`ParallaxStrength`/`AttitudeParallaxStrength`、`Strength`/`AttitudeStrength`），按各自强度加权叠加并限幅在 `Max(pointerAmount, attitudeAmount)` 内；当设备无可用姿态传感器时，编辑器禁用姿态强度滑块且运行时有效姿态强度归零。
+- 视差输入源通过 `IParallaxOffsetSource` 解耦为鼠标偏移源（`PointerParallaxOffsetSource`）与加速度计姿态偏移源（`AccelerometerParallaxOffsetSource`）。场景背景与图层视差分别独立配置鼠标强度与姿态强度（`ParallaxStrength`/`AttitudeParallaxStrength`、`Strength`/`AttitudeStrength`），按各自强度加权叠加并限幅在 `Max(pointerAmount, attitudeAmount)` 内；当设备无可用姿态传感器时，编辑器保留姿态强度可编辑并在下方提示仅在支持的设备上生效，运行时有效姿态强度归零。
 - 姿态偏移源通过共享 `IAccelerometerService` 按需租约订阅读数，以进入视图/挂起恢复/横竖屏切换后的初始单位重力方向为固定基准构造正交屏幕切平面投影，经低通滤波、死区与柔和饱和映射到 `[-1, 1]`；在窗口不可见、应用挂起、解锁退场或全部有效姿态强度为 0 时立即释放传感器租约并归还默认采样间隔。
 - 背景与图层视差均在 `Windows.UI.Composition` 合成线程执行（`CompositionPropertySet` + `KeyFrameAnimation` + `ExpressionAnimation` 驱动 `Visual` 的 `Translation`/`Scale`/`CenterPoint`）。
 - 重设 `Offset`/`Scale` 动画时显式写入解析计算的 `0.0f` 关键帧（而非依赖隐式 `this.StartingValue`），避免高刷新率或高回报率输入连续打断时 DWM 反复重锁起点导致画面卡死。

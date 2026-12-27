@@ -886,6 +886,9 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
     private bool IsAttitudeParallaxAvailable =>
         IAppHost.TryGetService<IAccelerometerService>()?.IsSupported == true;
 
+    private Visibility AttitudeParallaxUnsupportedHintVisibility =>
+        IsAttitudeParallaxAvailable ? Visibility.Collapsed : Visibility.Visible;
+
     private string FormatPointerParallaxStrength(double strength) => $"鼠标视差强度 {strength:0}%";
 
     private string FormatAttitudeParallaxStrength(double strength) => $"姿态视差强度 {strength:0}%";
