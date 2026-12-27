@@ -5,6 +5,7 @@ using OhMyLockScreen.Shared.Abstractions.Controls.Scene;
 using OhMyLockScreen.Shared.Abstractions.Services.Scene;
 using OhMyLockScreen.Shared.Controls.Scene;
 using OhMyLockScreen.Shared.Models.Scene;
+using Windows.Foundation;
 using Windows.Graphics.Imaging;
 using Windows.Storage;
 using Windows.Storage.Streams;
@@ -107,6 +108,8 @@ internal static class SceneScreenshotCapture
             capturePresenter.SetPreloadedSystemWallpaper(livePresenter.CurrentSystemWallpaper);
         }
 
+        // 仅裁剪截图根元素时，RenderTargetBitmap 仍会把越界图层计入截图范围。
+        capturePresenter.Content.Clip = new RectangleGeometry { Rect = new Rect(0, 0, logicalWidth, logicalHeight) };
         capturePresenter.Scene = snapshot;
         Canvas.SetLeft(capturePresenter, 0);
         Canvas.SetTop(capturePresenter, 0);

@@ -82,6 +82,7 @@ public sealed partial class App
                 services.AddComponent<ContainerComponent>();
                 services.AddComponent<TextComponent>();
                 services.AddFeature<LayoutFeature>();
+                services.AddFeature<TransformFeature>();
                 services.AddSingleton(new WebPackageCacheService(Path.Combine(ApplicationData.Current.TemporaryFolder.Path, "wvc")));
                 services.AddComponent<WebView2Component>();
             }).Build();
@@ -299,6 +300,20 @@ public sealed partial class App
         }];
         var withComponents = await CaptureAsync();
         Check(!image.SequenceEqual(withComponents), "The rendered preview includes the text component");
+
+        scene.Layers[0].Features.Add(new FeatureInfo
+        {
+            Id = "omls.features.layout.transform",
+            Settings = new TransformFeatureSettings { TranslateX = SceneScreenshotCapture.DefaultLogicalWidth }
+        });
+        var outside = await CaptureAsync();
+        // 跳过色带交界处的插值像素，检查分界线两侧和画幅右缘。
+        var boundary = 1280 * 2 / 3;
+        var green = (360 * 1280 + boundary - 2) * 4;
+        var blue = (360 * 1280 + boundary + 2) * 4;
+        var right = (360 * 1280 + 1279) * 4;
+        Check(outside[green + 1] > 240 && outside[blue] > 240 && outside[right] > 240 && outside[right + 3] == 255,
+            "A layer beyond the right edge does not widen the captured scene");
 
         scene.Layers = [];
         var video = await StorageFile.GetFileFromApplicationUriAsync(new Uri("ms-appx:///TestVideo.mp4"));
