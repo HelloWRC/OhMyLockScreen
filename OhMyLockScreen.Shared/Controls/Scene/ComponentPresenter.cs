@@ -247,6 +247,7 @@ public sealed partial class ComponentPresenter : ContentPresenter, ISceneBlobCon
             }
 
             Content = null;
+            _loadErrorMessage = null;
             if (Settings != null)
             {
                 var component = IAppHost.GetRequiredService<IComponentsService>().CreateComponent(Settings);
@@ -255,11 +256,18 @@ public sealed partial class ComponentPresenter : ContentPresenter, ISceneBlobCon
                     component.ComponentNodeId = Settings.NodeId;
                     component.BlobUriConverter = BlobUriConverter;
                 }
+                else
+                {
+                    _loadErrorMessage = Settings.HasMissingSettings
+                        ? $"无法加载组件配置：{Settings.Id}"
+                        : $"找不到组件：{Settings.Id}";
+                }
                 Content = component;
             }
         }
         catch (Exception exception)
         {
+            _loadErrorMessage = $"无法创建组件：{Settings?.Id}";
             Debug.WriteLine($"无法创建组件 {Settings?.Id}：{exception}");
             IAppHost.TryGetService<ILogger<ComponentPresenter>>()?
                 .LogError(exception, "无法创建组件：{ComponentId}", Settings?.Id);

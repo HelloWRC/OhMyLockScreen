@@ -21,9 +21,16 @@ public sealed partial class ComponentPresenter
     private IDisposable? _contentVisibility;
     private StripeMaskDecorator? _stripeMask;
     private IDecoratorRegistration? _stripeMaskRegistration;
+    private string? _loadErrorMessage;
+
     internal bool IsHiddenInEditor { get; private set; }
     public Visibility MissingPluginVisibility =>
         IsEditing && Content == null && Settings != null ? Visibility.Visible : Visibility.Collapsed;
+
+    public DataTemplate? LoadErrorTemplate =>
+        LoadErrorMessage == null ? null : (DataTemplate)Resources["LoadErrorTemplate"];
+
+    public string? LoadErrorMessage => MissingPluginVisibility == Visibility.Visible ? _loadErrorMessage : null;
 
     private void OnIsEditingChanged()
     {
@@ -80,6 +87,8 @@ public sealed partial class ComponentPresenter
     private void UpdateContentVisibility()
     {
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(MissingPluginVisibility)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(LoadErrorTemplate)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(LoadErrorMessage)));
         ClearContentVisibility();
         if (!_isLoaded)
         {

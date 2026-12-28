@@ -1,0 +1,47 @@
+<UserControl
+    x:Class="OhMyLockScreen.Shared.Controls.Scene.ComponentLoadError"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:canvas="using:Microsoft.Graphics.Canvas.UI.Xaml"
+    xmlns:ui="using:OhMyLockScreen.Shared.Controls.UI"
+    RequestedTheme="Dark"
+    FontFamily="Microsoft YaHei UI"
+    IsTextScaleFactorEnabled="False">
+    <Grid>
+        <Grid.Background>
+            <ui:BackdropBlurBrush BlurAmount="30" FallbackColor="{ThemeResource SystemFillColorCriticalBackground}" />
+        </Grid.Background>
+        <Border Background="{ThemeResource SystemFillColorCriticalBackgroundBrush}" Opacity="0.5" />
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+            <TextBlock
+                Margin="4,0"
+                Style="{ThemeResource CaptionTextBlockStyle}"
+                Foreground="{ThemeResource SystemFillColorCriticalBrush}"
+                Text="{Binding}"
+                TextWrapping="Wrap" />
+            <Viewbox Grid.Row="1" Stretch="Uniform">
+                <Grid x:Name="DesignBounds" Width="344" Height="120">
+                    <TextBlock
+                        x:Name="TitleText"
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Center"
+                        Margin="0,0,0,19"
+                        FontSize="80"
+                        FontWeight="Bold"
+                        Foreground="#FF0004"
+                        Text="ERROR" />
+                    <canvas:CanvasControl
+                        x:Name="Headline"
+                        x:Load="False"
+                        IsHitTestVisible="False"
+                        Draw="DrawHeadline" />
+                </Grid>
+            </Viewbox>
+        </Grid>
+        <Border BorderBrush="{ThemeResource SystemFillColorCriticalBrush}" BorderThickness="1" />
+    </Grid>
+</UserControl>
