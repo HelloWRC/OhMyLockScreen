@@ -52,6 +52,7 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Remove="../../OhMyLockScreen/Controls/SceneManager/**/*.cs" />
+    <Compile Remove="../../OhMyLockScreen/Controls/Scene/DeviceTiltModel.xaml.cs" />
     <Compile Remove="../../OhMyLockScreen/Controls/Plugins/**/*.cs" />
     <Compile Remove="../../OhMyLockScreen/Services/Plugins/**/*.cs" />
     <Compile Remove="../../OhMyLockScreen/Views/SettingsPages/PluginsSettingsPage.xaml.cs" />
@@ -75,6 +76,7 @@
     <Compile Remove="../../OhMyLockScreen/Controls/Components/WebPackageFilePickerDrawer.xaml.cs" />
     <Compile Remove="../../OhMyLockScreen/Controls/Components/WallpaperEnginePropertyTemplateSelector.cs" />
     <Compile Remove="../../OhMyLockScreen.Shared/Controls/Scene/ComponentPresenter.Stripes.cs" />
+    <Compile Remove="../../OhMyLockScreen.Shared/Controls/Scene/ComponentLoadError.xaml.cs" />
     <Compile Remove="../../OhMyLockScreen.Shared/Controls/Media/**/*.cs" />
     <Compile Remove="../../OhMyLockScreen/Controls/Components/MediaComponent.cs" />
     <Compile Remove="../../OhMyLockScreen/Controls/Components/MediaParts.cs" />

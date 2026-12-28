@@ -85,6 +85,21 @@ public partial class Settings : ObservableObject
     [ObservableProperty]
     private bool _showFrameRate;
 
+    [JsonIgnore]
+    public bool IsSensorDebugEnabled
+    {
+        get;
+        set => SetProperty(ref field, IsDebugOptionsEnabled && value);
+    }
+
+    partial void OnIsDebugOptionsEnabledChanged(bool value)
+    {
+        if (!value)
+        {
+            IsSensorDebugEnabled = false;
+        }
+    }
+
     private List<MonitorSceneBinding> _monitorSceneBindings = [];
 
     public List<MonitorSceneBinding> MonitorSceneBindings

@@ -5,10 +5,71 @@
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     xmlns:scene="using:OhMyLockScreen.Shared.Controls.Scene"
+    xmlns:localScene="using:OhMyLockScreen.Controls.Scene"
     mc:Ignorable="d"
     IsTabStop="True"
     Background="Black"
     Foreground="White">
-    <scene:ScenePresenter
-        x:Name="RootScenePresenter" />
+    <Grid>
+        <scene:ScenePresenter x:Name="RootScenePresenter" />
+        <Border
+            x:Name="SimulatorPanel"
+            x:Load="{x:Bind Simulator.IsEnabled, Mode=OneWay}"
+            MaxWidth="300"
+            Margin="16"
+            Padding="16"
+            HorizontalAlignment="Right"
+            VerticalAlignment="Bottom"
+            Background="{ThemeResource SolidBackgroundFillColorBaseBrush}"
+            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+            BorderThickness="1"
+            CornerRadius="{ThemeResource OverlayCornerRadius}"
+            RequestedTheme="Dark"
+            PointerPressed="OnSimulatorPointerPressed"
+            KeyDown="OnSimulatorKeyDown">
+            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalContentAlignment="Stretch">
+                <StackPanel Spacing="12" Width="264">
+                    <Grid>
+                        <TextBlock Text="姿态模拟器" VerticalAlignment="Center" Style="{StaticResource SubtitleTextBlockStyle}" />
+                        <Button
+                            HorizontalAlignment="Right"
+                            Content="复位"
+                            AutomationProperties.Name="复位设备姿态和屏幕方向"
+                            Click="{x:Bind Simulator.ResetPose}" />
+                    </Grid>
+                    <localScene:DeviceTiltModel DataContext="{x:Bind Simulator}" />
+                    <TextBlock
+                        Text="请将背景或图层的姿态视差强度调到 0 以上。"
+                        TextWrapping="Wrap"
+                        Style="{StaticResource CaptionTextBlockStyle}"
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        Visibility="{x:Bind IdleHintVisibility(Simulator.IsSampling), Mode=OneWay}" />
+                    <ComboBox
+                        Header="屏幕方向"
+                        HorizontalAlignment="Stretch"
+                        SelectedIndex="{x:Bind Simulator.OrientationIndex, Mode=TwoWay}">
+                        <ComboBoxItem Content="横向" />
+                        <ComboBoxItem Content="纵向" />
+                        <ComboBoxItem Content="横向（翻转）" />
+                        <ComboBoxItem Content="纵向（翻转）" />
+                    </ComboBox>
+                    <Slider
+                        Header="{x:Bind HorizontalTiltHeader(Simulator.HorizontalTilt), Mode=OneWay}"
+                        Minimum="-180"
+                        Maximum="180"
+                        StepFrequency="1"
+                        Value="{x:Bind Simulator.HorizontalTilt, Mode=TwoWay}" />
+                    <Slider
+                        Header="{x:Bind VerticalTiltHeader(Simulator.VerticalTilt), Mode=OneWay}"
+                        Minimum="-180"
+                        Maximum="180"
+                        StepFrequency="1"
+                        Value="{x:Bind Simulator.VerticalTilt, Mode=TwoWay}" />
+                    <ToggleSwitch
+                        Header="模拟传感器失效"
+                        IsOn="{x:Bind Simulator.IsFailed, Mode=TwoWay}" />
+                </StackPanel>
+            </ScrollViewer>
+        </Border>
+    </Grid>
 </Page>

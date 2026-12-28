@@ -4,6 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using OhMyLockScreen;
 using OhMyLockScreen.Core.Helpers.Serialization;
+using OhMyLockScreen.Services;
 using OhMyLockScreen.Services.FeatureHost;
 using OhMyLockScreen.Services.Sensors;
 using OhMyLockScreen.Core;
@@ -13,6 +14,7 @@ using OhMyLockScreen.Shared.Controls.Scene;
 using OhMyLockScreen.Shared.Models.Scene;
 using OhMyLockScreen.Shared.Models.Sensors;
 using OhMyLockScreen.Shared.Services.FeatureHost;
+using OhMyLockScreen.Views;
 using Windows.Devices.Input;
 using Windows.System.UserProfile;
 using Windows.UI.Composition;
@@ -737,6 +739,176 @@ internal static class BackgroundParallaxTests
             }
         });
 
+        run("Dragging the 3D device follows screen axes, flips gravity and wraps continuously past the back", () =>
+        {
+            var simulator = new SimulatedAccelerometerSource(new ManualParallaxClock());
+            var reading = AccelerometerSnapshot.Unavailable;
+            using var watch = simulator.Watch(next => reading = next);
+            var timer = DispatcherTimer.LastCreated!;
+            for (var i = 0; i < 4; i++)
+            {
+                simulator.OrientationIndex = i;
+                simulator.DragFrom(0, 0, new Vector2(30, 0));
+                timer.Advance();
+                CheckNear(reading.Acceleration.X, 0.5, "Dragging right ignored display orientation.");
+                simulator.DragFrom(0, 0, new Vector2(0, 30));
+                timer.Advance();
+                CheckNear(reading.Acceleration.Y, -0.5, "Dragging down ignored display orientation.");
+                simulator.DragFrom(0, 0, new Vector2(180, 0));
+                timer.Advance();
+                CheckNear(reading.Acceleration.Z, 1, "Turning the screen face down did not reverse gravity.");
+            }
+
+            simulator.ResetPose();
+            simulator.DragFrom(170, -170, new Vector2(20, -20));
+            Check(simulator.HorizontalTilt == -170 && simulator.VerticalTilt == 170,
+                "Dragging across the back stopped at a slider limit.");
+            simulator.ResetPose();
+            timer.Advance();
+            Check(reading.Orientation == AccelerometerOrientation.Landscape && reading.Acceleration == -Vector3.UnitZ,
+                "Reset did not restore the initial face-up pose.");
+        });
+
+        run("Preview simulator streams unit gravity, recalibrates on rotation and recovers without hardware", () =>
+        {
+            var hardware = new FakeAccelerometerSource { IsSupported = false };
+            StartPresenterHost(hardware);
+            Window.Current.SetVisible(true);
+            var settings = IAppHost.GetRequiredService<SettingsService>().Settings;
+            settings.IsDebugOptionsEnabled = true;
+            settings.IsSensorDebugEnabled = true;
+            var page = new ScenePreviewPage();
+            page.Load();
+            var presenter = page.RootScenePresenter;
+            var background = new BackgroundSettings { ParallaxStrength = 0 };
+            presenter.Scene = new SceneSettings { Background = background };
+            presenter.BackgroundViewportElement.Resize(1024, 768);
+            presenter.Load();
+            try
+            {
+                var simulator = page.Simulator;
+                Check(simulator.IsEnabled && !simulator.IsSampling, "Zero strength started continuous sampling.");
+                background.AttitudeParallaxStrength = 200;
+                var service = presenter.AccelerometerServiceOverride!;
+                var timer = DispatcherTimer.LastCreated!;
+                var visual = GetParallaxVisual(presenter);
+                Check(service.IsSupported && service.State.Acceleration == -Vector3.UnitZ && timer.IsEnabled,
+                    "Preview did not establish a flat baseline without hardware.");
+                var orientations = new[]
+                {
+                    AccelerometerOrientation.Landscape, AccelerometerOrientation.Portrait,
+                    AccelerometerOrientation.LandscapeFlipped, AccelerometerOrientation.PortraitFlipped
+                };
+                var directions = new[] { Vector3.UnitX, -Vector3.UnitY, -Vector3.UnitX, Vector3.UnitY };
+                for (var i = 0; i < orientations.Length; ++i)
+                {
+                    simulator.OrientationIndex = i;
+                    AdvanceClockBy(1200);
+                    Check(visual.EvaluateTranslation().Length() < 0.01f, "Rotation retained the previous offset.");
+                    simulator.HorizontalTilt = i % 2 == 0 ? 30 : -30;
+                    for (var j = 0; j < 30; ++j)
+                    {
+                        var previous = service.State.Timestamp;
+                        AdvanceClockBy(16);
+                        timer.Advance();
+                        Check(service.State.Timestamp > previous, "Stationary simulated readings stopped advancing.");
+                    }
+                    var reading = service.State;
+                    Check(reading.Orientation == orientations[i], "Wrong orientation in the simulated snapshot.");
+                    CheckNear(reading.Acceleration.Length(), 1, "Simulated gravity was not normalized.");
+                    CheckNear(Vector3.Dot(reading.Acceleration, directions[i]), i % 2 == 0 ? 0.5 : -0.5,
+                        "Reading did not rotate with the display.");
+                    AdvanceClockBy(1200);
+                    Check(visual.EvaluateTranslation().Length() > 4, "Continuous tilt did not move the preview.");
+                }
+
+                simulator.IsFailed = true;
+                AdvanceClockBy(1200);
+                Check(!timer.IsEnabled && !service.State.IsAvailable, "Failure kept publishing valid readings.");
+                CheckNear(visual.EvaluateScale().X, 1, "Failed preview sensor retained zoom.");
+                simulator.VerticalTilt = 20;
+                simulator.IsFailed = false;
+                AdvanceClockBy(1200);
+                Check(timer.IsEnabled && service.State.IsAvailable, "Sensor did not recover on the same lease.");
+                CheckNear(visual.EvaluateTranslation().Length(), 0, "Recovery did not establish a fresh baseline.");
+                simulator.VerticalTilt = -20;
+                timer.Advance();
+                AdvanceClockBy(1200);
+                Check(visual.EvaluateTranslation().Length() > 1, "Vertical tilt did not move the recovered preview.");
+                Window.Current.SetVisible(false);
+                Check(!timer.IsEnabled && timer.TickSubscribers == 0, "Hidden preview leaked a timer.");
+                Window.Current.SetVisible(true);
+                Check(simulator.IsSampling && hardware.WatchCount == 0, "Resume used hardware or lost simulation.");
+            }
+            finally
+            {
+                page.Unload();
+                presenter.Unload();
+            }
+            Check(!page.Simulator.IsSampling, "Unloaded preview kept sampling.");
+        });
+
+        run("Sensor debug requires opt-in and never replaces or interrupts a shared hardware watch", () =>
+        {
+            var hardware = new FakeAccelerometerSource
+            {
+                InitialSnapshot = new AccelerometerSnapshot
+                {
+                    IsAvailable = true,
+                    Acceleration = -Vector3.UnitZ,
+                    Timestamp = DateTimeOffset.UnixEpoch
+                }
+            };
+            StartPresenterHost(hardware);
+            Window.Current.SetVisible(true);
+            var settings = IAppHost.GetRequiredService<SettingsService>().Settings;
+            settings.IsSensorDebugEnabled = true;
+            Check(!settings.IsSensorDebugEnabled, "Sensor debug bypassed the debug menu.");
+            settings.IsDebugOptionsEnabled = true;
+            var service = IAppHost.GetRequiredService<IAccelerometerService>();
+            using var otherView = service.Acquire();
+            var page = new ScenePreviewPage();
+            page.Load();
+            var presenter = page.RootScenePresenter;
+            presenter.Scene = new SceneSettings
+            {
+                Background = new BackgroundSettings { ParallaxStrength = 0, AttitudeParallaxStrength = 200 }
+            };
+            presenter.BackgroundViewportElement.Resize(1024, 768);
+            presenter.Load();
+            try
+            {
+                Check(!page.Simulator.IsEnabled && presenter.AccelerometerServiceOverride == null,
+                    "Debug menu alone replaced the hardware service.");
+                settings.IsSensorDebugEnabled = true;
+                Check(page.Simulator.IsSampling && !JsonSerializer.Serialize(settings).Contains("IsSensorDebugEnabled"),
+                    "Simulator failed to start or persisted its opt-in.");
+                page.Simulator.IsFailed = true;
+                Check(service.State.IsAvailable && hardware.ActiveWatchCount == 1, "Simulated outage affected hardware.");
+                settings.IsSensorDebugEnabled = false;
+                Check(!page.Simulator.IsSampling && presenter.AccelerometerServiceOverride == null,
+                    "Disabling sensor debug did not detach the simulator.");
+                hardware.Publish(hardware.InitialSnapshot with
+                {
+                    Acceleration = new Vector3(0.6f, 0, -0.8f),
+                    Timestamp = DateTimeOffset.UnixEpoch.AddSeconds(1)
+                });
+                AdvanceClockBy(1200);
+                Check(GetParallaxVisual(presenter).EvaluateTranslation().X > 1, "Preview ignored hardware after disabling.");
+                settings.IsSensorDebugEnabled = true;
+                settings.IsDebugOptionsEnabled = false;
+                Check(!settings.IsSensorDebugEnabled && !page.Simulator.IsEnabled && hardware.WatchCount == 1,
+                    "Disabling the debug menu retained simulation or restarted hardware.");
+            }
+            finally
+            {
+                presenter.Unload();
+                page.Unload();
+            }
+            otherView.Dispose();
+            Check(hardware.ActiveWatchCount == 0, "Preview retained a hardware lease.");
+        });
+
         run("Viewport resize preserves attitude baseline while display orientation changes rebuild baseline including 180 degree flips", () =>
         {
             var source = new FakeAccelerometerSource
@@ -843,6 +1015,9 @@ internal static class BackgroundParallaxTests
             services.AddSingleton<FeatureRegistryService>();
             services.AddSingleton<IFeatureService, FeatureService>();
             services.AddSingleton<TimeProvider, ManualParallaxClock>();
+            services.AddSingleton(provider => new SettingsService(
+                provider.GetRequiredService<Microsoft.Extensions.Logging.ILogger<SettingsService>>(),
+                Path.Combine(Windows.Storage.ApplicationData.Current.LocalFolder.Path, "Settings.json")));
             if (accelerometerSource != null)
             {
                 services.AddSingleton(accelerometerSource);
@@ -876,6 +1051,7 @@ internal static class BackgroundParallaxTests
         public override long TimestampFrequency => TimeSpan.TicksPerSecond;
         internal long Timestamp { get; set; }
         public override long GetTimestamp() => Timestamp;
+        public override DateTimeOffset GetUtcNow() => DateTimeOffset.UnixEpoch.AddTicks(Timestamp);
     }
 
     private static void Check(bool condition, string message)

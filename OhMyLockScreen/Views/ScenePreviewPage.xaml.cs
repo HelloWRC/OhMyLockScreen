@@ -1,13 +1,20 @@
+using System.ComponentModel;
 using System.Diagnostics;
+using Microsoft.Extensions.Logging;
 using OhMyLockScreen.Controls;
 using OhMyLockScreen.Core;
+using OhMyLockScreen.Models;
+using OhMyLockScreen.Services;
 using OhMyLockScreen.Services.Display;
 using OhMyLockScreen.Services.LockScreenProvider;
+using OhMyLockScreen.Services.Sensors;
 using OhMyLockScreen.Shared.Abstractions.Services.Scene;
+using Windows.System;
 using Windows.UI.Core;
 using Windows.UI.ViewManagement;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
+using Windows.UI.Xaml.Input;
 using Windows.UI.Xaml.Navigation;
 
 namespace OhMyLockScreen.Views;
@@ -29,6 +36,10 @@ public sealed partial class ScenePreviewPage : Page
     private bool _enteredFullScreen;
     private bool _exited;
     private int _entranceRevealGeneration;
+    private Settings? _settings;
+    private AccelerometerService? _simulatedService;
+
+    internal SimulatedAccelerometerSource Simulator { get; } = new(IAppHost.TryGetService<TimeProvider>() ?? TimeProvider.System);
 
     public ScenePreviewPage()
     {
@@ -72,6 +83,13 @@ public sealed partial class ScenePreviewPage : Page
 
         _isLoaded = true;
         _exited = false;
+        _viewDispatcher = Window.Current.CoreWindow.Dispatcher;
+        _settings = IAppHost.TryGetService<SettingsService>()?.Settings;
+        if (_settings != null)
+        {
+            _settings.PropertyChanged += OnSettingsChanged;
+        }
+        UpdateSimulator();
 
         var view = ApplicationView.GetForCurrentView();
         _enteredFullScreen = !view.IsFullScreenMode && view.TryEnterFullScreenMode();
@@ -154,7 +172,6 @@ public sealed partial class ScenePreviewPage : Page
             Debug.WriteLine($"无法加载预览场景：{exception}");
         }
 
-        _viewDispatcher = Window.Current.CoreWindow.Dispatcher;
         AttachNavigation();
         _dismissal.Attach(_viewDispatcher);
         if (shouldStartOtherMonitorIslands)
@@ -194,6 +211,13 @@ public sealed partial class ScenePreviewPage : Page
     private void OnUnloaded(object sender, RoutedEventArgs e)
     {
         _isLoaded = false;
+        if (_settings != null)
+        {
+            _settings.PropertyChanged -= OnSettingsChanged;
+            _settings = null;
+        }
+        _simulatedService?.Dispose();
+        _simulatedService = null;
         ++_entranceRevealGeneration;
         DisposeSecondaryIslands();
         DetachNavigation();
@@ -202,6 +226,58 @@ public sealed partial class ScenePreviewPage : Page
         RootScenePresenter.CancelEntranceAnimation();
         RootScenePresenter.ResetUnlockDrag();
     }
+
+    private void OnSettingsChanged(object? sender, PropertyChangedEventArgs args)
+    {
+        if (args.PropertyName != nameof(Settings.IsSensorDebugEnabled) || _viewDispatcher is not { } dispatcher)
+        {
+            return;
+        }
+
+        if (dispatcher.HasThreadAccess)
+        {
+            UpdateSimulator();
+        }
+        else
+        {
+            _ = dispatcher.RunAsync(CoreDispatcherPriority.Normal, UpdateSimulator);
+        }
+    }
+
+    private void UpdateSimulator()
+    {
+        if (!_isLoaded || _dismissal.IsDismissalStarted)
+        {
+            return;
+        }
+
+        var enabled = _settings is { IsDebugOptionsEnabled: true, IsSensorDebugEnabled: true };
+        var previous = _simulatedService;
+        _simulatedService = enabled
+            ? new AccelerometerService(Simulator, IAppHost.GetRequiredService<ILogger<AccelerometerService>>())
+            : null;
+        // 面板上的鼠标移动不应混入姿态读数产生的位移。
+        RootScenePresenter.ParallaxInputSurface = enabled ? null : this;
+        RootScenePresenter.AccelerometerServiceOverride = _simulatedService;
+        previous?.Dispose();
+        Simulator.IsEnabled = enabled;
+    }
+
+    private void OnSimulatorPointerPressed(object sender, PointerRoutedEventArgs args) => args.Handled = true;
+
+    private void OnSimulatorKeyDown(object sender, KeyRoutedEventArgs args)
+    {
+        if (args.Key is not (VirtualKey.Tab or VirtualKey.Escape))
+        {
+            args.Handled = true;
+        }
+    }
+
+    private Visibility IdleHintVisibility(bool sampling) => sampling ? Visibility.Collapsed : Visibility.Visible;
+
+    private string HorizontalTiltHeader(double angle) => $"左右倾斜 {angle:0}°";
+
+    private string VerticalTiltHeader(double angle) => $"前后倾斜 {angle:0}°";
 
     private void OnPreparingDismissal()
     {

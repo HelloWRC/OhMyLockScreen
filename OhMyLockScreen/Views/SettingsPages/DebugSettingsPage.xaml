@@ -42,6 +42,17 @@
                         AutomationProperties.Name="显示帧率"
                         IsOn="{x:Bind Settings.ShowFrameRate, Mode=TwoWay}" />
                 </toolkit:SettingsCard>
+                <toolkit:SettingsCard
+                    Header="传感器调试"
+                    Description="在全屏场景预览中模拟加速度计。仅本次运行有效，不影响锁屏。">
+                    <toolkit:SettingsCard.HeaderIcon>
+                        <icons:FluentIcon Icon="PhoneShake" />
+                    </toolkit:SettingsCard.HeaderIcon>
+                    <ToggleSwitch
+                        AutomationProperties.Name="传感器调试"
+                        IsEnabled="{x:Bind Settings.IsDebugOptionsEnabled, Mode=OneWay}"
+                        IsOn="{x:Bind Settings.IsSensorDebugEnabled, Mode=TwoWay}" />
+                </toolkit:SettingsCard>
                 <toolkit:SettingsExpander
                     Header="原生堆栈测试"
                     Description="启用 Sentry 遥测后，以下测试会向 Sentry 上报异常。">

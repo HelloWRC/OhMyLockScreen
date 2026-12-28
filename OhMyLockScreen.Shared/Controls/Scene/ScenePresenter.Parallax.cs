@@ -95,8 +95,26 @@ public sealed partial class ScenePresenter : ISceneParallaxHost
 
     private bool IsParallaxViewVisible => DesktopVisible ?? _viewWindow?.Visible ?? true;
 
-    private static bool IsAttitudeParallaxSupported =>
-        IAppHost.TryGetService<IAccelerometerService>()?.IsSupported == true;
+    internal IAccelerometerService? AccelerometerServiceOverride
+    {
+        get;
+        set
+        {
+            if (ReferenceEquals(field, value))
+            {
+                return;
+            }
+
+            ReleaseAccelerometerParallax();
+            field = value;
+            RefreshParallaxStrength();
+        }
+    }
+
+    private IAccelerometerService? AccelerometerService =>
+        AccelerometerServiceOverride ?? IAppHost.TryGetService<IAccelerometerService>();
+
+    private bool IsAttitudeParallaxSupported => AccelerometerService?.IsSupported == true;
 
     private bool IsAttitudeReadingAvailable =>
         _accelerometerParallax?.IsAvailable == true;
@@ -567,7 +585,7 @@ public sealed partial class ScenePresenter : ISceneParallaxHost
             return;
         }
 
-        var service = IAppHost.TryGetService<IAccelerometerService>();
+        var service = AccelerometerService;
         if (service == null)
         {
             return;
