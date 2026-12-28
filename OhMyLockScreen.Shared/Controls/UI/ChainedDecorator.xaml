@@ -7,7 +7,9 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="ui:ChainedDecorator">
-                    <Border x:Name="PART_Host" />
+                    <Border
+                        x:Name="PART_Host"
+                        Transform3D="{Binding Chain.ContentTransform3D, RelativeSource={RelativeSource Mode=TemplatedParent}, Mode=OneWay}" />
                 </ControlTemplate>
             </Setter.Value>
         </Setter>

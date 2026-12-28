@@ -85,7 +85,7 @@ public sealed partial class SceneEditorPage
                 dropPanel = CanvasStage;
             }
             Point? dropPoint = dropPanel == null ? null
-                : SceneViewport.TransformToVisual(dropPanel).TransformPoint(args.GetPosition(SceneViewport));
+                : ToPanelPoint(dropPanel, args.GetPosition(SceneViewport));
             args.AcceptedOperation = DataPackageOperation.Copy;
             var items = await args.DataView.GetStorageItemsAsync();
             if (!IsCurrent())
@@ -159,7 +159,8 @@ public sealed partial class SceneEditorPage
 
         var canvasPoint = args.GetPosition(SceneViewport);
         return ResolveCanvasDrop(canvasPoint, LibraryDragPlaceholder) is { } target
-            ? (target.Parent, GetInsertionIndex(target.Panel, canvasPoint, null))
+            && ToPanelPoint(target.Panel, canvasPoint) is { } localPoint
+            ? (target.Parent, GetInsertionIndex(target.Panel, localPoint, null))
             : null;
     }
 

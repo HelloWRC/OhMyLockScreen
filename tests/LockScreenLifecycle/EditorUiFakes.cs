@@ -82,6 +82,7 @@ namespace OhMyLockScreen.Controls.Editor
     public sealed class LayoutSettingsControl : LayoutSettingsControlBase;
     public sealed class GridLayoutSettingsControl : GridLayoutSettingsControlBase;
     public sealed class TransformSettingsControl : TransformSettingsControlBase;
+    public sealed class CameraSettingsControl : CameraSettingsControlBase;
     public sealed class ParallaxSettingsControl : ParallaxSettingsControlBase;
     public sealed class LockScreenAnimationSettingsControl : LockScreenAnimationSettingsControlBase;
 }

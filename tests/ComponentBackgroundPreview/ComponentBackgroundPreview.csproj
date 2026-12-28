@@ -37,6 +37,9 @@
     <Compile Include="../../OhMyLockScreen/Services/Features/Layout/LayoutFeature.cs" Link="Services/LayoutFeature.cs" />
     <Compile Include="../../OhMyLockScreen/Services/Features/Layout/GridLayoutFeature.cs" Link="Services/GridLayoutFeature.cs" />
     <Compile Include="../../OhMyLockScreen/Services/Features/Layout/TransformFeature.cs" Link="Services/TransformFeature.cs" />
+    <Compile Include="../../OhMyLockScreen/Services/Features/Layout/CameraFeature.cs" Link="Services/CameraFeature.cs" />
+    <Compile Include="../../OhMyLockScreen/Controls/Editor/CameraSettingsControl.xaml.cs" Link="Controls/Editor/CameraSettingsControl.xaml.cs" />
+    <Page Include="../../OhMyLockScreen/Controls/Editor/CameraSettingsControl.xaml" Link="Controls/Editor/CameraSettingsControl.xaml" />
     <Compile Include="../../OhMyLockScreen/Services/Features/Layout/Transform3DFeature.cs" Link="Services/Transform3DFeature.cs" />
     <Compile Include="../../OhMyLockScreen/Services/Scene/SceneProjection.cs" Link="Services/SceneProjection.cs" />
     <Compile Include="../../OhMyLockScreen/Services/Scene/ScenePlane.cs" Link="Services/ScenePlane.cs" />

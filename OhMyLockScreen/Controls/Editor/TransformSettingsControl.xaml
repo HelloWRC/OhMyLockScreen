@@ -472,7 +472,7 @@
         </StackPanel>
 
         <!-- 斜切 -->
-        <StackPanel Spacing="6">
+        <StackPanel Spacing="6" Visibility="{Binding Is3D, Converter={StaticResource BooleanVisibilityConverter}, ConverterParameter=Inverse}">
             <TextBlock Text="斜切" />
             <Grid ColumnSpacing="8">
                 <Grid.ColumnDefinitions>
@@ -681,36 +681,6 @@
                             Value="{Binding Projection.OriginZ, Mode=TwoWay, Converter={StaticResource FiniteNumberConverter}}" />
                     </Grid>
                 </StackPanel>
-            </Grid>
-        </StackPanel>
-
-        <StackPanel Spacing="6" Visibility="{Binding Is3D, Converter={StaticResource BooleanVisibilityConverter}}">
-            <Grid>
-                <TextBlock Text="透视" VerticalAlignment="Center" />
-                <ToggleSwitch
-                    HorizontalAlignment="Right"
-                    MinWidth="0"
-                    OnContent=""
-                    OffContent=""
-                    AutomationProperties.Name="透视"
-                    IsOn="{Binding Projection.IsPerspectiveEnabled, Mode=TwoWay}" />
-            </Grid>
-            <Grid ColumnSpacing="8">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="*" />
-                </Grid.ColumnDefinitions>
-                <TextBlock Text="透视距离" VerticalAlignment="Center" />
-                <muxc:NumberBox
-                    Grid.Column="1"
-                    Style="{StaticResource EditorNumberStyle}"
-                    IsEnabled="{Binding Projection.IsPerspectiveEnabled}"
-                    Minimum="1"
-                    SmallChange="10"
-                    LargeChange="100"
-                    ToolTipService.ToolTip="距离越大，透视越弱（DIP）"
-                    AutomationProperties.Name="透视距离"
-                    Value="{Binding Projection.PerspectiveDistance, Mode=TwoWay, Converter={StaticResource FiniteNumberConverter}}" />
             </Grid>
         </StackPanel>
     </StackPanel>

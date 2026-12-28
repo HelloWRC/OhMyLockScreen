@@ -157,7 +157,7 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
     private Point _dragPanelStart;
     private GeneralTransform? _dragViewportToPanel;
     private LayoutFeatureSettings? _dragLayout;
-    private TransformFeatureSettings? _dragTransform;
+    private TransformSettingsBase? _dragTransform;
     private BrushEditorMatrix? _resizeLinearInverse;
     private SceneTransformEditing.OriginDragState _originDragState;
     private SceneTransformEditing.RotateDragState _rotateDragState;
@@ -1617,7 +1617,7 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
         ScheduleSelectionGeometryUpdate();
     }
 
-    private TransformFeatureSettings? GetActiveTransform() =>
+    private TransformSettingsBase? GetActiveTransform() =>
         ViewModel.GetTransform(_observedTransformControl?.Values?.Is3D == true);
 
     private void OnTransformFocusChanged(object? sender, EventArgs args)
@@ -1665,7 +1665,8 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
             _ => typeof(ScenePresenter)
         };
         var template = (DataTemplate)Resources["AddFeatureMenuItemTemplate"];
-        foreach (var info in _featureRegistry.Registered.Where(info => info.TargetType.IsAssignableFrom(target) && _featureTarget.Features.All(feature => feature.Id != info.Id)))
+        foreach (var info in _featureRegistry.Registered.Where(info =>
+            info.CanAttach(target, _featureTarget) && _featureTarget.Features.All(feature => feature.Id != info.Id)))
         {
             var item = (MenuFlyoutItem)template.LoadContent();
             item.DataContext = info;
@@ -1940,6 +1941,7 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
         EndDrag();
         _pendingDropAlignments.Remove(component);
         var resizing = mode == CanvasDragMode.Resize;
+        _dragStart = args.GetCurrentPoint(SceneViewport).Position;
         _dragPanel = panel;
         _dragKind = panel switch
         {
@@ -1957,13 +1959,16 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
         _dragPanelToViewport = SceneTransformEditing.FromGeneralTransform(TryGetTransform(panel, SceneViewport));
         if (HasProjection(panel))
         {
-            _panelProjection = CapturePlane(panel);
-            if (_panelProjection is not { } projection || !projection.TryInverse(out var inversePanel))
+            var depth = 0f;
+            if ((!resizing && !stackMove && !SceneProjection.TryGetDragDepth(target, SceneViewport, _dragStart, out depth))
+                || !SceneProjection.TryCapture(panel, SceneViewport, out var projection, out _, depth)
+                || !projection.TryInverse(out var inversePanel))
             {
                 EndDrag();
                 return;
             }
 
+            _panelProjection = projection;
             _viewportToProjectedPanel = inversePanel;
         }
 
@@ -1974,9 +1979,14 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
         if (resizing)
         {
             var transform = SceneTransformEditing.GetTransform(component);
-            if (HasProjection(target) && ScenePlane.TryCapture(TryGetTransform(target, SceneViewport),
-                target.ActualWidth, target.ActualHeight, out var captured) && captured.TryInverse(out var toLocal))
+            if (HasProjection(target))
             {
+                if (CapturePlane(target) is not { } captured || !captured.TryInverse(out var toLocal))
+                {
+                    EndDrag();
+                    return;
+                }
+
                 _resizeViewportToLocal = toLocal;
             }
 
@@ -1992,7 +2002,6 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
             _canSnapResize = false;
         }
 
-        _dragStart = args.GetCurrentPoint(SceneViewport).Position;
         _dragPanelStart = _viewportToProjectedPanel?.Map(_dragStart) ?? TransformPoint(_dragViewportToPanel, _dragStart);
         _dragPointer = args.Pointer.PointerId;
         _dragMode = mode;
@@ -2357,35 +2366,28 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
                 continue;
             }
 
-            if (TryGetTransform(child, panel) is not { } transform)
+            if (TryGetPanelBounds(child, panel) is { Width: > 0, Height: > 0 } bounds)
             {
-                continue;
-            }
-
-            try
-            {
-                var bounds = transform.TransformBounds(new Rect(0, 0, child.ActualWidth, child.ActualHeight));
-                if (double.IsFinite(bounds.X) && double.IsFinite(bounds.Y)
-                    && double.IsFinite(bounds.Width) && double.IsFinite(bounds.Height)
-                    && bounds.Width > 0 && bounds.Height > 0)
-                {
-                    siblings.Add(bounds);
-                }
-            }
-            catch
-            {
+                siblings.Add(bounds);
             }
         }
 
         return siblings;
     }
 
-    private static Rect GetElementPanelBounds(
-        FrameworkElement element,
-        Panel panel,
-        Rect fallbackArea,
-        Rect fallbackLocalBounds)
+    private static Rect? TryGetPanelBounds(FrameworkElement element, Panel panel)
     {
+        if (element.Transform3D != null)
+        {
+            if (!SceneProjection.TryCapture(element, panel, out var plane, out _))
+            {
+                return null;
+            }
+
+            var geometry = ProjectedGeometry(element, plane, null);
+            return new Rect(geometry.X, geometry.Y, geometry.Width, geometry.Height);
+        }
+
         if (element.ActualWidth > 0 && element.ActualHeight > 0 && TryGetTransform(element, panel) is { } transform)
         {
             try
@@ -2402,14 +2404,21 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
             }
         }
 
-        return new Rect(
+        return null;
+    }
+
+    private static Rect GetElementPanelBounds(
+        FrameworkElement element,
+        Panel panel,
+        Rect fallbackArea,
+        Rect fallbackLocalBounds) =>
+        TryGetPanelBounds(element, panel) ?? new Rect(
             fallbackArea.X + fallbackLocalBounds.X,
             fallbackArea.Y + fallbackLocalBounds.Y,
             fallbackLocalBounds.Width,
             fallbackLocalBounds.Height);
-    }
 
-    private static bool IsAxisAlignedUnitScale(TransformFeatureSettings? transform)
+    private static bool IsAxisAlignedUnitScale(TransformSettingsBase? transform)
     {
         if (transform == null)
         {
@@ -2440,10 +2449,7 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
             return;
         }
 
-        var bounds = GetSceneViewportBounds(presenter);
-        ViewModel.HoverGeometry = HasProjection(presenter) && CapturePlane(presenter) is { } plane
-            ? ProjectedGeometry(presenter, plane, null)
-            : new SceneSelectionGeometry(bounds.X, bounds.Y, bounds.Width, bounds.Height);
+        ViewModel.HoverGeometry = GetViewportGeometry(presenter, HasProjection(presenter) ? CapturePlane(presenter) : null);
         HoverOutline.Points = OutlinePoints(ViewModel.HoverGeometry);
         ViewModel.ShowHover = true;
     }
@@ -2481,7 +2487,7 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
                 && presenter.Visibility == Visibility.Visible
                 && presenter.ActualWidth > 0
                 && presenter.ActualHeight > 0
-                && ContainsViewportPoint(presenter, point))
+                && ContainsViewportPoint(presenter, point, out _))
             .LastOrDefault();
         return source == null ? null : ResolveComponentPresenter(source, deep);
     }
@@ -2607,8 +2613,12 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
         }
 
         var excluded = ReferenceEquals(_draggedTreeItem?.Parent, target.Parent) ? _draggedTreeItem?.Model : null;
-        var index = GetInsertionIndex(target.Panel, point, excluded);
-        var panelPoint = TransformPoint(TryGetTransform(SceneViewport, target.Panel), point);
+        if (ToPanelPoint(target.Panel, point) is not { } panelPoint)
+        {
+            return false;
+        }
+
+        var index = GetInsertionIndex(target.Panel, panelPoint, excluded);
         TryAction(() =>
         {
             ComponentSettings? component = null;
@@ -2701,7 +2711,10 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
         }
 
         var excluded = ReferenceEquals(item.Parent, target.Parent) ? item.Model : null;
-        MoveItemToCanvas(item, target, GetInsertionIndex(target.Panel, point, excluded));
+        if (ToPanelPoint(target.Panel, point) is { } panelPoint)
+        {
+            MoveItemToCanvas(item, target, GetInsertionIndex(target.Panel, panelPoint, excluded));
+        }
     }
 
     private bool MoveItemToCanvas(
@@ -2751,14 +2764,14 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
                 continue;
             }
 
-            var bounds = presenter.TransformToVisual(SceneViewport).TransformBounds(new Rect(0, 0, presenter.ActualWidth, presenter.ActualHeight));
-            if (!bounds.Contains(point) || !IsWithinProjectedPlane(presenter, point))
+            if (!ContainsViewportPoint(presenter, point, out var plane))
             {
                 continue;
             }
 
-            var depth = item.Depth;
+            var bounds = GetViewportGeometry(presenter, plane);
             var area = bounds.Width * bounds.Height;
+            var depth = item.Depth;
             if (depth > bestDepth || depth == bestDepth && area <= bestArea)
             {
                 best = item;
@@ -2790,7 +2803,23 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
         return layout?.ItemsPanelRoot;
     }
 
-    private int GetInsertionIndex(Panel panel, Point viewportPoint, object? excluded)
+    private Point? ToPanelPoint(Panel panel, Point point)
+    {
+        if (!HasProjection(panel))
+        {
+            return TransformPoint(TryGetTransform(SceneViewport, panel), point);
+        }
+
+        if (CapturePlane(panel) is not { } plane || !plane.TryInverse(out var inverse))
+        {
+            return null;
+        }
+
+        var local = inverse.Map(point);
+        return double.IsFinite(local.X) && double.IsFinite(local.Y) ? local : null;
+    }
+
+    private static int GetInsertionIndex(Panel panel, Point point, object? excluded)
     {
         var children = panel.Children
             .OfType<ComponentPresenter>()
@@ -2801,11 +2830,10 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
             return 0;
         }
 
-        var point = TransformPoint(TryGetTransform(SceneViewport, panel), viewportPoint);
         var bounds = children
             .Select(child =>
             {
-                var rect = child.TransformToVisual(panel).TransformBounds(new Rect(0, 0, child.ActualWidth, child.ActualHeight));
+                var rect = TryGetPanelBounds(child, panel) ?? new Rect();
                 return (rect.X, rect.Y, rect.Width, rect.Height);
             })
             .ToArray();
@@ -2827,7 +2855,10 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
             return;
         }
 
-        ViewModel.MoveSelectionTo(GetInsertionIndex(_dragPanel, point, ViewModel.SelectedModel));
+        if (ToPanelPoint(_dragPanel, point) is { } panelPoint)
+        {
+            ViewModel.MoveSelectionTo(GetInsertionIndex(_dragPanel, panelPoint, ViewModel.SelectedModel));
+        }
     }
 
     private static Rect GetLayoutArea(Panel panel, FrameworkElement child)
@@ -2975,21 +3006,20 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
         var mode = _observedTransformControl?.HandleMode ?? TransformHandleMode.None;
         if (HasProjection(target))
         {
-            if (CapturePlane(target) is { } plane)
+            if (SceneProjection.TryCapture(target, SceneViewport, out var plane, out var outer))
             {
                 geometry = ProjectedGeometry(target, plane, transform);
                 if (mode != TransformHandleMode.None && transform is Transform3DFeatureSettings three)
                 {
-                    AxisHandles.Update(TransformHandleLayout.Create(mode, three, target.ActualWidth, target.ActualHeight, plane));
+                    AxisHandles.Update(TransformHandleLayout.Create(mode, three, target.ActualWidth, target.ActualHeight, outer));
                 }
             }
             else if (mode != TransformHandleMode.None && transform is Transform3DFeatureSettings collapsed)
             {
                 // 侧视或零缩放时平面无法反算，仍保留三轴手柄以便拖回。
-                var origin = TransformPoint(TryGetTransform(target, SceneViewport),
-                    new Point(collapsed.OriginX * target.ActualWidth, collapsed.OriginY * target.ActualHeight));
-                geometry = new SceneSelectionGeometry(origin.X, origin.Y, 0, 0);
-                AxisHandles.Update(GetCollapsedHandles(target, collapsed, mode));
+                var handles = TransformHandleLayout.Create(mode, collapsed, target.ActualWidth, target.ActualHeight, outer);
+                geometry = new SceneSelectionGeometry(handles.Origin.X, handles.Origin.Y, 0, 0);
+                AxisHandles.Update(handles);
             }
             else
             {
@@ -3021,24 +3051,6 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
         UpdateLayerParallaxTracking();
     }
 
-    private TransformHandleLayout GetCollapsedHandles(FrameworkElement target, Transform3DFeatureSettings settings,
-        TransformHandleMode mode)
-    {
-        if (VisualTreeHelper.GetParent(target) is not FrameworkElement parent || CapturePlane(parent) is not { } parentPlane)
-        {
-            return default;
-        }
-
-        // 无法从退化平面反推外层变换时，按父级坐标中的已知点还原布局偏移。
-        var projection = SceneProjection.Create(settings, target.ActualWidth, target.ActualHeight, out var frame);
-        var sample = new ScenePlane(projection).Map(new Point());
-        var actual = TransformPoint(TryGetTransform(target, parent), new Point());
-        var linear = SceneTransformEditing.LinearOnly(BrushEditorMatrix.From(target.RenderTransform));
-        var mapped = linear.Map(sample);
-        var outer = linear with { X = actual.X - mapped.X, Y = actual.Y - mapped.Y };
-        return TransformHandleLayout.Project(mode, frame * ScenePlane.From(outer).Matrix * parentPlane.Matrix);
-    }
-
     private void UpdateSelectionOutline(SceneSelectionGeometry geometry)
     {
         var quad = (geometry.TopLeft, geometry.TopRight, geometry.BottomRight, geometry.BottomLeft);
@@ -3059,7 +3071,7 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
         for (DependencyObject? current = element; current != null && current != SceneViewport;
              current = VisualTreeHelper.GetParent(current))
         {
-            if (current is UIElement { Projection: Matrix3DProjection })
+            if (current is UIElement { Transform3D: not null })
             {
                 return true;
             }
@@ -3069,21 +3081,37 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
     }
 
     private ScenePlane? CapturePlane(FrameworkElement element) =>
-        ScenePlane.TryCapture(TryGetTransform(element, SceneViewport), element.ActualWidth, element.ActualHeight,
-            out var plane) ? plane : null;
+        SceneProjection.TryCapture(element, SceneViewport, out var plane, out _) ? plane : null;
 
-    private bool ContainsViewportPoint(FrameworkElement element, Point point) =>
-        GetSceneViewportBounds(element).Contains(point) && IsWithinProjectedPlane(element, point);
+    private bool ContainsViewportPoint(FrameworkElement element, Point point, out ScenePlane? plane)
+    {
+        plane = null;
+        if (!HasProjection(element))
+        {
+            return GetSceneViewportBounds(element).Contains(point);
+        }
 
-    private bool IsWithinProjectedPlane(FrameworkElement element, Point point) =>
-        !HasProjection(element) || CapturePlane(element)?.Contains(point, element.ActualWidth, element.ActualHeight) == true;
+        plane = CapturePlane(element);
+        return plane?.Contains(point, element.ActualWidth, element.ActualHeight) == true;
+    }
+
+    private SceneSelectionGeometry GetViewportGeometry(FrameworkElement element, ScenePlane? plane)
+    {
+        if (plane is { } projected)
+        {
+            return ProjectedGeometry(element, projected, null);
+        }
+
+        var bounds = GetSceneViewportBounds(element);
+        return new SceneSelectionGeometry(bounds.X, bounds.Y, bounds.Width, bounds.Height);
+    }
 
     private static SceneSelectionGeometry ProjectedGeometry(FrameworkElement target, ScenePlane plane,
-        TransformFeatureSettings? transform)
+        TransformSettingsBase? transform)
     {
         var width = target.ActualWidth;
         var height = target.ActualHeight;
-        var projection = target is ComponentPresenter presenter
+        var projection = transform is TransformFeatureSettings && target is ComponentPresenter presenter
             ? SceneTransformEditing.GetProjection(presenter.Settings)
             : null;
         var input = ProjectedTransformDrag.InputPlane(transform, projection, width, height);

@@ -20,10 +20,10 @@ public sealed class TransformSettingsViewModel : ObservableObject, IDisposable
     private const double MaxOrigin = 10;
     private const double OriginMatchTolerance = 0.0005;
 
-    private readonly TransformFeatureSettings _settings;
+    private readonly TransformSettingsBase _settings;
     private CompositeDisposable? _subscriptions;
 
-    public TransformSettingsViewModel(TransformFeatureSettings settings)
+    public TransformSettingsViewModel(TransformSettingsBase settings)
     {
         ArgumentNullException.ThrowIfNull(settings);
         _settings = settings;
@@ -149,24 +149,24 @@ public sealed class TransformSettingsViewModel : ObservableObject, IDisposable
 
     public double SkewX
     {
-        get => _settings.SkewX;
+        get => (_settings as TransformFeatureSettings)?.SkewX ?? 0;
         set
         {
-            if (IsInRange(value, MinSkew, MaxSkew))
+            if (_settings is TransformFeatureSettings flat && IsInRange(value, MinSkew, MaxSkew))
             {
-                _settings.SkewX = Round(value);
+                flat.SkewX = Round(value);
             }
         }
     }
 
     public double SkewY
     {
-        get => _settings.SkewY;
+        get => (_settings as TransformFeatureSettings)?.SkewY ?? 0;
         set
         {
-            if (IsInRange(value, MinSkew, MaxSkew))
+            if (_settings is TransformFeatureSettings flat && IsInRange(value, MinSkew, MaxSkew))
             {
-                _settings.SkewY = Round(value);
+                flat.SkewY = Round(value);
             }
         }
     }
@@ -294,8 +294,12 @@ public sealed class TransformSettingsViewModel : ObservableObject, IDisposable
         _settings.ScaleY = 1;
         _settings.FlipHorizontal = false;
         _settings.FlipVertical = false;
-        _settings.SkewX = 0;
-        _settings.SkewY = 0;
+        if (_settings is TransformFeatureSettings flat)
+        {
+            flat.SkewX = 0;
+            flat.SkewY = 0;
+        }
+
         _settings.OriginX = 0.5;
         _settings.OriginY = 0.5;
         if (Projection is { } projection)
@@ -305,8 +309,6 @@ public sealed class TransformSettingsViewModel : ObservableObject, IDisposable
             projection.RotationY = 0;
             projection.ScaleZ = 1;
             projection.OriginZ = 0;
-            projection.IsPerspectiveEnabled = true;
-            projection.PerspectiveDistance = Transform3DFeatureSettings.DefaultPerspectiveDistance;
         }
     }
 
@@ -327,8 +329,6 @@ public sealed class TransformSettingsViewModel : ObservableObject, IDisposable
             _settings.WhenValueChanged(source => source.FlipHorizontal).Subscribe(_ => OnPropertyChanged(nameof(FlipHorizontal))),
             _settings.WhenValueChanged(source => source.FlipVertical).Subscribe(_ => OnPropertyChanged(nameof(FlipVertical))),
             _settings.WhenValueChanged(source => source.IsScaleLocked).Subscribe(_ => OnPropertyChanged(nameof(IsScaleLocked))),
-            _settings.WhenValueChanged(source => source.SkewX).Subscribe(_ => OnPropertyChanged(nameof(SkewX))),
-            _settings.WhenValueChanged(source => source.SkewY).Subscribe(_ => OnPropertyChanged(nameof(SkewY))),
             _settings.WhenValueChanged(source => source.OriginX).Subscribe(_ =>
             {
                 OnPropertyChanged(nameof(OriginX));
@@ -340,6 +340,12 @@ public sealed class TransformSettingsViewModel : ObservableObject, IDisposable
                 NotifyOriginAnchors();
             })
         };
+
+        if (_settings is TransformFeatureSettings flat)
+        {
+            _subscriptions.Add(flat.WhenValueChanged(source => source.SkewX).Subscribe(_ => OnPropertyChanged(nameof(SkewX))));
+            _subscriptions.Add(flat.WhenValueChanged(source => source.SkewY).Subscribe(_ => OnPropertyChanged(nameof(SkewY))));
+        }
     }
 
     public void Dispose()

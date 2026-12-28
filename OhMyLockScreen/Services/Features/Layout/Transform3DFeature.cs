@@ -6,7 +6,6 @@ using OhMyLockScreen.Shared.Abstractions.FeatureHost;
 using OhMyLockScreen.Shared.Attributes.FeatureHost;
 using OhMyLockScreen.Shared.Helpers;
 using Windows.UI.Xaml;
-using Windows.UI.Xaml.Media;
 using Windows.UI.Xaml.Media.Media3D;
 
 namespace OhMyLockScreen.Services.Features.Layout;
@@ -14,7 +13,7 @@ namespace OhMyLockScreen.Services.Features.Layout;
 [FeatureInfo(Transform3DFeatureSettings.FeatureId, "三维变换")]
 public sealed class Transform3DFeature : FeatureBase<FrameworkElement, Transform3DFeatureSettings>
 {
-    private readonly Matrix3DProjection _projection = new();
+    private readonly CompositeTransform3D _transform = new();
     private Transform3DFeatureSettings? _settings;
     private IDisposable? _binding;
 
@@ -26,9 +25,9 @@ public sealed class Transform3DFeature : FeatureBase<FrameworkElement, Transform
         Target = target;
         try
         {
-            UpdateProjection();
+            UpdateTransform();
             _binding = DependencyPropertyBindingHelper.Bind(
-                Observable.Return<Projection>(_projection), target, UIElement.ProjectionProperty);
+                Observable.Return(_transform), target, UIElement.Transform3DProperty);
             target.SizeChanged += OnSizeChanged;
             _settings.PropertyChanged += OnPropertyChanged;
         }
@@ -65,22 +64,17 @@ public sealed class Transform3DFeature : FeatureBase<FrameworkElement, Transform
         }
     }
 
-    private void OnSizeChanged(object sender, SizeChangedEventArgs args) => UpdateProjection();
+    private void OnSizeChanged(object sender, SizeChangedEventArgs args) => UpdateTransform();
 
-    private void OnPropertyChanged(object? sender, PropertyChangedEventArgs args) => UpdateProjection();
+    private void OnPropertyChanged(object? sender, PropertyChangedEventArgs args) => UpdateTransform();
 
-    private void UpdateProjection()
+    private void UpdateTransform()
     {
         if (Target is not { } target || _settings == null)
         {
             return;
         }
 
-        var m = SceneProjection.Create(_settings, target.ActualWidth, target.ActualHeight);
-        _projection.ProjectionMatrix = new Matrix3D(
-            m.M11, m.M12, m.M13, m.M14,
-            m.M21, m.M22, m.M23, m.M24,
-            m.M31, m.M32, m.M33, m.M34,
-            m.M41, m.M42, m.M43, m.M44);
+        SceneProjection.FromSettings(_settings, target.ActualWidth, target.ActualHeight).Apply(_transform);
     }
 }

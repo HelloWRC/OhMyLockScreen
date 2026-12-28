@@ -45,7 +45,7 @@ internal static class SceneTransformEditing
             : null;
     }
 
-    internal static TransformFeatureSettings? GetTransform(IFeatureContainer? container)
+    internal static TransformSettingsBase? GetTransform(IFeatureContainer? container)
     {
         var feature = container?.Features.FirstOrDefault(item => item.Id == TransformFeatureId);
         return feature is { IsEnabled: true }
@@ -86,10 +86,11 @@ internal static class SceneTransformEditing
     internal static BrushEditorMatrix LinearOnly(BrushEditorMatrix matrix)
         => new(matrix.M11, matrix.M12, matrix.M21, matrix.M22, 0, 0);
 
-    internal static BrushEditorMatrix BuildPostScaleLinear(TransformFeatureSettings settings)
+    internal static BrushEditorMatrix BuildPostScaleLinear(TransformSettingsBase settings)
     {
-        var skewX = Math.Clamp(Sanitize(settings.SkewX, 0), MinSkew, MaxSkew) * Math.PI / 180;
-        var skewY = Math.Clamp(Sanitize(settings.SkewY, 0), MinSkew, MaxSkew) * Math.PI / 180;
+        var flat = settings as TransformFeatureSettings;
+        var skewX = Math.Clamp(Sanitize(flat?.SkewX ?? 0, 0), MinSkew, MaxSkew) * Math.PI / 180;
+        var skewY = Math.Clamp(Sanitize(flat?.SkewY ?? 0, 0), MinSkew, MaxSkew) * Math.PI / 180;
         var rotation = Sanitize(settings.Rotation, 0) * Math.PI / 180;
         var skew = new BrushEditorMatrix(1, Math.Tan(skewY), Math.Tan(skewX), 1, 0, 0);
         var cos = Math.Cos(rotation);
@@ -98,14 +99,14 @@ internal static class SceneTransformEditing
         return skew.Then(rotate);
     }
 
-    internal static BrushEditorMatrix BuildLinear(TransformFeatureSettings settings)
+    internal static BrushEditorMatrix BuildLinear(TransformSettingsBase settings)
     {
         var scaleX = ApplyFlip(Sanitize(settings.ScaleX, 1), settings.FlipHorizontal);
         var scaleY = ApplyFlip(Sanitize(settings.ScaleY, 1), settings.FlipVertical);
         return new BrushEditorMatrix(scaleX, 0, 0, scaleY, 0, 0).Then(BuildPostScaleLinear(settings));
     }
 
-    internal static BrushEditorMatrix BuildSelfMatrix(TransformFeatureSettings settings, double width, double height)
+    internal static BrushEditorMatrix BuildSelfMatrix(TransformSettingsBase settings, double width, double height)
     {
         var pivotX = Sanitize(settings.OriginX, 0.5) * width;
         var pivotY = Sanitize(settings.OriginY, 0.5) * height;
@@ -116,7 +117,7 @@ internal static class SceneTransformEditing
             .Then(new BrushEditorMatrix(1, 0, 0, 1, pivotX + translateX, pivotY + translateY));
     }
 
-    internal static bool TryGetLinearInverse(TransformFeatureSettings? settings, out BrushEditorMatrix inverse)
+    internal static bool TryGetLinearInverse(TransformSettingsBase? settings, out BrushEditorMatrix inverse)
     {
         if (settings == null)
         {
@@ -148,7 +149,7 @@ internal static class SceneTransformEditing
         double height,
         BrushEditorMatrix targetToViewport,
         BrushEditorMatrix? panelToViewport = null,
-        TransformFeatureSettings? transform = null)
+        TransformSettingsBase? transform = null)
     {
         var topLeft = targetToViewport.Map(new Point(0, 0));
         var topRight = targetToViewport.Map(new Point(width, 0));
@@ -163,7 +164,7 @@ internal static class SceneTransformEditing
 
     internal static SceneSelectionGeometry FromCorners(
         Point topLeft, Point topRight, Point bottomRight, Point bottomLeft, Point origin,
-        BrushEditorMatrix? panelToViewport = null, TransformFeatureSettings? transform = null)
+        BrushEditorMatrix? panelToViewport = null, TransformSettingsBase? transform = null)
     {
         var minX = Math.Min(Math.Min(topLeft.X, topRight.X), Math.Min(bottomRight.X, bottomLeft.X));
         var minY = Math.Min(Math.Min(topLeft.Y, topRight.Y), Math.Min(bottomRight.Y, bottomLeft.Y));
@@ -195,7 +196,7 @@ internal static class SceneTransformEditing
     }
 
     internal static bool TryBeginOriginDrag(
-        TransformFeatureSettings settings,
+        TransformSettingsBase settings,
         double width,
         double height,
         BrushEditorMatrix targetToViewport,
@@ -238,7 +239,7 @@ internal static class SceneTransformEditing
 
     internal static void UpdateOriginDrag(
         in OriginDragState state,
-        TransformFeatureSettings settings,
+        TransformSettingsBase settings,
         Point pointerViewport,
         bool bypassSnap)
     {
@@ -331,7 +332,7 @@ internal static class SceneTransformEditing
     }
 
     internal static bool TryBeginRotateDrag(
-        TransformFeatureSettings settings,
+        TransformSettingsBase settings,
         double width,
         double height,
         BrushEditorMatrix targetToViewport,
@@ -368,7 +369,7 @@ internal static class SceneTransformEditing
 
     internal static void UpdateRotateDrag(
         ref RotateDragState state,
-        TransformFeatureSettings settings,
+        TransformSettingsBase settings,
         Point pointerViewport,
         bool snapAngle)
     {
@@ -435,7 +436,7 @@ internal static class SceneTransformEditing
     }
 
     internal static bool TryBeginScaleDrag(
-        TransformFeatureSettings settings,
+        TransformSettingsBase settings,
         double width,
         double height,
         ResizeCorner corner,
@@ -482,7 +483,7 @@ internal static class SceneTransformEditing
 
     internal static void UpdateScaleDrag(
         in ScaleDragState state,
-        TransformFeatureSettings settings,
+        TransformSettingsBase settings,
         Point pointerViewport,
         bool toggleLock)
     {
@@ -501,7 +502,7 @@ internal static class SceneTransformEditing
         ApplyScale(state, settings, u, v, toggleLock);
     }
 
-    internal static void ApplyScale(in ScaleDragState state, TransformFeatureSettings settings,
+    internal static void ApplyScale(in ScaleDragState state, TransformSettingsBase settings,
         double u, double v, bool toggleLock)
     {
         if (!double.IsFinite(u) || !double.IsFinite(v))
@@ -571,7 +572,7 @@ internal static class SceneTransformEditing
         Point topCenter,
         Point center,
         BrushEditorMatrix? panelToViewport,
-        TransformFeatureSettings? transform)
+        TransformSettingsBase? transform)
     {
         var fallback = ResolveFallbackUpNormal(panelToViewport, transform);
         var edgeX = topRight.X - topLeft.X;
@@ -608,7 +609,7 @@ internal static class SceneTransformEditing
 
     private static (double X, double Y) ResolveFallbackUpNormal(
         BrushEditorMatrix? panelToViewport,
-        TransformFeatureSettings? transform)
+        TransformSettingsBase? transform)
     {
         var localUpY = transform?.FlipVertical == true ? 1.0 : -1.0;
         var rotation = transform != null ? Sanitize(transform.Rotation, 0) * Math.PI / 180 : 0;

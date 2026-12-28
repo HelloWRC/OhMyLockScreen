@@ -5,7 +5,7 @@ using OhMyLockScreen.Shared.Attributes.Schema;
 
 namespace OhMyLockScreen.Models.Features.Layout;
 
-public partial class TransformFeatureSettings : ObservableObject, IFeatureSettings
+public abstract partial class TransformSettingsBase : ObservableObject, IFeatureSettings
 {
     [ObservableProperty]
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
@@ -43,6 +43,17 @@ public partial class TransformFeatureSettings : ObservableObject, IFeatureSettin
     private bool _isScaleLocked = true;
 
     [ObservableProperty]
+    [property: SchemaAnnotation("归一化水平变换原点（0 为左边缘，0.5 为中心，1 为右边缘）。")]
+    private double _originX = 0.5;
+
+    [ObservableProperty]
+    [property: SchemaAnnotation("归一化垂直变换原点（0 为上边缘，0.5 为中心，1 为下边缘）。")]
+    private double _originY = 0.5;
+}
+
+public sealed partial class TransformFeatureSettings : TransformSettingsBase
+{
+    [ObservableProperty]
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     [property: SchemaAnnotation("水平斜切角度。", Minimum = -89, Maximum = 89, Unit = "deg")]
     private double _skewX;
@@ -51,12 +62,4 @@ public partial class TransformFeatureSettings : ObservableObject, IFeatureSettin
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     [property: SchemaAnnotation("垂直斜切角度。", Minimum = -89, Maximum = 89, Unit = "deg")]
     private double _skewY;
-
-    [ObservableProperty]
-    [property: SchemaAnnotation("归一化水平变换原点（0 为左边缘，0.5 为中心，1 为右边缘）。")]
-    private double _originX = 0.5;
-
-    [ObservableProperty]
-    [property: SchemaAnnotation("归一化垂直变换原点（0 为上边缘，0.5 为中心，1 为下边缘）。")]
-    private double _originY = 0.5;
 }

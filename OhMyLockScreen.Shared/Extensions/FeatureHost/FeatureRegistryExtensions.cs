@@ -93,7 +93,10 @@ public static class FeatureRegistryExtensions
         services.TryAddSingleton<FeatureRegistryService>();
         services.AddSingleton(new FeatureRegisterInfo(
             info.Id, info.Name, info.Description, featureType, targetType, clientSettingsType, settingsType,
-            info.IconGlyph));
+            info.IconGlyph)
+        {
+            RequiresContainer = info.RequiresContainer
+        });
         services.AddTransient(featureType);
         if (settingsType != null)
         {

@@ -1,4 +1,7 @@
-﻿using OhMyLockScreen.Shared.Helpers.Scene;
+﻿using OhMyLockScreen.Shared.Abstractions.Models.FeatureHost;
+using OhMyLockScreen.Shared.Abstractions.Models.Scene;
+using OhMyLockScreen.Shared.Helpers.Scene;
+using OhMyLockScreen.Shared.Models.Scene;
 using Windows.UI.Xaml.Controls;
 
 namespace OhMyLockScreen.Shared.Models.FeatureHost;
@@ -25,6 +28,12 @@ public sealed class FeatureRegisterInfo(
 
     /// <summary>每次读取返回独立的图标源，不在注册表内缓存 UI 对象。</summary>
     public FontIconSource? IconSource => ComponentIconHelper.CreateIconSource(IconGlyph);
+
+    public bool RequiresContainer { get; init; }
+
+    public bool CanAttach(Type hostType, IFeatureContainer? model) =>
+        TargetType.IsAssignableFrom(hostType) && (!RequiresContainer || model is SceneSettings or LayerSettings
+            or ComponentSettings { Settings: IComponentContainerSettings });
 
     public Type FeatureType { get; } = featureType;
 

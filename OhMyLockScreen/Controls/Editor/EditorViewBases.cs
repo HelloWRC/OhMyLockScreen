@@ -7,7 +7,8 @@ namespace OhMyLockScreen.Controls.Editor;
 
 public abstract class LayoutSettingsControlBase : FeatureSettingsControlBase<LayoutFeatureSettings>;
 public abstract class GridLayoutSettingsControlBase : FeatureSettingsControlBase<GridLayoutFeatureSettings>;
-public abstract class TransformSettingsControlBase : FeatureSettingsControlBase<TransformFeatureSettings>;
+public abstract class TransformSettingsControlBase : FeatureSettingsControlBase<TransformSettingsBase>;
+public abstract class CameraSettingsControlBase : FeatureSettingsControlBase<CameraFeatureSettings>;
 public abstract class ParallaxSettingsControlBase : FeatureSettingsControlBase<ParallaxFeatureSettings>;
 public abstract class LockScreenAnimationSettingsControlBase : FeatureSettingsControlBase<LockScreenAnimationFeatureSettings>;
 public abstract class BackgroundSettingsControlBase : FeatureSettingsControlBase<BackgroundFeatureSettings>;

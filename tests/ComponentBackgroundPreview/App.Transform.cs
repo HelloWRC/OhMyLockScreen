@@ -2,7 +2,11 @@ using OhMyLockScreen.Controls.Editor;
 using OhMyLockScreen.Models.Features.Layout;
 using OhMyLockScreen.Services.Features.Layout;
 using OhMyLockScreen.Services.Scene;
+using System.Runtime.InteropServices.WindowsRuntime;
 using Windows.Foundation;
+using Windows.UI.Xaml.Media.Imaging;
+using Windows.UI.Xaml.Media.Media3D;
+using OhMyLockScreen.Shared.Controls.UI;
 using Windows.Storage;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
@@ -25,6 +29,13 @@ public sealed partial class App
             var handles = (TransformHandles3D)root.FindName("Handles");
             var scroll = (ScrollViewer)root.FindName("Inspector");
             var projection = new Transform3DFeatureSettings { TranslateZ = 500 };
+            var cameraHost = (ChainedDecorator)root.FindName("CameraHost");
+            cameraHost.Chain = new();
+            var cameraSettings = new CameraFeatureSettings();
+            using var camera = new CameraFeature();
+            camera.SetSettings(cameraSettings);
+            camera.Attach(cameraHost);
+            ((CameraSettingsControl)root.FindName("CameraEditor")).SetSettings(cameraSettings);
             var flat = new TransformFeatureSettings();
             using var three = new Transform3DFeature();
             using var two = new TransformFeature();
@@ -37,16 +48,61 @@ public sealed partial class App
             Window.Current.Activate();
             await Task.Delay(400);
 
-            Point Map(double x, double y) => clock.TransformToVisual(root).TransformPoint(new Point(x, y));
+            Point Map(double x, double y)
+            {
+                if (!SceneProjection.TryCapture(clock, root, out var mapped, out _))
+                {
+                    throw new InvalidOperationException("Invalid projected plane.");
+                }
+
+                return mapped.Map(new Point(x, y));
+            }
+
+            async Task VerifyPixelsAsync(string scenario)
+            {
+                await Task.Delay(80);
+                var bitmap = new RenderTargetBitmap();
+                await bitmap.RenderAsync(root);
+                var pixels = (await bitmap.GetPixelsAsync()).ToArray();
+                var accent = (SolidColorBrush)clock.Background;
+                foreach (var x in new[] { -6, 6, 194, 206 })
+                {
+                    foreach (var y in new[] { -6, 6, 94, 106 })
+                    {
+                        var point = Map(x, y);
+                        var px = (int)(point.X * bitmap.PixelWidth / root.ActualWidth);
+                        var py = (int)(point.Y * bitmap.PixelHeight / root.ActualHeight);
+                        var index = (py * bitmap.PixelWidth + px) * 4;
+                        var color = accent.Color;
+                        var inside = Math.Abs(pixels[index] - color.B) + Math.Abs(pixels[index + 1] - color.G)
+                            + Math.Abs(pixels[index + 2] - color.R) < 25;
+                        if (inside != (x is > 0 and < 200 && y is > 0 and < 100))
+                        {
+                            throw new InvalidOperationException($"{scenario} mismatch at ({x},{y}) -> {point}.");
+                        }
+                    }
+                }
+            }
+
+            await VerifyPixelsAsync("Depth");
             var start = Map(0, 0);
             var width = Map(200, 0).X - start.X;
+            var content = (Grid)root.FindName("ContentPanel");
+            if (!SceneProjection.TryGetDragDepth(clock, root, start, out var depth)
+                || !SceneProjection.TryCapture(content, root, out var dragPlane, out _, depth)
+                || !dragPlane.TryInverse(out var toPanel)
+                || Math.Abs(toPanel.Map(new Point(start.X + 80, start.Y)).X - toPanel.Map(start).X - 40) > 0.01)
+            {
+                throw new InvalidOperationException("Dragging at twice the magnification must halve the layout delta.");
+            }
+
             flat.TranslateX = 100;
             await Task.Delay(100);
             var delta = Map(0, 0).X - start.X;
             flat.TranslateX = 0;
             projection.TranslateZ = 0;
             projection.RotationY = 45;
-            projection.PerspectiveDistance = 320;
+            cameraSettings.Depth = 320;
             await Task.Delay(200);
             var a = Map(0, 0);
             var b = Map(200, 0);
@@ -59,10 +115,11 @@ public sealed partial class App
                 await Task.Delay(150);
                 await CaptureAsync(root, "transform3d-origin.png");
             }
+            await VerifyPixelsAsync("Tilt");
             var details = $"width={width} dx={delta} corners={a} {b} {c} {d}";
-            if (Math.Abs(width - 400) > 0.1 || Math.Abs(delta - 100) > 0.1
+            if (Math.Abs(width - 400) > 0.1 || Math.Abs(delta - 200) > 0.1
                 || Math.Abs((d.Y - a.Y) - (c.Y - b.Y)) < 10
-                || !ScenePlane.TryCapture(clock.TransformToVisual(root), 200, 100, out var plane)
+                || !SceneProjection.TryCapture(clock, root, out var plane, out _)
                 || !plane.Contains(Map(100, 50), 200, 100))
             {
                 throw new InvalidOperationException(details);
@@ -75,11 +132,20 @@ public sealed partial class App
             projection.TranslateY = -22;
             projection.OriginX = 0.4;
             await Task.Delay(100);
-            if (!ScenePlane.TryCapture(clock.TransformToVisual(root), 200, 100, out var tilted))
+            if (!SceneProjection.TryCapture(clock, root, out _, out var tiltedOuter))
             {
                 throw new InvalidOperationException("Cannot capture tilted plane.");
             }
 
+            await VerifyPixelsAsync("Mixed rotation");
+            projection.ScaleX = 0.8;
+            projection.ScaleZ = 1.2;
+            projection.OriginZ = 20;
+            flat.Rotation = 17;
+            await VerifyPixelsAsync("2D rotation, scale and non-zero pivot depth");
+            flat.Rotation = 0;
+            projection.ScaleX = projection.ScaleZ = 1;
+            projection.OriginZ = 0;
             foreach (var (field, mode) in new[]
             {
                 ("TranslateXInput", TransformHandleMode.Translate),
@@ -91,7 +157,7 @@ public sealed partial class App
                 ("ScaleXInput", TransformHandleMode.Scale),
                 ("ScaleYInput", TransformHandleMode.Scale),
                 ("ScaleZInput", TransformHandleMode.Scale),
-                ("SkewXInput", TransformHandleMode.None)
+                ("OriginXInput", TransformHandleMode.None)
             })
             {
                 var input = (Control)editor.FindName(field);
@@ -105,7 +171,7 @@ public sealed partial class App
                 handles.Visibility = mode == TransformHandleMode.None ? Visibility.Collapsed : Visibility.Visible;
                 if (mode != TransformHandleMode.None && handles.Layout.Mode != mode)
                 {
-                    var layout = TransformHandleLayout.Create(mode, projection, 200, 100, tilted);
+                    var layout = TransformHandleLayout.Create(mode, projection, 200, 100, tiltedOuter);
                     handles.Update(layout);
                     var pivot = Map(80, 50);
                     if (double.Hypot(layout.Origin.X - pivot.X, layout.Origin.Y - pivot.Y) > 0.1)
@@ -133,12 +199,12 @@ public sealed partial class App
                     projection.TranslateX = projection.TranslateY = 0;
                     projection.OriginX = 0.5;
                     await Task.Delay(80);
-                    if (!ScenePlane.TryCapture(clock.TransformToVisual(root), 200, 100, out var front))
+                    if (!SceneProjection.TryCapture(clock, root, out _, out var frontOuter))
                     {
                         throw new InvalidOperationException("Missing front-facing transform.");
                     }
 
-                    var upright = TransformHandleLayout.Create(mode, projection, 200, 100, front);
+                    var upright = TransformHandleLayout.Create(mode, projection, 200, 100, frontOuter);
                     handles.Update(upright);
                     await Task.Delay(80);
                     await CaptureAsync(handles, $"handles-{mode}-front.png");
@@ -165,26 +231,43 @@ public sealed partial class App
             projection.TranslateX = 0;
             projection.TranslateY = 0;
             projection.OriginX = 0.5;
-            projection.IsPerspectiveEnabled = false;
+            camera.Detach();
             await Task.Delay(100);
             if (Math.Abs(Map(0, 100).Y - Map(0, 0).Y - 100) > 0.1)
             {
                 throw new InvalidOperationException("Orthographic projection failed.");
             }
 
-            projection.IsPerspectiveEnabled = true;
+            await VerifyPixelsAsync("Orthographic");
+            camera.Attach(cameraHost);
             using var parent = new Transform3DFeature();
             parent.SetSettings(new Transform3DFeatureSettings { RotationX = 20 });
-            parent.Attach(layer);
+            parent.Attach(cameraHost);
             await Task.Delay(100);
             var middle = Map(100, 50);
-            if (!ScenePlane.TryCapture(clock.TransformToVisual(root), 200, 100, out var nested)
+            if (!SceneProjection.TryCapture(clock, root, out var nested, out _)
                 || !nested.Contains(middle, 200, 100)
                 || Math.Abs(nested.Map(new Point(100, 50)).Y - middle.Y) > 0.1)
             {
                 throw new InvalidOperationException("Nested projection failed.");
             }
 
+            cameraSettings.OffsetX = 30;
+            cameraSettings.OffsetY = -25;
+            await VerifyPixelsAsync("Offset camera inside rotated parent");
+            projection.RotationY = 0;
+            parent.Settings.TranslateZ = 180;
+            await VerifyPixelsAsync("Host is outside its own camera");
+            projection.RotationY = 45;
+            parent.Settings.TranslateZ = 0;
+            layer.Transform3D = new PerspectiveTransform3D { Depth = 1500 };
+            await VerifyPixelsAsync("Nested cameras");
+            layer.ClearValue(UIElement.Transform3DProperty);
+            parent.Detach();
+            camera.Detach();
+            parent.Attach(cameraHost);
+            camera.Attach(cameraHost);
+            await VerifyPixelsAsync("Reattached camera and transform");
             parent.Detach();
             three.Detach();
             editor.SetSettings(flat);
@@ -192,14 +275,14 @@ public sealed partial class App
             ((Control)editor.FindName("ScaleXInput")).Focus(FocusState.Keyboard);
             await Task.Delay(150);
             await CaptureAsync(root, "transform2d.png");
-            if (clock.Projection != null || editor.Values?.Is3D != false
+            if (clock.Transform3D != null || editor.Values?.Is3D != false
                 || editor.Values.Rotation != 15 || clock.RenderTransform == null
                 || editor.HandleMode != TransformHandleMode.None || !editor.IsScaleFieldFocused)
             {
                 throw new InvalidOperationException("2D editor or transform changed after detaching 3D.");
             }
 
-            File.WriteAllText(report, "PASS " + details + " orthographic, nested, 9 axis fields and labels, 2D");
+            File.WriteAllText(report, "PASS " + details + " pixel alignment, depth drag, orthographic, nested, reattached, 9 axis fields and labels, 2D");
         }
         catch (Exception exception)
         {

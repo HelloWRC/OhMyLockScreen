@@ -408,9 +408,10 @@ public sealed class OmlsScriptApi
             _ => throw new InvalidOperationException($"节点类型 {container.GetType().Name} 不支持特性宿主。")
         };
 
-        if (!info.TargetType.IsAssignableFrom(targetPresenterType))
+        if (!info.CanAttach(targetPresenterType, container))
         {
             throw new InvalidOperationException(
+                info.RequiresContainer ? $"特性 '{info.Id}' 仅适用于场景、图层和容器组件。" :
                 $"特性 '{info.Id}' 仅适用于目标类型 {info.TargetType.Name}，不能应用到 {container.GetType().Name}（{targetPresenterType.Name}）。");
         }
 

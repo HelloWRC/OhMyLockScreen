@@ -1,8 +1,10 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
+using CommunityToolkit.Mvvm.ComponentModel;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
 using Windows.UI.Xaml.Data;
+using Windows.UI.Xaml.Media.Media3D;
 
 namespace OhMyLockScreen.Shared.Controls.UI;
 
@@ -50,8 +52,16 @@ public static class DecoratorKeys
 
 /// <summary>管理单子节点装饰器链的注册、共享、优先级排序与宿主同步。</summary>
 [Bindable]
-public sealed class DecoratorChain
+public sealed class DecoratorChain : ObservableObject
 {
+    private Transform3D? _contentTransform3D;
+
+    public Transform3D? ContentTransform3D
+    {
+        get => _contentTransform3D;
+        set => SetProperty(ref _contentTransform3D, value);
+    }
+
     internal sealed class DecoratorEntry(
         UIElement element,
         Action<UIElement?> setChild,

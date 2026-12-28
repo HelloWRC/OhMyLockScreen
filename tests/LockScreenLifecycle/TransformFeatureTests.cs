@@ -27,6 +27,7 @@ using Windows.Storage;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
 using Windows.UI.Xaml.Media;
+using Windows.UI.Xaml.Media.Media3D;
 
 internal static class TransformFeatureTests
 {
@@ -35,8 +36,8 @@ internal static class TransformFeatureTests
         run("3D translation handles preserve screen distances, including zoom and a usable depth axis", () =>
         {
             var settings = new Transform3DFeatureSettings { TranslateZ = 500 };
-            var target = new ScenePlane(SceneProjection.Create(settings, 200, 100))
-                .Then(ScenePlane.From(new BrushEditorMatrix(2, 0, 0, 2, 50, 30)));
+            var target = SceneProjection.Camera(1000, 100, 50)
+                * ScenePlane.From(new BrushEditorMatrix(2, 0, 0, 2, 50, 30)).Matrix;
             var layout = TransformHandleLayout.Create(TransformHandleMode.Translate, settings, 200, 100, target);
             var start = new Point(100, 100);
             var drag = new TransformAxisDrag(settings, layout, TransformAxis.X, start);
@@ -56,15 +57,16 @@ internal static class TransformFeatureTests
             var settings = new Transform3DFeatureSettings
             {
                 RotationX = -26, RotationY = 38, Rotation = 32, OriginX = 0.4,
-                TranslateX = 44, TranslateY = -22, PerspectiveDistance = 320
+                TranslateX = 44, TranslateY = -22
             };
             var parent = new ScenePlane(SceneProjection.Create(
-                new Transform3DFeatureSettings { RotationX = 20, Rotation = -12 }, 600, 400));
+                new Transform3DFeatureSettings { RotationX = 20, Rotation = -12 }, 600, 400)
+                * SceneProjection.Camera(850, 300, 200));
             var plane = new ScenePlane(SceneProjection.Create(settings, 200, 100)).Then(parent);
             var pivot = plane.Map(new Point(80, 50));
             foreach (var mode in new[] { TransformHandleMode.Translate, TransformHandleMode.Scale, TransformHandleMode.Rotate })
             {
-                var layout = TransformHandleLayout.Create(mode, settings, 200, 100, plane);
+                var layout = TransformHandleLayout.Create(mode, settings, 200, 100, parent.Matrix);
                 Check(Near(layout.Origin, pivot, 0.001), "Handle origin detached from the object's pivot.");
                 var x = mode == TransformHandleMode.Rotate ? layout.Z.At(0) : layout.X.Tip;
                 var y = mode == TransformHandleMode.Rotate ? layout.Z.At(Math.PI / 2) : layout.Y.Tip;
@@ -73,7 +75,7 @@ internal static class TransformFeatureTests
                     "Axes and ring must use the same projection as points on the object.");
             }
 
-            var translation = TransformHandleLayout.Create(TransformHandleMode.Translate, settings, 200, 100, plane);
+            var translation = TransformHandleLayout.Create(TransformHandleMode.Translate, settings, 200, 100, parent.Matrix);
             var end = new Point(pivot.X + translation.X.Tip.X, pivot.Y + translation.X.Tip.Y);
             new TransformAxisDrag(settings, translation, TransformAxis.X, pivot).Update(end, false);
             var moved = new ScenePlane(SceneProjection.Create(settings, 200, 100)).Then(parent);
@@ -81,8 +83,7 @@ internal static class TransformFeatureTests
                 "Local X drag did not follow its projected direction into depth.");
 
             settings = new Transform3DFeatureSettings { Rotation = 90 };
-            plane = new ScenePlane(SceneProjection.Create(settings, 200, 100));
-            translation = TransformHandleLayout.Create(TransformHandleMode.Translate, settings, 200, 100, plane);
+            translation = TransformHandleLayout.Create(TransformHandleMode.Translate, settings, 200, 100, Matrix4x4.Identity);
             new TransformAxisDrag(settings, translation, TransformAxis.X, new Point()).Update(new Point(0, 40), false);
             Check(Near(settings.TranslateX, 0) && Near(settings.TranslateY, 40),
                 "After a quarter turn, dragging the local X arrow must move down.");
@@ -93,9 +94,8 @@ internal static class TransformFeatureTests
             foreach (var axis in Enum.GetValues<TransformAxis>())
             {
                 var settings = new Transform3DFeatureSettings { RotationX = 28, RotationY = 36, Rotation = -17 };
-                var initial = SceneProjection.Rotation(settings);
-                var plane = new ScenePlane(SceneProjection.Create(settings, 200, 100));
-                var layout = TransformHandleLayout.Create(TransformHandleMode.Rotate, settings, 200, 100, plane);
+                var initial = SceneProjection.FromSettings(settings, 200, 100).Rotation;
+                var layout = TransformHandleLayout.Create(TransformHandleMode.Rotate, settings, 200, 100, Matrix4x4.Identity);
                 Point OnRing(double degrees)
                 {
                     var offset = layout[axis].At(degrees * Math.PI / 180);
@@ -111,7 +111,7 @@ internal static class TransformFeatureTests
                 void AssertRotation(float degrees)
                 {
                     var expected = Matrix4x4.CreateFromAxisAngle(unit, degrees * MathF.PI / 180) * initial;
-                    var actual = SceneProjection.Rotation(settings);
+                    var actual = SceneProjection.FromSettings(settings, 200, 100).Rotation;
                     foreach (var direction in new[] { Vector3.UnitX, Vector3.UnitY, Vector3.UnitZ })
                     {
                         Check(Vector3.Distance(Vector3.TransformNormal(direction, expected),
@@ -130,8 +130,7 @@ internal static class TransformFeatureTests
         run("3D scale axes respect XY locking, Shift override and independent Z scaling", () =>
         {
             var settings = new Transform3DFeatureSettings { ScaleY = 2, RotationY = 45 };
-            var plane = new ScenePlane(SceneProjection.Create(settings, 200, 100));
-            var layout = TransformHandleLayout.Create(TransformHandleMode.Scale, settings, 200, 100, plane);
+            var layout = TransformHandleLayout.Create(TransformHandleMode.Scale, settings, 200, 100, Matrix4x4.Identity);
             foreach (var axis in Enum.GetValues<TransformAxis>())
             {
                 var direction = layout[axis].Tip;
@@ -162,14 +161,14 @@ internal static class TransformFeatureTests
                 Settings = new Transform3DFeatureSettings
                 {
                     TranslateZ = 120, RotationX = 15, RotationY = -40, Rotation = 9, OriginZ = 20,
-                    ScaleZ = 0.75, FlipHorizontal = true, SkewX = 8, PerspectiveDistance = 720
+                    ScaleZ = 0.75, FlipHorizontal = true
                 }
             };
             var json = JsonSerializer.Serialize(info, options);
             var copy = JsonSerializer.Deserialize<FeatureInfo>(json, options)!;
             Check(copy.Settings is Transform3DFeatureSettings
                 { TranslateZ: 120, RotationX: 15, RotationY: -40, Rotation: 9, OriginZ: 20,
-                    ScaleZ: 0.75, FlipHorizontal: true, SkewX: 8, PerspectiveDistance: 720 },
+                    ScaleZ: 0.75, FlipHorizontal: true },
                 "3D feature JSON did not retain inherited or 3D properties.");
             var services = new ServiceCollection();
             services.AddLogging();
@@ -181,55 +180,98 @@ internal static class TransformFeatureTests
             var editor = (TransformSettingsControl)service.CreateSettingsControl(copy)!;
             var settings = feature.Settings;
             Check(ReferenceEquals(editor.Settings, settings), "Shared transform editor lost the 3D settings.");
-            var original = new Matrix3DProjection();
+            Check(!json.Contains("Skew") && !json.Contains("Perspective"), "3D settings leaked obsolete fields.");
+            var original = new PerspectiveTransform3D();
             var flat = new CompositeTransform { TranslateX = 100 };
-            var target = new ComponentPresenter { Projection = original, RenderTransform = flat };
+            var target = new ComponentPresenter { Transform3D = original, RenderTransform = flat };
             feature.Attach(target);
-            var projected = (Matrix3DProjection)target.Projection!;
-            var before = projected.ProjectionMatrix;
+            var projected = (CompositeTransform3D)target.Transform3D!;
             target.Resize(200, 100);
-            Check(projected.ProjectionMatrix != before && projected.ProjectionMatrix.M14 != 0, "Resize did not update perspective.");
-            settings.IsPerspectiveEnabled = false;
-            Check(projected.ProjectionMatrix.M14 == 0 && projected.ProjectionMatrix.M24 == 0,
-                "Disabling perspective did not preserve orthographic projection.");
+            Check(projected is { CenterX: 100, CenterY: 50, CenterZ: 20, RotationZ: -9, ScaleX: -1, TranslateZ: 120 },
+                "3D transform did not update after resize.");
+            settings.RotationX = 42;
+            Check(projected.RotationX == -42, "3D transform did not track changes.");
             using var vm = new TransformSettingsViewModel(settings);
             vm.Reset();
-            Check(vm.Is3D && settings.IsPerspectiveEnabled && settings.ScaleZ == 1 && settings.OriginZ == 0
-                && settings.PerspectiveDistance == 1000 && SceneProjection.Create(settings, 200, 100).IsIdentity,
+            Check(vm.Is3D && settings.ScaleZ == 1 && settings.OriginZ == 0
+                && SceneProjection.Create(settings, 200, 100).IsIdentity,
                 "3D reset did not restore the initial projection.");
             feature.Detach();
             settings.RotationX = 41;
-            Check(target.Projection == original && target.RenderTransform == flat && projected.ProjectionMatrix.M24 == 0,
+            Check(target.Transform3D == original && target.RenderTransform == flat && projected.RotationX == 0,
                 "Detaching 3D left subscriptions or disturbed other properties.");
+        });
+
+        run("Camera applies only to container content and round-trips independently of the object", () =>
+        {
+            var services = new ServiceCollection();
+            services.AddLogging();
+            services.AddSingleton<IFeatureService, FeatureService>();
+            services.AddFeature<CameraFeature, CameraSettingsControl>();
+            using var provider = services.BuildServiceProvider();
+            var info = provider.GetRequiredService<FeatureRegistryService>().Find(CameraFeatureSettings.FeatureId)!;
+            Check(info.CanAttach(typeof(ScenePresenter), new SceneSettings())
+                && info.CanAttach(typeof(LayerPresenter), new LayerSettings())
+                && info.CanAttach(typeof(ComponentPresenter), new ComponentSettings
+                {
+                    Settings = new OhMyLockScreen.Models.Scene.ViewboxComponentSettings()
+                })
+                && !info.CanAttach(typeof(ComponentPresenter), new ComponentSettings()),
+                "Camera target filter must distinguish empty containers from leaves.");
+
+            var options = new JsonSerializerOptions
+            {
+                TypeInfoResolver = AutoJsonPolymorphicRegistrationHelper.CreateJsonTypeInfoResolver()
+            };
+            var json = JsonSerializer.Serialize(new FeatureInfo
+            {
+                Id = CameraFeatureSettings.FeatureId,
+                Settings = new CameraFeatureSettings { OffsetX = -60, OffsetY = 45 }
+            }, options);
+            var copy = JsonSerializer.Deserialize<FeatureInfo>(json, options)!;
+            var service = provider.GetRequiredService<IFeatureService>();
+            using var camera = (CameraFeature)service.CreateFeature(copy)!;
+            var self = new CompositeTransform3D();
+            var host = new LayerPresenter { Transform3D = self };
+            camera.Attach(host);
+            var view = (PerspectiveTransform3D)host.Decorators.ContentTransform3D!;
+            Check(host.Transform3D == self && view is { Depth: 1000, OffsetX: -60, OffsetY: 45 },
+                "Camera overwrote the outer transform or lost its settings.");
+            camera.Settings.Depth = 450;
+            Check(view.Depth == 450, "Camera distance did not update.");
+            camera.Detach();
+            camera.Settings.OffsetX = 10;
+            Check(host.Transform3D == self && host.Decorators.ContentTransform3D == null && view.OffsetX == 0 && view.Depth == 1000,
+                "Removing the camera did not release its transform and subscriptions.");
         });
 
         run("Projected quadrilateral supports hit testing, nested perspective and inverse mapping", () =>
         {
-            var projection = new Transform3DFeatureSettings { RotationY = 45, PerspectiveDistance = 320 };
+            var projection = new Transform3DFeatureSettings { RotationY = 45 };
             var parent = new Transform3DFeatureSettings { RotationX = 22, TranslateX = 120, TranslateY = 30 };
-            var map = new ScenePlane(SceneProjection.Create(projection, 200, 100) * SceneProjection.Create(parent, 600, 300));
-            var a = map.Map(new Point());
-            var b = map.Map(new Point(200, 0));
-            var c = map.Map(new Point(200, 100));
-            var d = map.Map(new Point(0, 100));
-            Check(ScenePlane.TryFromCorners(200, 100, a, b, c, d, out var sampled), "Nested projection was rejected.");
-            var middle = map.Map(new Point(100, 50));
-            Check(Near(sampled.Map(new Point(100, 50)), middle, 0.001)
-                && Near(sampled.Map(new Point(200, 100)), c, 0.001) && sampled.Contains(middle, 200, 100)
-                && !sampled.Contains(map.Map(new Point(201, 10)), 200, 100), "Invalid projected hit region.");
-            Check(!ScenePlane.TryFromCorners(200, 100, a, a, d, d, out _), "Edge-on projection should reject dragging.");
-            projection.TranslateZ = 10000;
-            projection.PerspectiveDistance = 1;
-            var near = SceneProjection.Create(projection, 200, 100);
-            Check(near.M44 > 0 && near.M44 + 200 * near.M14 > 0, "Camera distance allowed a corner behind the eye.");
+            var matrix = SceneProjection.Create(projection, 200, 100)
+                * SceneProjection.Camera(320, 100, 50) * SceneProjection.Create(parent, 600, 300)
+                * SceneProjection.Camera(1200, 240, 190);
+            Check(ScenePlane.TryProject(matrix, 200, 100, out var plane), "Nested projection was rejected.");
+            var middle = plane.Map(new Point(100, 50));
+            Check(plane.TryInverse(out var inverse) && Near(inverse.Map(middle), new Point(100, 50), 0.001)
+                && plane.Contains(middle, 200, 100) && !plane.Contains(plane.Map(new Point(201, 10)), 200, 100),
+                "Invalid projected hit region.");
+            Check(!ScenePlane.TryProject(Matrix4x4.CreateRotationY(MathF.PI / 2), 200, 100, out _),
+                "Edge-on projection should reject dragging.");
+            var near = Matrix4x4.CreateRotationX(1) * SceneProjection.Camera(50, 100, 50);
+            Check(!ScenePlane.TryProject(near, 200, 100, out _), "A corner crossed the eye plane.");
+            matrix.M11 = float.NaN;
+            Check(!ScenePlane.TryProject(matrix, 200, 100, out _), "Non-finite corners must reject dragging.");
         });
 
         run("Projected handles compensate depth, scale in local axes and isolate 2D rotation", () =>
         {
-            var three = new Transform3DFeatureSettings { RotationX = 20, RotationY = 30, PerspectiveDistance = 500 };
+            var three = new Transform3DFeatureSettings { RotationX = 20, RotationY = 30 };
             var flat = new TransformFeatureSettings { TranslateX = 80, Rotation = 10 };
-            ScenePlane Map() => new ScenePlane(SceneProjection.Create(three, 200, 100))
-                .Then(ScenePlane.From(SceneTransformEditing.BuildSelfMatrix(flat, 200, 100)));
+            ScenePlane Map() => ScenePlane.Flatten(SceneProjection.Create(three, 200, 100)
+                * ScenePlane.From(SceneTransformEditing.BuildSelfMatrix(flat, 200, 100)).Matrix
+                * SceneProjection.Camera(500, 180, 50));
             var map = Map();
             var pivot = map.Map(new Point(100, 50));
             var drag = ProjectedTransformDrag.Begin(three, three, 200, 100, map, ResizeCorner.BottomRight, pivot)!;

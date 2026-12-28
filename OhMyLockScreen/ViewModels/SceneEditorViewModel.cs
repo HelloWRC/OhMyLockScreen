@@ -521,7 +521,7 @@ public sealed partial class SceneEditorViewModel : ObservableObject, IDisposable
             InspectorChanged?.Invoke(this, EventArgs.Empty);
         }
 
-        if (sender is TransformFeatureSettings)
+        if (sender is TransformSettingsBase or CameraFeatureSettings)
         {
             TransformVisualChanged?.Invoke(this, EventArgs.Empty);
         }
@@ -1098,7 +1098,7 @@ public sealed partial class SceneEditorViewModel : ObservableObject, IDisposable
     public LayoutFeatureSettings? GetLayout(bool create)
         => SceneLayoutEditing.GetLayout(SelectedModel as IFeatureContainer, create);
 
-    public TransformFeatureSettings? GetTransform(bool prefer3D = false)
+    public TransformSettingsBase? GetTransform(bool prefer3D = false)
     {
         var container = SelectedModel as IFeatureContainer;
         var projection = SceneTransformEditing.GetProjection(container);

@@ -1,7 +1,6 @@
 using System.Numerics;
 using OhMyLockScreen.Shared.Helpers.UI;
 using Windows.Foundation;
-using Windows.UI.Xaml.Media;
 
 namespace OhMyLockScreen.Services.Scene;
 
@@ -33,39 +32,33 @@ internal readonly record struct ScenePlane(Matrix4x4 Matrix)
             : new Point(double.NaN, double.NaN);
     }
 
-    internal static bool TryCapture(GeneralTransform? transform, double width, double height, out ScenePlane plane)
+    internal static ScenePlane Flatten(Matrix4x4 matrix)
     {
-        plane = default;
-        if (transform == null || width <= 0 || height <= 0)
-        {
-            return false;
-        }
-
-        try
-        {
-            return TryFromCorners(width, height,
-                transform.TransformPoint(new Point()),
-                transform.TransformPoint(new Point(width, 0)),
-                transform.TransformPoint(new Point(width, height)),
-                transform.TransformPoint(new Point(0, height)), out plane);
-        }
-        catch (Exception)
-        {
-            // XAML 在视图卸载或投影退化时可能无法转换坐标。
-            return false;
-        }
+        matrix.M13 = matrix.M23 = matrix.M43 = 0;
+        matrix.M31 = matrix.M32 = matrix.M34 = 0;
+        matrix.M33 = 1;
+        return new ScenePlane(matrix);
     }
 
-    internal static bool TryFromCorners(double width, double height, Point a, Point b, Point c, Point d, out ScenePlane plane)
+    internal static bool TryProject(Matrix4x4 matrix, double width, double height, out ScenePlane plane)
     {
-        // 解单位正方形到四边形的单应矩阵。g、h 是齐次分母在两个方向上的增量。
+        // 跨越相机平面的四边形无法作为可拖动的选框。
+        var nearest = matrix.M44 + Math.Min(0, matrix.M14 * width) + Math.Min(0, matrix.M24 * height);
         plane = default;
+        if (!double.IsFinite(nearest) || nearest <= 1e-6)
+        {
+            return false;
+        }
+
+        // 此时已有完整矩阵，直接保留 XY 和齐次分母，避免从四角二次拟合。
+        var projected = Flatten(matrix);
+        var b = projected.Map(new Point(width, 0));
+        var c = projected.Map(new Point(width, height));
+        var d = projected.Map(new Point(0, height));
         var bx = b.X - c.X;
         var by = b.Y - c.Y;
         var dx = d.X - c.X;
         var dy = d.Y - c.Y;
-        var ex = a.X - b.X + c.X - d.X;
-        var ey = a.Y - b.Y + c.Y - d.Y;
         var determinant = bx * dy - by * dx;
         var longest = Math.Max(double.Hypot(bx, by), double.Hypot(dx, dy));
         if (!(width > 0 && height > 0) || !double.IsFinite(determinant)
@@ -74,18 +67,7 @@ internal readonly record struct ScenePlane(Matrix4x4 Matrix)
             return false;
         }
 
-        var g = (ex * dy - ey * dx) / determinant;
-        var h = (bx * ey - by * ex) / determinant;
-        if (!double.IsFinite(g + h) || Math.Min(Math.Min(g, h), g + h) <= -1)
-        {
-            return false;
-        }
-
-        plane = new ScenePlane(new Matrix4x4(
-            (float)((b.X - a.X + g * b.X) / width), (float)((b.Y - a.Y + g * b.Y) / width), 0, (float)(g / width),
-            (float)((d.X - a.X + h * d.X) / height), (float)((d.Y - a.Y + h * d.Y) / height), 0, (float)(h / height),
-            0, 0, 1, 0,
-            (float)a.X, (float)a.Y, 0, 1));
+        plane = projected;
         return true;
     }
 

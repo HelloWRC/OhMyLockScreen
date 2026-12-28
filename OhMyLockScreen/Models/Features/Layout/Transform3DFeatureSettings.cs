@@ -3,10 +3,9 @@ using OhMyLockScreen.Shared.Attributes.Schema;
 
 namespace OhMyLockScreen.Models.Features.Layout;
 
-public sealed partial class Transform3DFeatureSettings : TransformFeatureSettings
+public sealed partial class Transform3DFeatureSettings : TransformSettingsBase
 {
     public const string FeatureId = "omls.features.layout.transform3d";
-    public const double DefaultPerspectiveDistance = 1000;
 
     [ObservableProperty]
     [property: SchemaAnnotation("沿 Z 轴平移，正值靠近观察者。", Unit = "DIP")]
@@ -27,11 +26,4 @@ public sealed partial class Transform3DFeatureSettings : TransformFeatureSetting
     [ObservableProperty]
     [property: SchemaAnnotation("变换中心相对组件平面的深度。", Unit = "DIP")]
     private double _originZ;
-
-    [ObservableProperty]
-    private bool _isPerspectiveEnabled = true;
-
-    [ObservableProperty]
-    [property: SchemaAnnotation("观察者到组件初始平面的距离，距离越大透视越弱。", Minimum = 1, Maximum = 100000, Unit = "DIP")]
-    private double _perspectiveDistance = DefaultPerspectiveDistance;
 }

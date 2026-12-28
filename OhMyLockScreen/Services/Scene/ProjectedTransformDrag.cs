@@ -21,7 +21,7 @@ internal sealed class ProjectedTransformDrag
     private readonly ScaleDragState _scale;
     private RotateDragState _rotation;
 
-    private ProjectedTransformDrag(TransformFeatureSettings settings, double width, double height,
+    private ProjectedTransformDrag(TransformSettingsBase settings, double width, double height,
         ScenePlane inputToViewport, ScenePlane viewportToInput, ScenePlane viewportToOuter,
         Point corner, Point pointer)
     {
@@ -37,7 +37,7 @@ internal sealed class ProjectedTransformDrag
         _cornerOffset = new Point(cornerViewport.X - pointer.X, cornerViewport.Y - pointer.Y);
         var projection = settings as Transform3DFeatureSettings;
         _translation = new Vector3((float)settings.TranslateX, (float)settings.TranslateY, (float)(projection?.TranslateZ ?? 0));
-        _linear = projection != null ? SceneProjection.Linear(projection) : ScenePlane.From(BuildLinear(settings)).Matrix;
+        _linear = projection != null ? SceneProjection.FromSettings(projection, width, height).Linear : ScenePlane.From(BuildLinear(settings)).Matrix;
         _scale = new ScaleDragState(settings.ScaleX, settings.ScaleY, settings.FlipHorizontal, settings.FlipVertical,
             corner.X - _pivot.X, corner.Y - _pivot.Y, pivotViewport, _cornerOffset, BrushEditorMatrix.Identity);
 
@@ -49,13 +49,13 @@ internal sealed class ProjectedTransformDrag
             double.Hypot(dx, dy) >= RotateMinPivotDistancePx, Math.Atan2(dy, dx), 0);
     }
 
-    internal static ProjectedTransformDrag? Begin(TransformFeatureSettings settings, Transform3DFeatureSettings? projection,
+    internal static ProjectedTransformDrag? Begin(TransformSettingsBase settings, Transform3DFeatureSettings? projection,
         double width, double height, ScenePlane targetToViewport, ResizeCorner corner, Point pointer)
     {
-        // 二维变换以投影后的平面为输入，三维变换以组件原始平面为输入。
+        // 二维变换作用于三维姿态的 XY 坐标，三维变换以组件原始平面为输入。
         var input = InputPlane(settings, projection, width, height);
         var self = settings is Transform3DFeatureSettings three
-            ? new ScenePlane(SceneProjection.Create(three, width, height))
+            ? ScenePlane.Flatten(SceneProjection.Create(three, width, height))
             : ScenePlane.From(BuildSelfMatrix(settings, width, height));
         if (!input.TryInverse(out var inverseInput) || !targetToViewport.TryInverse(out var viewportToTarget))
         {
@@ -69,16 +69,16 @@ internal sealed class ProjectedTransformDrag
             viewportToInput, viewportToInput.Then(self), input.Map(localCorner), pointer);
     }
 
-    internal static ScenePlane InputPlane(TransformFeatureSettings? settings, Transform3DFeatureSettings? projection,
+    internal static ScenePlane InputPlane(TransformSettingsBase? settings, Transform3DFeatureSettings? projection,
         double width, double height) =>
         settings is not (null or Transform3DFeatureSettings) && projection != null
-            ? new ScenePlane(SceneProjection.Create(projection, width, height))
+            ? ScenePlane.Flatten(SceneProjection.Create(projection, width, height))
             : ScenePlane.Identity;
 
-    internal void Rotate(TransformFeatureSettings settings, Point point, bool snap)
+    internal void Rotate(TransformSettingsBase settings, Point point, bool snap)
         => UpdateRotateDrag(ref _rotation, settings, _viewportToOuter.Map(point), snap);
 
-    internal void Scale(TransformFeatureSettings settings, Point point, bool toggleLock)
+    internal void Scale(TransformSettingsBase settings, Point point, bool toggleLock)
     {
         var local = _viewportToInput.Map(new Point(point.X + _cornerOffset.X, point.Y + _cornerOffset.Y));
         var u = (local.X - _pivot.X) * _scale.StartScaleX * (_scale.FlipHorizontal ? -1 : 1);
@@ -86,7 +86,7 @@ internal sealed class ProjectedTransformDrag
         ApplyScale(_scale, settings, u, v, toggleLock);
     }
 
-    internal void MoveOrigin(TransformFeatureSettings settings, Point point, bool bypassSnap)
+    internal void MoveOrigin(TransformSettingsBase settings, Point point, bool bypassSnap)
     {
         var desired = new Point(point.X + _pivotOffset.X, point.Y + _pivotOffset.Y);
         var local = _viewportToInput.Map(desired);

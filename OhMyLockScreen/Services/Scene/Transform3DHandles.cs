@@ -79,16 +79,12 @@ internal readonly record struct TransformHandleLayout(
     };
 
     internal static TransformHandleLayout Create(TransformHandleMode mode, Transform3DFeatureSettings settings,
-        double width, double height, ScenePlane target)
-    {
-        var self = new ScenePlane(SceneProjection.Create(settings, width, height, out var frame));
-        var outer = self.TryInverse(out var inverse) ? inverse.Then(target) : ScenePlane.Identity;
-        return Project(mode, frame * outer.Matrix);
-    }
+        double width, double height, Matrix4x4 outer) =>
+        Project(mode, SceneProjection.FromSettings(settings, width, height).Frame * outer);
 
     internal static TransformHandleLayout Project(TransformHandleMode mode, Matrix4x4 frame)
     {
-        if (MathF.Abs(frame.M44) < 1e-6f || !float.IsFinite(frame.M44))
+        if (frame.M44 < 1e-6f || !float.IsFinite(frame.M44))
         {
             return default;
         }
@@ -146,7 +142,7 @@ internal sealed class TransformAxisDrag
         Mode = layout.Mode;
         _center = new Vector2((float)layout.Origin.X, (float)layout.Origin.Y);
         _start = new Vector2((float)pointer.X, (float)pointer.Y);
-        _rotation = SceneProjection.Rotation(settings);
+        _rotation = SceneProjection.FromSettings(settings, 0, 0).Rotation;
         _translation = new Vector3((float)settings.TranslateX, (float)settings.TranslateY, (float)settings.TranslateZ);
         _localAxis = axis switch
         {
