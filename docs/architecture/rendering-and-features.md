@@ -37,12 +37,14 @@
 - 背景层（`BackgroundViewport`）进场与图层默认规格保持完全一致的缩放幅度、时长与曲线；退场与先前版本一致，仅随退场进度渐隐并衰减视差倍率（带视差的图层同样在退场时随 `SceneMultiplier` 减小视差）。
 - 当场景无自定义退场覆盖时沿用 `LayersTransform.Y` 快路径；存在自定义退场覆盖时由 `ScenePresenter` 的 Composition `ExitProgress` 标量统一驱动全部已注册图层，保证手势 1:1 跟随、回弹与 300 ms 解锁提交完全同步。
 
-### 图层视差（`omls.features.layout.parallax`）
+### 图层视差与三维视差
 
 - 通过 `ISceneParallaxHost` 共享 `ScenePresenter` 的视差驱动，直接观察 `LayerPresenter.ParallaxHost` 并在 `LayerPresenter.Decorators` 注册包装 `Border`（优先级 `DecoratorPriorities.Parallax`），与 `TransformFeature` 独立叠加且不受 `SuppressParallaxWithoutBackground` 抑制。
 - 视差输入源通过 `IParallaxOffsetSource` 解耦为鼠标偏移源（`PointerParallaxOffsetSource`）与加速度计姿态偏移源（`AccelerometerParallaxOffsetSource`）。场景背景与图层视差分别独立配置鼠标强度与姿态强度（`ParallaxStrength`/`AttitudeParallaxStrength`、`Strength`/`AttitudeStrength`，姿态强度默认 `0` 禁用以兼容旧场景），按各自强度加权叠加并限幅在 `Max(pointerAmount, attitudeAmount)` 内；当设备无可用姿态传感器时，编辑器保留姿态强度可编辑并在下方提示仅在支持的设备上生效，运行时仅在实际读数可用时计入姿态缩放。
 - 姿态偏移源通过共享 `IAccelerometerService` 按需租约订阅读数，以进入视图/挂起恢复/实际显示方向变化（`AccelerometerSnapshot.Orientation`，含 180° 翻转）后的首个有效单位重力方向为固定基准构造正交屏幕切平面投影，经低通滤波、死区与柔和饱和映射到 `[-1, 1]`；普通窗口缩放仅重算像素偏移而不重置基准。在窗口不可见、应用挂起、解锁退场或全部配置姿态强度为 0 时立即释放传感器租约并归还默认采样间隔。
-- 背景与图层视差均在 `Windows.UI.Composition` 合成线程执行（`CompositionPropertySet` + `KeyFrameAnimation` + `ExpressionAnimation` 驱动 `Visual` 的 `Translation`/`Scale`/`CenterPoint`）。
+- 「三维视差」（`omls.features.layout.parallax3d`）仅作用于图层，可与「视差」（`omls.features.layout.parallax`）独立启用并分别覆盖背景强度。两者共用输入、限幅、100 ms 缓动和退场倍率。三维视差在二维视差内侧旋转内容，不额外平移或缩放。水平输入绕 Y 轴、垂直输入绕 X 轴转动，100% 强度对应每轴最大 5°。
+- 三维视差跟随图层已启用的「三维变换」的 XYZ 中心，缺省为图层中心、Z 为 0。不自动添加相机。同层组件各自保留深度，经过共同旋转后由祖先相机投影。为让画布命中与实际姿态一致，旋转写入独立的 XAML `CompositeTransform3D`，仅在转角或退场倍率动画期间订阅帧更新。
+- 背景与图层的二维视差均在 `Windows.UI.Composition` 合成线程执行（`CompositionPropertySet` + `KeyFrameAnimation` + `ExpressionAnimation` 驱动 `Visual` 的 `Translation`/`Scale`/`CenterPoint`）。
 - 重设 `Offset`/`Scale` 动画时显式写入解析计算的 `0.0f` 关键帧（而非依赖隐式 `this.StartingValue`），避免高刷新率或高回报率输入连续打断时 DWM 反复重锁起点导致画面卡死。
 - Windows 10 1809+ 的 `UIElement.TransformToVisual` 已包含 `ElementCompositionPreview` 的 `Visual.Translation`/`Scale`/`CenterPoint`，`SceneEditorPage` 直接使用 `TransformToVisual` 获取画布变换矩阵（不得重复叠加 `TryGetLayerParallaxMatrix`），仅在图层视差动画期间及随后约 100 ms 收敛宽限窗口内按需挂接 `CompositionTarget.Rendering`，确保捕获最终提交的 DWM 帧。
 

@@ -8,11 +8,70 @@ using OhMyLockScreen.Shared.Controls.Scene;
 using OhMyLockScreen.Shared.Controls.UI;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
+using Windows.UI.Xaml.Media.Media3D;
 
 namespace OhMyLockScreen.Services.Features.Layout;
 
 [FeatureInfo("omls.features.layout.parallax", "视差")]
-public sealed class ParallaxFeature : FeatureBase<LayerPresenter, ParallaxFeatureSettings>
+public sealed class ParallaxFeature : ParallaxFeatureBase<ParallaxFeatureSettings>;
+
+[FeatureInfo(Parallax3DFeatureSettings.FeatureId, "三维视差", description: "随鼠标和设备姿态倾斜图层，沿用三维变换的旋转中心。")]
+public sealed class Parallax3DFeature : ParallaxFeatureBase<Parallax3DFeatureSettings>
+{
+    protected override int Priority => DecoratorPriorities.Parallax3D;
+
+    protected override void ConfigureWrapper(LayerPresenter layer, Border wrapper, CompositeDisposable bindings)
+    {
+        var rotation = new CompositeTransform3D();
+        wrapper.Transform3D = rotation;
+        var centerBindings = new CompositeDisposable();
+        bindings.Add(centerBindings);
+
+        void UpdateCenter()
+        {
+            var pose = layer.Transform3D as CompositeTransform3D;
+            rotation.CenterX = pose?.CenterX ?? layer.ActualWidth / 2;
+            rotation.CenterY = pose?.CenterY ?? layer.ActualHeight / 2;
+            rotation.CenterZ = pose?.CenterZ ?? 0;
+        }
+
+        void ObserveCenter()
+        {
+            centerBindings.Clear();
+            if (layer.Transform3D is CompositeTransform3D pose)
+            {
+                DependencyProperty[] properties =
+                [
+                    CompositeTransform3D.CenterXProperty,
+                    CompositeTransform3D.CenterYProperty,
+                    CompositeTransform3D.CenterZProperty
+                ];
+                foreach (var property in properties)
+                {
+                    var token = pose.RegisterPropertyChangedCallback(property, (_, _) => UpdateCenter());
+                    centerBindings.Add(Disposable.Create(() => pose.UnregisterPropertyChangedCallback(property, token)));
+                }
+            }
+
+            UpdateCenter();
+        }
+
+        void OnSizeChanged(object sender, SizeChangedEventArgs args) => UpdateCenter();
+
+        layer.SizeChanged += OnSizeChanged;
+        bindings.Add(Disposable.Create(() => layer.SizeChanged -= OnSizeChanged));
+        var transformToken = layer.RegisterPropertyChangedCallback(UIElement.Transform3DProperty, (_, _) => ObserveCenter());
+        bindings.Add(Disposable.Create(() => layer.UnregisterPropertyChangedCallback(UIElement.Transform3DProperty, transformToken)));
+        ObserveCenter();
+    }
+
+    protected override ISceneParallaxRegistration? Register(ISceneParallaxHost host, Border wrapper,
+        double? pointer, double? attitude)
+        => (host as ISceneParallax3DHost)?.RegisterRotation(wrapper, (CompositeTransform3D)wrapper.Transform3D, pointer, attitude);
+}
+
+public abstract class ParallaxFeatureBase<TSettings> : FeatureBase<LayerPresenter, TSettings>
+    where TSettings : ParallaxFeatureSettings
 {
     private readonly CompositeDisposable _bindings = new();
     private Border? _wrapper;
@@ -22,6 +81,13 @@ public sealed class ParallaxFeature : FeatureBase<LayerPresenter, ParallaxFeatur
     private double? _pointerStrengthOverride;
     private double? _attitudeStrengthOverride;
     private long? _hostCallbackToken;
+
+    protected virtual int Priority => DecoratorPriorities.Parallax;
+
+    protected virtual void ConfigureWrapper(LayerPresenter layer, Border wrapper, CompositeDisposable bindings) { }
+
+    protected virtual ISceneParallaxRegistration? Register(ISceneParallaxHost host, Border wrapper,
+        double? pointer, double? attitude) => host.Register(wrapper, pointer, attitude);
 
     public override void Attach(LayerPresenter target)
     {
@@ -34,7 +100,8 @@ public sealed class ParallaxFeature : FeatureBase<LayerPresenter, ParallaxFeatur
         {
             var wrapper = new Border();
             _wrapper = wrapper;
-            _decoratorRegistration = target.Decorators.Register(wrapper, DecoratorPriorities.Parallax);
+            ConfigureWrapper(target, wrapper, _bindings);
+            _decoratorRegistration = target.Decorators.Register(wrapper, Priority);
             _hostCallbackToken = target.RegisterPropertyChangedCallback(
                 LayerPresenter.ParallaxHostProperty,
                 OnParallaxHostChanged);
@@ -116,7 +183,7 @@ public sealed class ParallaxFeature : FeatureBase<LayerPresenter, ParallaxFeatur
 
             if (host != null && _wrapper != null)
             {
-                var registration = host.Register(_wrapper, _pointerStrengthOverride, _attitudeStrengthOverride);
+                var registration = Register(host, _wrapper, _pointerStrengthOverride, _attitudeStrengthOverride);
                 _registeredHost = host;
                 _parallaxRegistration = registration;
             }

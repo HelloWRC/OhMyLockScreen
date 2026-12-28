@@ -4,9 +4,33 @@ public abstract class Transform3D : DependencyObject;
 
 public sealed class CompositeTransform3D : Transform3D
 {
-    public double CenterX { get; set; }
-    public double CenterY { get; set; }
-    public double CenterZ { get; set; }
+    public static readonly DependencyProperty CenterXProperty = DependencyProperty.Register(
+        nameof(CenterX), typeof(double), typeof(CompositeTransform3D), new PropertyMetadata(0d));
+
+    public double CenterX
+    {
+        get => (double)GetValue(CenterXProperty)!;
+        set => SetValue(CenterXProperty, value);
+    }
+
+    public static readonly DependencyProperty CenterYProperty = DependencyProperty.Register(
+        nameof(CenterY), typeof(double), typeof(CompositeTransform3D), new PropertyMetadata(0d));
+
+    public double CenterY
+    {
+        get => (double)GetValue(CenterYProperty)!;
+        set => SetValue(CenterYProperty, value);
+    }
+
+    public static readonly DependencyProperty CenterZProperty = DependencyProperty.Register(
+        nameof(CenterZ), typeof(double), typeof(CompositeTransform3D), new PropertyMetadata(0d));
+
+    public double CenterZ
+    {
+        get => (double)GetValue(CenterZProperty)!;
+        set => SetValue(CenterZProperty, value);
+    }
+
     public double RotationX { get; set; }
     public double RotationY { get; set; }
     public double RotationZ { get; set; }

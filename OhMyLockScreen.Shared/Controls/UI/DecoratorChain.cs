@@ -36,6 +36,7 @@ public static class DecoratorPriorities
 {
     public const int LockScreenAnimation = -250;
     public const int Parallax = -200;
+    public const int Parallax3D = -175;
     public const int Opacity = -150;
     public const int Shadow = -100;
     public const int EditorOverlay = -50;

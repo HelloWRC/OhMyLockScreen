@@ -2993,6 +2993,14 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
         var target = ViewModel.ActiveTab == SceneEditorTab.Components && selected is { IsEffectivelyVisible: true }
             ? FindSelectedPresenter()
             : null;
+        // 图层的动态倾斜位于模板内部，选框应跟随实际旋转的内容平面。
+        if (target is LayerPresenter { Visibility: Visibility.Visible } layer
+            && layer.Decorators.GetOrderedEntriesSnapshot()
+                .FirstOrDefault(entry => entry.Priority == DecoratorPriorities.Parallax3D)?.Element is FrameworkElement content)
+        {
+            target = content;
+        }
+
         if (target == null || target.Visibility != Visibility.Visible || target.ActualWidth <= 0 || target.ActualHeight <= 0)
         {
             ViewModel.HasSelectionBounds = false;

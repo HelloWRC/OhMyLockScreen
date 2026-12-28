@@ -27,6 +27,7 @@ using Windows.UI.Xaml.Hosting;
 using Windows.UI.Xaml.Input;
 using Windows.UI.Xaml.Media;
 using Windows.UI.Xaml.Media.Animation;
+using Windows.UI.Xaml.Media.Media3D;
 
 internal static class LayerParallaxTests
 {
@@ -141,6 +142,149 @@ internal static class LayerParallaxTests
                 CheckNear(layerVisual.EvaluateScale().X, 1, "Legacy disabled layer parallax still scaled.");
                 CheckNear(layerVisual.EvaluateTranslation().X, 0, "Legacy disabled layer parallax still moved with attitude.");
                 Check(source.WatchCount == 0, "Legacy disabled layer parallax unexpectedly subscribed to the accelerometer.");
+            }
+            finally
+            {
+                layer.Unload();
+                presenter.Unload();
+            }
+        });
+
+        run("3D parallax shares controls but saves its own layer-only settings", () =>
+        {
+            StartParallaxHost();
+            var registration = IAppHost.GetRequiredService<FeatureRegistryService>().Find(Parallax3DFeatureSettings.FeatureId);
+            Check(registration?.TargetType == typeof(LayerPresenter)
+                && registration.ClientSettingsType == typeof(Parallax3DFeatureSettings)
+                && registration.SettingsType == typeof(ParallaxSettingsControl), "Incorrect 3D registration.");
+            var options = new JsonSerializerOptions
+            {
+                TypeInfoResolver = AutoJsonPolymorphicRegistrationHelper.CreateJsonTypeInfoResolver()
+            };
+            var feature = new FeatureInfo
+            {
+                Id = Parallax3DFeatureSettings.FeatureId,
+                Settings = new Parallax3DFeatureSettings { OverrideStrength = true, Strength = 30, AttitudeStrength = 220 }
+            };
+            var restored = JsonSerializer.Deserialize<FeatureInfo>(JsonSerializer.Serialize(feature, options), options);
+            Check(restored?.Settings is Parallax3DFeatureSettings { OverrideStrength: true, Strength: 30, AttitudeStrength: 200 },
+                "3D parallax lost its type or strengths.");
+        });
+
+        run("3D parallax tracks the static pivot and composes independently with 2D parallax", () =>
+        {
+            StartParallaxHost();
+            var scene = new SceneSettings { Background = new BackgroundSettings { ParallaxStrength = 100 } };
+            var presenter = new ScenePresenter { Scene = scene, ActualHeight = 720 };
+            var pose = new Transform3DFeatureSettings { OriginX = 0.25, OriginZ = 30, RotationY = 15 };
+            var transform = new FeatureInfo { Id = Transform3DFeatureSettings.FeatureId, Settings = pose };
+            var tilt = new Parallax3DFeatureSettings();
+            var tiltInfo = new FeatureInfo { Id = Parallax3DFeatureSettings.FeatureId, Settings = tilt };
+            var flat = new FeatureInfo { Id = FeatureId, Settings = new ParallaxFeatureSettings { OverrideStrength = true, Strength = 50 } };
+            var model = new LayerSettings { Features = [tiltInfo, flat, transform] };
+            var layer = new LayerPresenter { Layer = model, ParallaxHost = presenter.ParallaxHost };
+            CompositeTransform3D Rotation() => layer.Decorators.Elements.Select(e => e.Transform3D).OfType<CompositeTransform3D>().Single();
+            presenter.BackgroundViewportElement.Resize(1024, 768);
+            layer.Resize(1024, 768);
+            presenter.Load();
+            layer.Load();
+            try
+            {
+                var wrapper = layer.Decorators.Elements[1];
+                var rotation = Rotation();
+                Check(wrapper.Transform3D == rotation && !ElementCompositionPreview.GetIsTranslationEnabled(wrapper),
+                    "3D parallax must rotate inside 2D parallax without adding translation.");
+                Check(rotation is { CenterX: 256, CenterY: 384, CenterZ: 30 }, "Static pivot was ignored.");
+                pose.OriginY = 0.25;
+                layer.Resize(800, 600);
+                Check(rotation is { CenterX: 200, CenterY: 150, CenterZ: 30 }, "Live pivot did not follow resize.");
+                presenter.SampleParallaxPoint(new Point(1024, 0));
+                AdvanceClockBy(20);
+                CompositionTarget.RenderFrame();
+                var partialAngle = rotation.RotationY;
+                AdvanceClockBy(1100);
+                CompositionTarget.RenderFrame();
+                var angle = rotation.RotationY;
+                Check(angle < partialAngle && partialAngle < 0 && rotation.RotationX < 0
+                    && layer.Transform3D is CompositeTransform3D { RotationY: -15 }, "Unexpected axes, timing or static pose.");
+                CheckNear(angle, -5 * (1 - Math.Pow(0.999, 512)), "Incorrect inherited 3D strength.");
+                Check(!CompositionTarget.HasSubscribers, "Settled rotation still requests frames.");
+                tilt.Strength = 200;
+                tilt.OverrideStrength = true;
+                AdvanceClockBy(150);
+                CompositionTarget.RenderFrame();
+                CheckNear(rotation.RotationY, angle * 2, "3D override not applied.");
+                var visual = ElementCompositionPreview.GetElementVisual(layer.Decorators.Elements[0]);
+                CheckNear(visual.EvaluateScale().X, 1.01, "3D strength leaked into flat parallax.");
+                presenter.SetUnlockDragOffset(90);
+                CheckNear(rotation.RotationY, angle, "Drag did not reduce tilt.");
+                presenter.PlayUnlockReturnAnimation();
+                Storyboard.LastCreated!.Advance(TimeSpan.FromMilliseconds(180));
+                CheckNear(rotation.RotationY, angle * 2, "Rebound did not restore tilt.");
+                transform.IsEnabled = false;
+                Check(Rotation() is { CenterX: 400, CenterY: 300, CenterZ: 0 }, "Disabled transform still supplied pivot.");
+                model.Features.Remove(flat);
+                presenter.SampleParallaxPoint(new Point(512, 384));
+                AdvanceClockBy(110);
+                CompositionTarget.RenderFrame();
+                Check(Rotation() is { RotationX: 0, RotationY: 0 }, "Center did not restore identity.");
+                presenter.SampleParallaxPoint(new Point(0, 768));
+                AdvanceClockBy(110);
+                CompositionTarget.RenderFrame();
+                var active = Rotation();
+                var dismissal = presenter.PlayUnlockAnimationAsync();
+                AdvanceClockBy(75);
+                CompositionTarget.RenderFrame();
+                Check(active.RotationY > 0 && active.RotationY < -angle * 2, "Dismissal did not attenuate rotation.");
+                AdvanceClockBy(225);
+                Storyboard.LastCreated!.Advance(TimeSpan.FromMilliseconds(300));
+                CompositionTarget.RenderFrame();
+                Check(dismissal.IsCompletedSuccessfully && active.RotationY == 0, "Dismissal did not reset tilt.");
+            }
+            finally
+            {
+                layer.Unload();
+                presenter.Unload();
+            }
+            Check(!CompositionTarget.HasSubscribers, "Unloaded rotation still requests frames.");
+        });
+
+        run("3D parallax responds to attitude independently and releases the render subscription", () =>
+        {
+            var source = new FakeAccelerometerSource
+            {
+                IsSupported = true,
+                InitialSnapshot = new AccelerometerSnapshot
+                {
+                    IsAvailable = true, Acceleration = new Vector3(0, -0.9f, -0.43589f), Timestamp = DateTimeOffset.UnixEpoch
+                }
+            };
+            StartParallaxHost(source);
+            Window.Current.SetVisible(true);
+            var presenter = new ScenePresenter { Scene = new SceneSettings() };
+            var settings = new Parallax3DFeatureSettings { OverrideStrength = true, Strength = 0, AttitudeStrength = 100 };
+            var model = new LayerSettings { Features = [new FeatureInfo { Id = Parallax3DFeatureSettings.FeatureId, Settings = settings }] };
+            var layer = new LayerPresenter { Layer = model, ParallaxHost = presenter.ParallaxHost };
+            presenter.BackgroundViewportElement.Resize(1024, 768);
+            presenter.Load();
+            layer.Load();
+            try
+            {
+                var rotation = (CompositeTransform3D)GetParallaxBorder(layer).Transform3D!;
+                presenter.SampleParallaxPoint(new Point(1024, 0));
+                AdvanceClockBy(150);
+                CompositionTarget.RenderFrame();
+                Check(rotation.RotationY == 0, "Disabled mouse tilt was applied.");
+                source.Publish(new AccelerometerSnapshot
+                {
+                    IsAvailable = true, Acceleration = new Vector3(0.45f, -0.8f, -0.39686f),
+                    Timestamp = DateTimeOffset.UnixEpoch.AddMilliseconds(32)
+                });
+                AdvanceClockBy(50);
+                CompositionTarget.RenderFrame();
+                Check(Math.Abs(rotation.RotationY) > 0.01 && CompositionTarget.HasSubscribers, "Attitude did not drive tilt.");
+                model.Features.Clear();
+                Check(rotation.RotationY == 0 && !CompositionTarget.HasSubscribers, "Removal left a rotation or subscription.");
             }
             finally
             {
@@ -756,6 +900,8 @@ internal static class LayerParallaxTests
             services.AddSingleton<IFeatureService, FeatureService>();
             services.AddSingleton<TimeProvider, ManualParallaxClock>();
             services.AddFeature<ParallaxFeature, ParallaxSettingsControl>();
+            services.AddFeature<Parallax3DFeature, ParallaxSettingsControl>();
+            services.AddFeature<Transform3DFeature>();
             services.AddFeature<TransformFeature, TransformSettingsControl>();
             if (accelerometerSource != null)
             {

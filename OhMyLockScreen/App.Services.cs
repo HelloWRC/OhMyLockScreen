@@ -269,6 +269,7 @@ public sealed partial class App
         services.AddFeature<Transform3DFeature, TransformSettingsControl>();
         services.AddFeature<CameraFeature, CameraSettingsControl>();
         services.AddFeature<ParallaxFeature, ParallaxSettingsControl>();
+        services.AddFeature<Parallax3DFeature, ParallaxSettingsControl>();
         services.AddFeature<LockScreenAnimationFeature, LockScreenAnimationSettingsControl>();
         services.AddFeature<BackgroundFeature, BackgroundSettingsControl>();
         services.AddFeature<BorderFeature, BorderSettingsControl>();

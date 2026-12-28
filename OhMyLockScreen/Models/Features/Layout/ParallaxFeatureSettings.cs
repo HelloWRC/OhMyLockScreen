@@ -5,6 +5,12 @@ using OhMyLockScreen.Core.Attributes.Serialization;
 
 namespace OhMyLockScreen.Models.Features.Layout;
 
+[AutoJsonTypeName(Parallax3DFeatureSettings.FeatureId)]
+public sealed class Parallax3DFeatureSettings : ParallaxFeatureSettings
+{
+    public const string FeatureId = "omls.features.layout.parallax3d";
+}
+
 [AutoJsonTypeName("omls.features.layout.parallax")]
 public partial class ParallaxFeatureSettings : ObservableObject, IFeatureSettings
 {

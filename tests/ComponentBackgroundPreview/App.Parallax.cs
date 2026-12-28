@@ -83,6 +83,9 @@ public sealed partial class App
                 services.AddFeature<LayoutFeature, LayoutSettingsControl>();
                 services.AddFeature<TransformFeature>();
                 services.AddFeature<ParallaxFeature>();
+                services.AddFeature<Parallax3DFeature>();
+                services.AddFeature<Transform3DFeature>();
+                services.AddFeature<CameraFeature>();
                 services.AddFeature<HideByRulesFeature, HideByRulesSettingsControl>();
                 services.AddWeatherIconTemplate(WeatherIconIds.Lucide, "Lucide", "LucideWeatherIconTemplate");
                 services.AddSingleton<IWeatherService>(_ => new WeatherService(
@@ -172,7 +175,8 @@ public sealed partial class App
             var bgHost = (FrameworkElement)presenter.FindName("BackgroundParallaxHost");
             var bgVisual = ElementCompositionPreview.GetElementVisual(bgHost);
             var layerPresenter = FindFirst<LayerPresenter>(presenter)!;
-            var parallaxWrapper = layerPresenter.Decorators.Elements.OfType<Border>().First();
+            var parallaxWrapper = layerPresenter.Decorators.Elements.OfType<Border>()
+                .Single(border => presenter.TryGetLayerParallaxMatrix(border, out _));
             var layerVisual = ElementCompositionPreview.GetElementVisual(parallaxWrapper);
 
             Check(bgVisual.Compositor != null
@@ -267,7 +271,8 @@ public sealed partial class App
             presenter.SampleParallaxPoint(new Point(1024, 384));
             await Task.Delay(1150);
             var reloadedLayer = FindFirst<LayerPresenter>(presenter)!;
-            var reloadedWrapper = reloadedLayer.Decorators.Elements.OfType<Border>().First();
+            var reloadedWrapper = reloadedLayer.Decorators.Elements.OfType<Border>()
+                .Single(border => presenter.TryGetLayerParallaxMatrix(border, out _));
             Check(presenter.TryGetLayerParallaxMatrix(reloadedWrapper, out var reloadedMatrix) && Math.Abs(reloadedMatrix.M11 - 1.02) < 0.002,
                 $"Reloading ScenePresenter reattaches Composition parallax cleanly (M11={reloadedMatrix.M11:F4})");
 
@@ -704,6 +709,87 @@ public sealed partial class App
                 presenter.LayerParallaxUpdated -= OnParallaxUpdatedForGrace;
                 Windows.UI.Xaml.Media.CompositionTarget.Rendering -= OnGraceRendering;
             }
+
+            // 同一图层中两个不同深度的标记，比较实际像素和编辑器使用的投影。
+            outline.Visibility = Visibility.Collapsed;
+            sceneViewport.Margin = default;
+            var scene = CreateAlignmentScene(HorizontalAlignment.Center, VerticalAlignment.Center, default, false);
+            var camera = new CameraFeatureSettings { Depth = 800 };
+            scene.Features.Add(new FeatureInfo { Id = CameraFeatureSettings.FeatureId, Settings = camera });
+            var layer = scene.Layers[0];
+            layer.Features.Clear();
+            layer.Features.Add(new FeatureInfo { Id = Parallax3DFeatureSettings.FeatureId, Settings = new Parallax3DFeatureSettings() });
+            var near = layer.Children[0];
+            var far = CreateAlignmentScene(HorizontalAlignment.Center, VerticalAlignment.Center, default, false).Layers[0].Children[0];
+            ((BackgroundFeatureSettings)far.Features[0].Settings!).Background = new SolidColorBrush(Colors.Cyan);
+            layer.Children.Add(far);
+            near.Features.Add(new FeatureInfo
+            {
+                Id = Transform3DFeatureSettings.FeatureId,
+                Settings = new Transform3DFeatureSettings { TranslateZ = 150, TranslateY = -80 }
+            });
+            far.Features.Add(new FeatureInfo
+            {
+                Id = Transform3DFeatureSettings.FeatureId,
+                Settings = new Transform3DFeatureSettings { TranslateY = 80 }
+            });
+            presenter.Scene = scene;
+            await Task.Delay(350);
+            var marker = FindFirst<ComponentPresenter>(presenter)!;
+
+            async Task<double> MeasureDepthAsync(double x)
+            {
+                presenter.SampleParallaxPoint(new Point(x, 384));
+                await Task.Delay(240);
+                var frame = await CaptureSingleDualFrameAsync(sceneViewport);
+                var sx = frame.FrameWidth / sceneViewport.ActualWidth;
+                var sy = frame.FrameHeight / sceneViewport.ActualHeight;
+                var box = marker.Settings == near ? frame.Red : frame.Cyan;
+                var actual = new Point((box.CenterX + 0.5) / sx, (box.CenterY + 0.5) / sy);
+                var valid = SceneProjection.TryCapture(marker, sceneViewport, out var plane, out _);
+                // 透视梯形的像素重心不等于矩形中心的投影，逐边比较四角的包围盒。
+                var w = marker.ActualWidth;
+                var h = marker.ActualHeight;
+                Point[] corners = [plane.Map(new()), plane.Map(new(w, 0)), plane.Map(new(w, h)), plane.Map(new(0, h))];
+                double[] errors =
+                [
+                    corners.Min(p => p.X) - box.MinX / sx,
+                    corners.Max(p => p.X) - (box.MaxX + 1) / sx,
+                    corners.Min(p => p.Y) - box.MinY / sy,
+                    corners.Max(p => p.Y) - (box.MaxY + 1) / sy
+                ];
+                var error = errors.Max(e => Math.Abs(e));
+                Check(valid && plane.Contains(actual, w, h) && !plane.Contains(new Point(0, 0), w, h) && error < 1.5,
+                    $"3D parallax hit and projection at {x}, depth {camera.Depth}: max edge error {error:F2} DIP");
+                return (frame.Red.CenterX - frame.Cyan.CenterX) / sx;
+            }
+
+            var right = await MeasureDepthAsync(1200);
+            var left = await MeasureDepthAsync(0);
+            var center = await MeasureDepthAsync(600);
+            Check(right > 8 && left < -8 && Math.Abs(center) < 1,
+                $"3D parallax relative shift in DIP: right {right:F2}, left {left:F2}, center {center:F2}");
+            camera.Depth = 400;
+            await MeasureDepthAsync(1200);
+            camera.Depth = 800;
+            layer.Features.Add(new FeatureInfo { Id = "omls.features.layout.parallax", Settings = new ParallaxFeatureSettings() });
+            await Task.Delay(1150);
+            marker = FindFirst<ComponentPresenter>(presenter)!;
+            await MeasureDepthAsync(0);
+
+            var pose = new Transform3DFeatureSettings { OriginX = 0.4, OriginZ = 12, RotationY = 8 };
+            layer.Features.Add(new FeatureInfo { Id = Transform3DFeatureSettings.FeatureId, Settings = pose });
+            await Task.Delay(250);
+            var tilt = FindFirst<LayerPresenter>(presenter)!.Decorators.Elements
+                .Select(e => e.Transform3D).OfType<Windows.UI.Xaml.Media.Media3D.CompositeTransform3D>().Single();
+            pose.OriginX = 0.6;
+            Check(Math.Abs(tilt.CenterX - 720) < 0.1 && tilt.CenterZ == 12, "3D parallax tracks live XYZ pivot");
+            marker = FindFirst<ComponentPresenter>(presenter)!;
+            await MeasureDepthAsync(1200);
+            scene.Features.Clear();
+            await Task.Delay(250);
+            await MeasureDepthAsync(0);
+            File.WriteAllLines(reportPath, _report);
         }
         finally
         {

@@ -9,6 +9,7 @@ internal static class ParallaxMotionMath
 {
     internal const double DefaultStrength = 100;
     internal const double DefaultAmount = 0.02;
+    internal const double DefaultRotationDegrees = 5;
     internal const double SaturationBase = 0.999;
 
     internal static readonly TimeSpan PositionDuration = TimeSpan.FromMilliseconds(100);
@@ -69,8 +70,21 @@ internal static class ParallaxMotionMath
         double width,
         double height)
     {
+        if (width <= 0 || height <= 0)
+        {
+            return Vector2.Zero;
+        }
+
+        return CalculateWeightedOffset(pointerNormalized, pointerAmount, attitudeNormalized, attitudeAmount,
+            width * 0.5, height * 0.5);
+    }
+
+    internal static Vector2 CalculateWeightedOffset(
+        Vector2 pointerNormalized, double pointerAmount, Vector2 attitudeNormalized, double attitudeAmount,
+        double horizontalScale, double verticalScale)
+    {
         var maxAmount = Math.Max(pointerAmount, attitudeAmount);
-        if (maxAmount <= 0 || width <= 0 || height <= 0)
+        if (maxAmount <= 0)
         {
             return Vector2.Zero;
         }
@@ -87,8 +101,8 @@ internal static class ParallaxMotionMath
         }
 
         return new Vector2(
-            (float)(clampedX * (width * 0.5)),
-            (float)(clampedY * (height * 0.5)));
+            (float)(clampedX * horizontalScale),
+            (float)(clampedY * verticalScale));
     }
 
     internal static Vector2 CalculateTargetOffset(Vector2 normalizedOffset, double width, double height, double amount)

@@ -1,3 +1,13 @@
+namespace Windows.UI.Xaml.Media
+{
+    public static class CompositionTarget
+    {
+        public static event EventHandler<object>? Rendering;
+        internal static void RenderFrame() => Rendering?.Invoke(null, EventArgs.Empty);
+        internal static bool HasSubscribers => Rendering != null;
+    }
+}
+
 // Minimal dependency-property and binding declarations for framework tests.
 // These capture binding contracts; they do not emulate the UWP binding engine.
 namespace Windows.UI.Xaml

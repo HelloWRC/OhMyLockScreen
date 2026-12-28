@@ -9,10 +9,12 @@ using Windows.UI.Core;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Hosting;
 using Windows.UI.Xaml.Input;
+using Windows.UI.Xaml.Media.Media3D;
+using CompositionTarget = Windows.UI.Xaml.Media.CompositionTarget;
 
 namespace OhMyLockScreen.Shared.Controls.Scene;
 
-public sealed partial class ScenePresenter : ISceneParallaxHost
+public sealed partial class ScenePresenter : ISceneParallax3DHost
 {
     private const string SceneViewportSizeProperty = "ViewportSize";
     private const string SceneMultiplierProperty = "Multiplier";
@@ -77,6 +79,7 @@ public sealed partial class ScenePresenter : ISceneParallaxHost
     private double _parallaxMultiplier = 1;
     private TimeProvider _parallaxClock = TimeProvider.System;
     private bool _isParallaxFrozen;
+    private bool _renderingRotation;
     private bool _isUnlockAnimatingMultiplier;
     private double _multiplierUnlockStart = 1;
     private long _multiplierUnlockStartTimestamp;
@@ -169,16 +172,21 @@ public sealed partial class ScenePresenter : ISceneParallaxHost
         double? attitudeStrengthOverride) =>
         RegisterLayerParallax(target, pointerStrengthOverride, attitudeStrengthOverride);
 
+    ISceneParallaxRegistration ISceneParallax3DHost.RegisterRotation(
+        UIElement target, CompositeTransform3D rotation, double? pointerStrengthOverride, double? attitudeStrengthOverride)
+        => RegisterLayerParallax(target, pointerStrengthOverride, attitudeStrengthOverride, rotation);
+
     private ISceneParallaxRegistration RegisterLayerParallax(
         UIElement target,
         double? pointerStrengthOverride,
-        double? attitudeStrengthOverride)
+        double? attitudeStrengthOverride,
+        CompositeTransform3D? rotation = null)
     {
         ArgumentNullException.ThrowIfNull(target);
 
         var registration = new LayerParallaxRegistration(
             this,
-            new ParallaxMotion(target, _parallaxClock),
+            new ParallaxMotion(target, _parallaxClock, rotation),
             ParallaxMotionMath.NormalizeStrengthOverride(pointerStrengthOverride),
             ParallaxMotionMath.NormalizeStrengthOverride(attitudeStrengthOverride));
         _layerParallaxes.Add(registration);
@@ -240,7 +248,7 @@ public sealed partial class ScenePresenter : ISceneParallaxHost
 
         foreach (var entry in _layerParallaxes)
         {
-            if (!ReferenceEquals(entry.Motion.Target, target))
+            if (entry.Motion.Rotation != null || !ReferenceEquals(entry.Motion.Target, target))
             {
                 continue;
             }
@@ -289,6 +297,7 @@ public sealed partial class ScenePresenter : ISceneParallaxHost
 
     private void DetachParallaxComposition()
     {
+        SetRotationRendering(false);
         UpdateParallaxInput();
         ReleaseAccelerometerParallax();
         _isParallaxFrozen = false;
@@ -941,7 +950,55 @@ public sealed partial class ScenePresenter : ISceneParallaxHost
 
     private void RaiseLayerParallaxUpdated()
     {
+        UpdateLayerRotations();
         LayerParallaxUpdated?.Invoke(this, EventArgs.Empty);
+    }
+
+    private void SetRotationRendering(bool enabled)
+    {
+        if (_renderingRotation == enabled)
+        {
+            return;
+        }
+
+        _renderingRotation = enabled;
+        if (enabled)
+        {
+            CompositionTarget.Rendering += OnRotationRendering;
+        }
+        else
+        {
+            CompositionTarget.Rendering -= OnRotationRendering;
+        }
+    }
+
+    private void OnRotationRendering(object? sender, object args) => UpdateLayerRotations(renderFrame: true);
+
+    // 编辑器从 XAML 的三维变换读取实际姿态。只在转角或解锁倍率变化期间逐帧更新。
+    private void UpdateLayerRotations(bool renderFrame = false)
+    {
+        var now = _parallaxClock.GetTimestamp();
+        var multiplier = EvaluateParallaxMultiplier(now);
+        var animating = false;
+        foreach (var entry in _layerParallaxes)
+        {
+            var motion = entry.Motion;
+            if (motion.Rotation == null)
+            {
+                continue;
+            }
+
+            // 同一帧可以收到多次指针输入，仅在渲染时提交缓动角度。归零和拖拽倍率立即生效。
+            var moving = motion.IsAnimatingAt(now);
+            if (renderFrame || !moving)
+            {
+                motion.ApplyRotation(now, multiplier);
+            }
+
+            animating |= moving || (_isUnlockAnimatingMultiplier && IsMultiplierUnlockAnimatingAt(now));
+        }
+
+        SetRotationRendering(IsActive && animating);
     }
 
     private sealed class LayerParallaxRegistration(
@@ -992,7 +1049,7 @@ public sealed partial class ScenePresenter : ISceneParallaxHost
         }
     }
 
-    private sealed class ParallaxMotion(UIElement target, TimeProvider clock)
+    private sealed class ParallaxMotion(UIElement target, TimeProvider clock, CompositeTransform3D? rotation = null)
     {
         private const string ClampedOffsetExpressionText =
             "scene.ViewportSize.X > 0 && scene.ViewportSize.Y > 0 " +
@@ -1034,6 +1091,21 @@ public sealed partial class ScenePresenter : ISceneParallaxHost
 
         public UIElement Target { get; } = target;
 
+        public CompositeTransform3D? Rotation { get; } = rotation;
+
+        public void ApplyRotation(long now, double multiplier)
+        {
+            if (Rotation == null)
+            {
+                return;
+            }
+
+            // 指针所在一侧后退。UWP 转角符号与编辑器相反。
+            var angles = EvaluateOffset(now);
+            Rotation.RotationX = angles.Y * multiplier;
+            Rotation.RotationY = -angles.X * multiplier;
+        }
+
         public TimeProvider Clock { get; set; } = clock;
 
         public double Amount { get; private set; }
@@ -1074,6 +1146,13 @@ public sealed partial class ScenePresenter : ISceneParallaxHost
             }
 
             Detach(resetVisual: true);
+
+            if (Rotation != null)
+            {
+                _compositor = compositor;
+                _attached = true;
+                return;
+            }
 
             ElementCompositionPreview.SetIsTranslationEnabled(Target, true);
             var visual = ElementCompositionPreview.GetElementVisual(Target);
@@ -1135,7 +1214,12 @@ public sealed partial class ScenePresenter : ISceneParallaxHost
                 || EvaluateOffset(now) != Vector2.Zero
                 || Math.Abs(EvaluateScale(now) - 1) > 1e-9;
 
-            if (resetVisual && _attached)
+            if (Rotation != null)
+            {
+                Rotation.RotationX = 0;
+                Rotation.RotationY = 0;
+            }
+            else if (resetVisual && _attached)
             {
                 var visual = ElementCompositionPreview.GetElementVisual(Target);
                 visual.StopAnimation(VisualTranslationProperty);
@@ -1215,7 +1299,7 @@ public sealed partial class ScenePresenter : ISceneParallaxHost
             _motionProps?.InsertScalar(MotionMaxAmountProperty, (float)newAmount);
 
             var targetScale = 1 + newAmount;
-            if (!canAnimate)
+            if (!canAnimate || Rotation != null)
             {
                 return amountChanged;
             }
@@ -1242,7 +1326,7 @@ public sealed partial class ScenePresenter : ISceneParallaxHost
             }
 
             _motionProps?.InsertScalar(MotionMaxAmountProperty, (float)newAmount);
-            return StartScaleAnimation(1 + newAmount, now, easing);
+            return Rotation == null && StartScaleAnimation(1 + newAmount, now, easing);
         }
 
         public bool UpdateTarget(
@@ -1255,13 +1339,12 @@ public sealed partial class ScenePresenter : ISceneParallaxHost
             CubicBezierEasingFunction? easing,
             bool clampStartToViewport = false)
         {
-            var newTarget = ParallaxMotionMath.CalculateTargetOffset(
-                pointerNormalized,
-                PointerAmount,
-                attitudeNormalized,
-                AttitudeAmount,
-                width,
-                height);
+            const double degrees = ParallaxMotionMath.DefaultRotationDegrees / ParallaxMotionMath.DefaultAmount;
+            var newTarget = Rotation != null && width > 0 && height > 0
+                ? ParallaxMotionMath.CalculateWeightedOffset(pointerNormalized, PointerAmount,
+                    attitudeNormalized, AttitudeAmount, degrees, degrees)
+                : ParallaxMotionMath.CalculateTargetOffset(pointerNormalized, PointerAmount,
+                    attitudeNormalized, AttitudeAmount, width, height);
             var targetChanged = TargetOffset != newTarget;
             TargetOffset = newTarget;
 
@@ -1270,12 +1353,13 @@ public sealed partial class ScenePresenter : ISceneParallaxHost
                 return targetChanged;
             }
 
-            return StartOffsetAnimation(newTarget, width, height, now, easing, clampStartToViewport) || targetChanged;
+            return StartOffsetAnimation(newTarget, width, height, now, easing, clampStartToViewport && Rotation == null)
+                || targetChanged;
         }
 
         public void Freeze(long now, ExpressionAnimation? freezeExpression)
         {
-            if (!_attached || _motionProps == null || Amount == 0)
+            if (!_attached || Amount == 0)
             {
                 return;
             }
@@ -1289,11 +1373,11 @@ public sealed partial class ScenePresenter : ISceneParallaxHost
                 _offsetAnimating = false;
                 if (freezeExpression != null)
                 {
-                    _motionProps.StartAnimation(MotionOffsetProperty, freezeExpression);
+                    _motionProps?.StartAnimation(MotionOffsetProperty, freezeExpression);
                 }
             }
 
-            if (!_scaleFrozen)
+            if (Rotation == null && !_scaleFrozen)
             {
                 _scaleFrozen = true;
                 var currentScale = EvaluateScale(now);
@@ -1302,7 +1386,7 @@ public sealed partial class ScenePresenter : ISceneParallaxHost
                 _scaleAnimating = false;
                 if (freezeExpression != null)
                 {
-                    _motionProps.StartAnimation(MotionScaleProperty, freezeExpression);
+                    _motionProps?.StartAnimation(MotionScaleProperty, freezeExpression);
                 }
             }
         }
