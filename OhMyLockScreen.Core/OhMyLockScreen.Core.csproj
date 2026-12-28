@@ -24,5 +24,6 @@
     <InternalsVisibleTo Include="OhMyLockScreen" />
     <InternalsVisibleTo Include="OhMyLockScreen.FutariNo" />
     <InternalsVisibleTo Include="LockScreenLifecycle" />
+    <InternalsVisibleTo Include="ComponentBackgroundPreview" />
   </ItemGroup>
 </Project>

@@ -266,6 +266,7 @@ public sealed partial class App
         services.AddFeature<LayoutFeature, LayoutSettingsControl>();
         services.AddFeature<GridLayoutFeature, GridLayoutSettingsControl>();
         services.AddFeature<TransformFeature, TransformSettingsControl>();
+        services.AddFeature<Transform3DFeature, TransformSettingsControl>();
         services.AddFeature<ParallaxFeature, ParallaxSettingsControl>();
         services.AddFeature<LockScreenAnimationFeature, LockScreenAnimationSettingsControl>();
         services.AddFeature<BackgroundFeature, BackgroundSettingsControl>();

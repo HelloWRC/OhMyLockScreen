@@ -37,10 +37,21 @@
     <Compile Include="../../OhMyLockScreen/Services/Features/Layout/LayoutFeature.cs" Link="Services/LayoutFeature.cs" />
     <Compile Include="../../OhMyLockScreen/Services/Features/Layout/GridLayoutFeature.cs" Link="Services/GridLayoutFeature.cs" />
     <Compile Include="../../OhMyLockScreen/Services/Features/Layout/TransformFeature.cs" Link="Services/TransformFeature.cs" />
+    <Compile Include="../../OhMyLockScreen/Services/Features/Layout/Transform3DFeature.cs" Link="Services/Transform3DFeature.cs" />
+    <Compile Include="../../OhMyLockScreen/Services/Scene/SceneProjection.cs" Link="Services/SceneProjection.cs" />
+    <Compile Include="../../OhMyLockScreen/Services/Scene/ScenePlane.cs" Link="Services/ScenePlane.cs" />
+    <Compile Include="../../OhMyLockScreen/Services/Scene/Transform3DHandles.cs" Link="Services/Transform3DHandles.cs" />
+    <Compile Include="../../OhMyLockScreen/Controls/Editor/TransformHandles3D.xaml.cs" Link="Controls/Editor/TransformHandles3D.xaml.cs" />
+    <Page Include="../../OhMyLockScreen/Controls/Editor/TransformHandles3D.xaml" Link="Controls/Editor/TransformHandles3D.xaml" />
+    <Compile Include="../../OhMyLockScreen/ViewModels/TransformSettingsViewModel.cs" Link="ViewModels/TransformSettingsViewModel.cs" />
+    <Compile Include="../../OhMyLockScreen/Controls/Editor/TransformSettingsControl.xaml.cs" Link="Controls/Editor/TransformSettingsControl.xaml.cs" />
+    <Page Include="../../OhMyLockScreen/Controls/Editor/TransformSettingsControl.xaml" Link="Controls/Editor/TransformSettingsControl.xaml" />
     <Compile Include="../../OhMyLockScreen/Services/Features/Layout/ParallaxFeature.cs" Link="Services/ParallaxFeature.cs" />
     <Compile Include="../../OhMyLockScreen/Services/Scene/SceneLayoutEditing.cs" Link="Services/SceneLayoutEditing.cs" />
     <Compile Include="../../OhMyLockScreen/Services/Scene/SceneBlobStorageService.cs" Link="Services/SceneBlobStorageService.cs" />
     <Compile Include="../../OhMyLockScreen/Services/Scene/SceneService.cs" Link="Services/SceneService.cs" />
+    <Compile Include="../../OhMyLockScreen/Services/Scene/SceneUsage.cs" Link="Services/SceneUsage.cs" />
+    <Compile Include="../../OhMyLockScreen/Helpers/UI/WebView2Initialization.cs" Link="Helpers/UI/WebView2Initialization.cs" />
     <Compile Include="../../OhMyLockScreen/Services/Scene/SceneService.Package.cs" Link="Services/SceneService.Package.cs" />
     <Compile Include="../../OhMyLockScreen/Services/Scene/SceneService.Previews.cs" Link="Services/SceneService.Previews.cs" />
     <Compile Include="../../OhMyLockScreen/Helpers/UI/SceneScreenshotCapture.cs" Link="Helpers/UI/SceneScreenshotCapture.cs" />
@@ -55,6 +66,7 @@
     <Compile Include="../../OhMyLockScreen/Controls/Weather/WeatherPresentation.cs" Link="Controls/Weather/WeatherPresentation.cs" />
     <Compile Include="../../OhMyLockScreen/Controls/Components/WeatherComponent.cs" Link="Controls/Components/WeatherComponent.cs" />
     <Compile Include="../../OhMyLockScreen/Models/Settings.cs" Link="Models/Settings.cs" />
+    <Compile Include="../../OhMyLockScreen/Models/Display/DisplayModels.cs" Link="Models/Display/DisplayModels.cs" />
     <Compile Include="../../OhMyLockScreen/Services/FontCatalogService.cs" Link="Services/FontCatalogService.cs" />
     <Compile Include="../../OhMyLockScreen/Services/FeatureHost/FeatureService.cs" Link="Services/FeatureService.cs" />
     <Compile Include="../../OhMyLockScreen/Services/Scene/ComponentsService.cs" Link="Services/ComponentsService.cs" />

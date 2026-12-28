@@ -89,6 +89,8 @@ public sealed partial class SceneEditorViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     private bool _isScaleFieldFocused;
     [ObservableProperty]
+    private bool _isAxisFieldFocused;
+    [ObservableProperty]
     private SceneSelectionGeometry _hoverGeometry;
     [ObservableProperty]
     private bool _showHover;
@@ -154,8 +156,10 @@ public sealed partial class SceneEditorViewModel : ObservableObject, IDisposable
     public bool ShowSelection => ShowComponents && HasSelectionBounds;
     public bool ShowResizeHandles => ShowSelection && CanResizeSelection;
     public bool ShowTransformHandles => ShowSelection && CanEditTransform;
+    public bool ShowPlanarHandles => ShowTransformHandles && !IsAxisFieldFocused;
+    public bool ShowAxisHandles => ShowTransformHandles && IsAxisFieldFocused;
     public bool IsScaleHandleMode => ShowTransformHandles && IsScaleFieldFocused;
-    public bool ShowCornerHandles => ShowSelection && (CanResizeSelection || IsScaleHandleMode);
+    public bool ShowCornerHandles => ShowSelection && (CanResizeSelection && !ShowAxisHandles || IsScaleHandleMode);
 
     public event EventHandler? SelectionChanged;
     public event EventHandler? StructureChanged;
@@ -335,6 +339,7 @@ public sealed partial class SceneEditorViewModel : ObservableObject, IDisposable
     {
         HasSelectionBounds = false;
         IsScaleFieldFocused = false;
+        IsAxisFieldFocused = false;
         RefreshSelectionCapabilities();
         OnPropertyChanged(nameof(SelectedModel));
         OnPropertyChanged(nameof(CanEditSelection));
@@ -847,11 +852,14 @@ public sealed partial class SceneEditorViewModel : ObservableObject, IDisposable
     partial void OnCanResizeSelectionChanged(bool value) => RefreshSelectionVisibility();
     partial void OnCanEditTransformChanged(bool value) => RefreshSelectionVisibility();
     partial void OnIsScaleFieldFocusedChanged(bool value) => RefreshSelectionVisibility();
+    partial void OnIsAxisFieldFocusedChanged(bool value) => RefreshSelectionVisibility();
     private void RefreshSelectionVisibility()
     {
         OnPropertyChanged(nameof(ShowSelection));
         OnPropertyChanged(nameof(ShowResizeHandles));
         OnPropertyChanged(nameof(ShowTransformHandles));
+        OnPropertyChanged(nameof(ShowPlanarHandles));
+        OnPropertyChanged(nameof(ShowAxisHandles));
         OnPropertyChanged(nameof(IsScaleHandleMode));
         OnPropertyChanged(nameof(ShowCornerHandles));
     }
@@ -1090,8 +1098,12 @@ public sealed partial class SceneEditorViewModel : ObservableObject, IDisposable
     public LayoutFeatureSettings? GetLayout(bool create)
         => SceneLayoutEditing.GetLayout(SelectedModel as IFeatureContainer, create);
 
-    public TransformFeatureSettings? GetTransform()
-        => SceneTransformEditing.GetTransform(SelectedModel as IFeatureContainer);
+    public TransformFeatureSettings? GetTransform(bool prefer3D = false)
+    {
+        var container = SelectedModel as IFeatureContainer;
+        var projection = SceneTransformEditing.GetProjection(container);
+        return prefer3D && projection != null ? projection : SceneTransformEditing.GetTransform(container) ?? projection;
+    }
 
     public void Dispose()
     {

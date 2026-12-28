@@ -19,6 +19,7 @@ internal enum ResizeCorner
 internal static class SceneTransformEditing
 {
     internal const string TransformFeatureId = "omls.features.layout.transform";
+    internal const string Transform3DFeatureId = Transform3DFeatureSettings.FeatureId;
     internal const double MinTranslate = -100000;
     internal const double MaxTranslate = 100000;
     internal const double MinScale = -100;
@@ -34,7 +35,15 @@ internal static class SceneTransformEditing
     private static readonly double[] OriginSnapAnchors = [0, 0.5, 1];
 
     internal static bool CanEditTransform(IFeatureContainer? container) =>
-        container?.Features.FirstOrDefault(item => item.Id == TransformFeatureId) is { IsEnabled: true };
+        container?.Features.Any(item => item.IsEnabled && item.Id is TransformFeatureId or Transform3DFeatureId) == true;
+
+    internal static Transform3DFeatureSettings? GetProjection(IFeatureContainer? container)
+    {
+        var feature = container?.Features.FirstOrDefault(item => item.Id == Transform3DFeatureId);
+        return feature is { IsEnabled: true }
+            ? feature.GetSettingsOrCreate<Transform3DFeatureSettings>()
+            : null;
+    }
 
     internal static TransformFeatureSettings? GetTransform(IFeatureContainer? container)
     {
@@ -146,14 +155,20 @@ internal static class SceneTransformEditing
         var bottomRight = targetToViewport.Map(new Point(width, height));
         var bottomLeft = targetToViewport.Map(new Point(0, height));
 
+        var originX = transform != null ? Sanitize(transform.OriginX, 0.5) : 0.5;
+        var originY = transform != null ? Sanitize(transform.OriginY, 0.5) : 0.5;
+        var origin = targetToViewport.Map(new Point(originX * width, originY * height));
+        return FromCorners(topLeft, topRight, bottomRight, bottomLeft, origin, panelToViewport, transform);
+    }
+
+    internal static SceneSelectionGeometry FromCorners(
+        Point topLeft, Point topRight, Point bottomRight, Point bottomLeft, Point origin,
+        BrushEditorMatrix? panelToViewport = null, TransformFeatureSettings? transform = null)
+    {
         var minX = Math.Min(Math.Min(topLeft.X, topRight.X), Math.Min(bottomRight.X, bottomLeft.X));
         var minY = Math.Min(Math.Min(topLeft.Y, topRight.Y), Math.Min(bottomRight.Y, bottomLeft.Y));
         var maxX = Math.Max(Math.Max(topLeft.X, topRight.X), Math.Max(bottomRight.X, bottomLeft.X));
         var maxY = Math.Max(Math.Max(topLeft.Y, topRight.Y), Math.Max(bottomRight.Y, bottomLeft.Y));
-
-        var originX = transform != null ? Sanitize(transform.OriginX, 0.5) : 0.5;
-        var originY = transform != null ? Sanitize(transform.OriginY, 0.5) : 0.5;
-        var origin = targetToViewport.Map(new Point(originX * width, originY * height));
 
         var topCenter = new Point((topLeft.X + topRight.X) / 2, (topLeft.Y + topRight.Y) / 2);
         var center = new Point(
@@ -483,6 +498,12 @@ internal static class SceneTransformEditing
             state.ViewportToPostScale,
             desiredCornerViewport.X - state.StartPivotViewport.X,
             desiredCornerViewport.Y - state.StartPivotViewport.Y);
+        ApplyScale(state, settings, u, v, toggleLock);
+    }
+
+    internal static void ApplyScale(in ScaleDragState state, TransformFeatureSettings settings,
+        double u, double v, bool toggleLock)
+    {
         if (!double.IsFinite(u) || !double.IsFinite(v))
         {
             return;
@@ -602,7 +623,7 @@ internal static class SceneTransformEditing
             : (0, -1);
     }
 
-    private static bool TryFindNearestSnapAnchor(
+    internal static bool TryFindNearestSnapAnchor(
         Point desiredViewport,
         Func<double, double, Point> anchorToViewport,
         out double snapX,

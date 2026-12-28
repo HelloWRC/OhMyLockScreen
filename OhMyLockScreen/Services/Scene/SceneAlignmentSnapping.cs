@@ -47,6 +47,16 @@ internal static class SceneAlignmentSnapping
         IReadOnlyList<SpacingGuide> SpacingGuides);
 
     internal static (double ThresholdX, double ThresholdY) ComputePanelThresholds(
+        ScenePlane plane, Point position)
+    {
+        var origin = plane.Map(position);
+        var x = plane.Map(new Point(position.X + 1, position.Y));
+        var y = plane.Map(new Point(position.X, position.Y + 1));
+        var local = new BrushEditorMatrix(x.X - origin.X, x.Y - origin.Y, y.X - origin.X, y.Y - origin.Y, 0, 0);
+        return ComputePanelThresholds(local);
+    }
+
+    internal static (double ThresholdX, double ThresholdY) ComputePanelThresholds(
         BrushEditorMatrix panelToViewport,
         double screenThresholdPx = DefaultScreenSnapThresholdPx)
     {
@@ -162,8 +172,11 @@ internal static class SceneAlignmentSnapping
 
     internal static (IReadOnlyList<CanvasGuideLine> Lines, IReadOnlyList<CanvasGuideBadge> Badges) BuildOverlayData(
         in SnapResult result,
-        BrushEditorMatrix panelToViewport)
+        BrushEditorMatrix panelToViewport,
+        ScenePlane? projection = null)
     {
+        Point Map(Point point) => projection?.Map(point) ?? panelToViewport.Map(point);
+
         if (result.AlignmentGuides.Count == 0 && result.SpacingGuides.Count == 0)
         {
             return ([], []);
@@ -175,11 +188,11 @@ internal static class SceneAlignmentSnapping
         foreach (var guide in result.AlignmentGuides)
         {
             var start = guide.IsVertical
-                ? panelToViewport.Map(new Point(guide.Position, guide.SpanStart))
-                : panelToViewport.Map(new Point(guide.SpanStart, guide.Position));
+                ? Map(new Point(guide.Position, guide.SpanStart))
+                : Map(new Point(guide.SpanStart, guide.Position));
             var end = guide.IsVertical
-                ? panelToViewport.Map(new Point(guide.Position, guide.SpanEnd))
-                : panelToViewport.Map(new Point(guide.SpanEnd, guide.Position));
+                ? Map(new Point(guide.Position, guide.SpanEnd))
+                : Map(new Point(guide.SpanEnd, guide.Position));
             if (IsFinitePoint(start) && IsFinitePoint(end))
             {
                 lines.Add(new CanvasGuideLine(start.X, start.Y, end.X, end.Y));
@@ -189,7 +202,7 @@ internal static class SceneAlignmentSnapping
         List<Point> emittedMarkers = [];
         foreach (var marker in result.MarkerPoints)
         {
-            var screen = panelToViewport.Map(marker);
+            var screen = Map(marker);
             if (!IsFinitePoint(screen) || emittedMarkers.Any(existing =>
                 Math.Abs(existing.X - screen.X) < 0.5 && Math.Abs(existing.Y - screen.Y) < 0.5))
             {
@@ -212,11 +225,11 @@ internal static class SceneAlignmentSnapping
         foreach (var spacing in result.SpacingGuides)
         {
             var start = spacing.IsHorizontal
-                ? panelToViewport.Map(new Point(spacing.Start, spacing.CrossPosition))
-                : panelToViewport.Map(new Point(spacing.CrossPosition, spacing.Start));
+                ? Map(new Point(spacing.Start, spacing.CrossPosition))
+                : Map(new Point(spacing.CrossPosition, spacing.Start));
             var end = spacing.IsHorizontal
-                ? panelToViewport.Map(new Point(spacing.End, spacing.CrossPosition))
-                : panelToViewport.Map(new Point(spacing.CrossPosition, spacing.End));
+                ? Map(new Point(spacing.End, spacing.CrossPosition))
+                : Map(new Point(spacing.CrossPosition, spacing.End));
             if (!IsFinitePoint(start) || !IsFinitePoint(end))
             {
                 continue;

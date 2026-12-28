@@ -466,13 +466,10 @@
                 </Canvas>
                 <Canvas
                     IsHitTestVisible="False">
-                    <Border
-                        BorderBrush="{ThemeResource AccentFillColorDefaultBrush}"
-                        BorderThickness="1"
-                        Canvas.Left="{x:Bind ViewModel.HoverGeometry.X, Mode=OneWay}"
-                        Canvas.Top="{x:Bind ViewModel.HoverGeometry.Y, Mode=OneWay}"
-                        Width="{x:Bind ViewModel.HoverGeometry.Width, Mode=OneWay}"
-                        Height="{x:Bind ViewModel.HoverGeometry.Height, Mode=OneWay}"
+                    <Polygon
+                        x:Name="HoverOutline"
+                        Stroke="{ThemeResource AccentFillColorDefaultBrush}"
+                        StrokeThickness="1"
                         Visibility="{x:Bind ViewModel.ShowHover, Mode=OneWay, Converter={StaticResource BooleanVisibilityConverter}}" />
                 </Canvas>
                 <Canvas
@@ -492,7 +489,7 @@
                         Y2="{x:Bind ViewModel.SelectionGeometry.RotationHandleCenterY, Mode=OneWay}"
                         Stroke="{ThemeResource AccentFillColorDefaultBrush}"
                         StrokeThickness="2"
-                        Visibility="{x:Bind ViewModel.ShowTransformHandles, Mode=OneWay, Converter={StaticResource BooleanVisibilityConverter}}" />
+                        Visibility="{x:Bind ViewModel.ShowPlanarHandles, Mode=OneWay, Converter={StaticResource BooleanVisibilityConverter}}" />
                 </Canvas>
                 <Grid
                     x:Name="AlignmentGuideOverlay"
@@ -659,7 +656,7 @@
                         Style="{StaticResource ResizeHandleStyle}"
                         Canvas.Left="{x:Bind ViewModel.SelectionGeometry.RotationHandleX, Mode=OneWay}"
                         Canvas.Top="{x:Bind ViewModel.SelectionGeometry.RotationHandleY, Mode=OneWay}"
-                        Visibility="{x:Bind ViewModel.ShowTransformHandles, Mode=OneWay, Converter={StaticResource BooleanVisibilityConverter}}"
+                        Visibility="{x:Bind ViewModel.ShowPlanarHandles, Mode=OneWay, Converter={StaticResource BooleanVisibilityConverter}}"
                         PointerPressed="OnRotateHandlePointerPressed"
                         AutomationProperties.Name="旋转把柄">
                         <Ellipse
@@ -673,7 +670,7 @@
                         Style="{StaticResource ResizeHandleStyle}"
                         Canvas.Left="{x:Bind ViewModel.SelectionGeometry.OriginHandleX, Mode=OneWay}"
                         Canvas.Top="{x:Bind ViewModel.SelectionGeometry.OriginHandleY, Mode=OneWay}"
-                        Visibility="{x:Bind ViewModel.ShowTransformHandles, Mode=OneWay, Converter={StaticResource BooleanVisibilityConverter}}"
+                        Visibility="{x:Bind ViewModel.ShowPlanarHandles, Mode=OneWay, Converter={StaticResource BooleanVisibilityConverter}}"
                         PointerPressed="OnOriginHandlePointerPressed"
                         AutomationProperties.Name="变换中心把柄">
                         <Grid
@@ -697,6 +694,11 @@
                                 Fill="{ThemeResource AccentFillColorDefaultBrush}" />
                         </Grid>
                     </Border>
+                    <editor:TransformHandles3D
+                        x:Name="AxisHandles"
+                        AllowFocusOnInteraction="False"
+                        Visibility="{x:Bind ViewModel.ShowAxisHandles, Mode=OneWay, Converter={StaticResource BooleanVisibilityConverter}}"
+                        PointerPressed="OnAxisPointerPressed" />
                 </Canvas>
             </Grid>
             <Border

@@ -1,3 +1,4 @@
+using OhMyLockScreen.Services.Scene;
 using OhMyLockScreen.ViewModels;
 using Windows.Globalization.NumberFormatting;
 using Windows.UI.Core;
@@ -15,7 +16,9 @@ public sealed partial class TransformSettingsControl : TransformSettingsControlB
 
     public bool IsScaleFieldFocused { get; private set; }
 
-    public event EventHandler? ScaleFieldFocusChanged;
+    internal TransformHandleMode HandleMode { get; private set; }
+
+    internal event EventHandler? HandleFocusChanged;
 
     public TransformSettingsControl()
     {
@@ -24,6 +27,8 @@ public sealed partial class TransformSettingsControl : TransformSettingsControlB
         // NumberBox supplies a local default formatter, so a style setter cannot replace it.
         var degreeFormatter = new DegreeNumberFormatter();
         RotationInput.NumberFormatter = degreeFormatter;
+        RotationXInput.NumberFormatter = degreeFormatter;
+        RotationYInput.NumberFormatter = degreeFormatter;
         SkewXInput.NumberFormatter = degreeFormatter;
         SkewYInput.NumberFormatter = degreeFormatter;
 
@@ -38,13 +43,14 @@ public sealed partial class TransformSettingsControl : TransformSettingsControlB
         };
         ScaleXInput.NumberFormatter = percentFormatter;
         ScaleYInput.NumberFormatter = percentFormatter;
+        ScaleZInput.NumberFormatter = percentFormatter;
         OriginXInput.NumberFormatter = percentFormatter;
         OriginYInput.NumberFormatter = percentFormatter;
     }
 
     protected override void OnSettingsChanged()
     {
-        SetScaleFieldFocused(false);
+        SetFocusedField(null);
         Values?.Dispose();
         Values = SettingsInternal == null ? null : new TransformSettingsViewModel(Settings);
         if (_loaded)
@@ -65,59 +71,73 @@ public sealed partial class TransformSettingsControl : TransformSettingsControlB
     private void OnUnloaded(object sender, RoutedEventArgs args)
     {
         _loaded = false;
-        SetScaleFieldFocused(false);
+        SetFocusedField(null);
         Values?.Dispose();
     }
 
-    private void OnScaleFieldGotFocus(object sender, RoutedEventArgs args)
+    private void OnFieldGotFocus(object sender, RoutedEventArgs args)
     {
         if (_loaded)
         {
-            SetScaleFieldFocused(true);
+            SetFocusedField(args.OriginalSource as DependencyObject);
         }
     }
 
-    private void OnScaleFieldLostFocus(object sender, RoutedEventArgs args)
+    private void OnFieldLostFocus(object sender, RoutedEventArgs args)
     {
-        _ = Dispatcher.RunAsync(CoreDispatcherPriority.Low, RefreshScaleFieldFocus);
-    }
-
-    private void RefreshScaleFieldFocus()
-    {
-        if (!_loaded)
+        _ = Dispatcher.RunAsync(CoreDispatcherPriority.Low, () =>
         {
-            SetScaleFieldFocused(false);
-            return;
-        }
-
-        var focused = OperatingSystem.IsWindowsVersionAtLeast(10, 0, 18362) && XamlRoot != null
-            ? FocusManager.GetFocusedElement(XamlRoot) as DependencyObject
-            : FocusManager.GetFocusedElement() as DependencyObject;
-        SetScaleFieldFocused(IsWithin(focused, ScaleXInput) || IsWithin(focused, ScaleYInput));
-    }
-
-    private void SetScaleFieldFocused(bool focused)
-    {
-        if (IsScaleFieldFocused == focused)
-        {
-            return;
-        }
-
-        IsScaleFieldFocused = focused;
-        ScaleFieldFocusChanged?.Invoke(this, EventArgs.Empty);
-    }
-
-    private static bool IsWithin(DependencyObject? element, DependencyObject ancestor)
-    {
-        for (var current = element; current != null; current = VisualTreeHelper.GetParent(current))
-        {
-            if (ReferenceEquals(current, ancestor))
+            if (!_loaded)
             {
-                return true;
+                return;
+            }
+
+            var focused = OperatingSystem.IsWindowsVersionAtLeast(10, 0, 18362) && XamlRoot != null
+                ? FocusManager.GetFocusedElement(XamlRoot) as DependencyObject
+                : FocusManager.GetFocusedElement() as DependencyObject;
+            SetFocusedField(focused);
+        });
+    }
+
+    private void SetFocusedField(DependencyObject? focused)
+    {
+        var mode = TransformHandleMode.None;
+        var scaleXY = false;
+        for (var current = focused; current != null && current != this; current = VisualTreeHelper.GetParent(current))
+        {
+            if (current == ScaleXInput || current == ScaleYInput || current == ScaleZInput)
+            {
+                scaleXY = current != ScaleZInput;
+                mode = TransformHandleMode.Scale;
+                break;
+            }
+
+            if (current == RotationXInput || current == RotationYInput || current == RotationInput)
+            {
+                mode = TransformHandleMode.Rotate;
+                break;
+            }
+
+            if (current == TranslateXInput || current == TranslateYInput || current == TranslateZInput)
+            {
+                mode = TransformHandleMode.Translate;
+                break;
             }
         }
 
-        return false;
+        if (Values?.Is3D != true)
+        {
+            mode = TransformHandleMode.None;
+        }
+
+        if (IsScaleFieldFocused == scaleXY && HandleMode == mode)
+        {
+            return;
+        }
+
+        IsScaleFieldFocused = scaleXY;
+        HandleMode = mode;
+        HandleFocusChanged?.Invoke(this, EventArgs.Empty);
     }
 
     private sealed class DegreeNumberFormatter : INumberFormatter2, INumberParser

@@ -35,6 +35,10 @@ public sealed class TransformSettingsViewModel : ObservableObject, IDisposable
 
     public IRelayCommand ResetCommand { get; }
 
+    public Transform3DFeatureSettings? Projection => _settings as Transform3DFeatureSettings;
+
+    public bool Is3D => Projection != null;
+
     public double TranslateX
     {
         get => _settings.TranslateX;
@@ -294,6 +298,16 @@ public sealed class TransformSettingsViewModel : ObservableObject, IDisposable
         _settings.SkewY = 0;
         _settings.OriginX = 0.5;
         _settings.OriginY = 0.5;
+        if (Projection is { } projection)
+        {
+            projection.TranslateZ = 0;
+            projection.RotationX = 0;
+            projection.RotationY = 0;
+            projection.ScaleZ = 1;
+            projection.OriginZ = 0;
+            projection.IsPerspectiveEnabled = true;
+            projection.PerspectiveDistance = Transform3DFeatureSettings.DefaultPerspectiveDistance;
+        }
     }
 
     public void Attach()

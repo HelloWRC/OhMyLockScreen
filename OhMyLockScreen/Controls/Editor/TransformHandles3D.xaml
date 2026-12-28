@@ -1,0 +1,76 @@
+<UserControl
+    x:Class="OhMyLockScreen.Controls.Editor.TransformHandles3D"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Width="200"
+    Height="200"
+    AllowFocusOnInteraction="False"
+    IsTabStop="False">
+    <UserControl.Resources>
+        <SolidColorBrush x:Key="AxisXBrush" Color="#FF6565" />
+        <SolidColorBrush x:Key="AxisYBrush" Color="#61D590" />
+        <SolidColorBrush x:Key="AxisZBrush" Color="#69AFFF" />
+        <SolidColorBrush x:Key="AxisContrastBrush" Color="#17202A" />
+        <Style x:Key="AxisStroke" TargetType="Polyline">
+            <Setter Property="StrokeThickness" Value="2.5" />
+            <Setter Property="StrokeLineJoin" Value="Round" />
+            <Setter Property="StrokeStartLineCap" Value="Round" />
+            <Setter Property="StrokeEndLineCap" Value="Round" />
+            <Setter Property="IsHitTestVisible" Value="False" />
+        </Style>
+        <Style x:Key="AxisOutline" TargetType="Polyline" BasedOn="{StaticResource AxisStroke}">
+            <Setter Property="Stroke" Value="{StaticResource AxisContrastBrush}" />
+            <Setter Property="StrokeThickness" Value="4.5" />
+            <Setter Property="Opacity" Value="0.75" />
+        </Style>
+        <Style x:Key="AxisHitArea" TargetType="Polyline">
+            <Setter Property="Stroke" Value="Transparent" />
+            <Setter Property="StrokeThickness" Value="16" />
+            <Setter Property="AllowFocusOnInteraction" Value="False" />
+        </Style>
+        <Style x:Key="AxisLabel" TargetType="Border">
+            <Setter Property="Width" Value="22" />
+            <Setter Property="Height" Value="22" />
+            <Setter Property="CornerRadius" Value="11" />
+            <Setter Property="BorderBrush" Value="{StaticResource AxisContrastBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="AllowFocusOnInteraction" Value="False" />
+        </Style>
+        <Style x:Key="AxisText" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{StaticResource AxisContrastBrush}" />
+            <Setter Property="HorizontalAlignment" Value="Center" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="IsHitTestVisible" Value="False" />
+        </Style>
+    </UserControl.Resources>
+    <Canvas AllowFocusOnInteraction="False">
+        <Polyline x:Name="OutlineX" Style="{StaticResource AxisOutline}" />
+        <Polyline x:Name="StrokeX" Style="{StaticResource AxisStroke}" Stroke="{StaticResource AxisXBrush}" />
+        <Polyline x:Name="OutlineY" Style="{StaticResource AxisOutline}" />
+        <Polyline x:Name="StrokeY" Style="{StaticResource AxisStroke}" Stroke="{StaticResource AxisYBrush}" />
+        <Polyline x:Name="OutlineZ" Style="{StaticResource AxisOutline}" />
+        <Polyline x:Name="StrokeZ" Style="{StaticResource AxisStroke}" Stroke="{StaticResource AxisZBrush}" />
+        <Ellipse
+            Canvas.Left="96"
+            Canvas.Top="96"
+            Width="8"
+            Height="8"
+            Fill="White"
+            Stroke="{StaticResource AxisContrastBrush}"
+            IsHitTestVisible="False" />
+        <Polyline x:Name="HitX" Tag="X" Style="{StaticResource AxisHitArea}" />
+        <Polyline x:Name="HitY" Tag="Y" Style="{StaticResource AxisHitArea}" />
+        <Polyline x:Name="HitZ" Tag="Z" Style="{StaticResource AxisHitArea}" />
+        <Border x:Name="LabelX" Tag="X" Style="{StaticResource AxisLabel}" Background="{StaticResource AxisXBrush}">
+            <TextBlock Text="X" Style="{StaticResource AxisText}" />
+        </Border>
+        <Border x:Name="LabelY" Tag="Y" Style="{StaticResource AxisLabel}" Background="{StaticResource AxisYBrush}">
+            <TextBlock Text="Y" Style="{StaticResource AxisText}" />
+        </Border>
+        <Border x:Name="LabelZ" Tag="Z" Style="{StaticResource AxisLabel}" Background="{StaticResource AxisZBrush}">
+            <TextBlock Text="Z" Style="{StaticResource AxisText}" />
+        </Border>
+    </Canvas>
+</UserControl>

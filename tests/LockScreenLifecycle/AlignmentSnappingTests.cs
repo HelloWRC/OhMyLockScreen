@@ -216,6 +216,15 @@ internal static class AlignmentSnappingTests
             Check(lines.Count == 1, $"Expected 1 screen guide line, got {lines.Count}.");
             Check(Close(lines[0].X1, 50) && Close(lines[0].Y1, 30) && Close(lines[0].X2, 50) && Close(lines[0].Y2, 1630),
                 $"Expected transformed guide (50,30)->(50,1630), got ({lines[0].X1},{lines[0].Y1})->({lines[0].X2},{lines[0].Y2}).");
+
+            var tilted = new Transform3DFeatureSettings { RotationX = 35, RotationY = 12 };
+            var projection = new ScenePlane(SceneProjection.Create(tilted, 1000, 800));
+            var (projected, _) = SceneAlignmentSnapping.BuildOverlayData(lockedY, panelToViewport, projection);
+            var start = projection.Map(new Point(0, 0));
+            var end = projection.Map(new Point(0, 800));
+            Check(projected.Count == 1 && Close(projected[0].X1, start.X) && Close(projected[0].Y1, start.Y)
+                && Close(projected[0].X2, end.X) && Close(projected[0].Y2, end.Y),
+                "Alignment guides must follow the parent plane exactly once.");
         });
     }
 

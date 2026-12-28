@@ -6,6 +6,8 @@
     xmlns:muxc="using:Microsoft.UI.Xaml.Controls"
     xmlns:icons="using:FluentIcons.Uwp"
     Loaded="OnLoaded"
+    GotFocus="OnFieldGotFocus"
+    LostFocus="OnFieldLostFocus"
     Unloaded="OnUnloaded">
     <local:TransformSettingsControlBase.Resources>
         <Style
@@ -244,11 +246,65 @@
                         Value="{Binding TranslateY, Mode=TwoWay, Converter={StaticResource FiniteNumberConverter}}" />
                 </Grid>
             </Grid>
+            <Grid ColumnSpacing="8" Visibility="{Binding Is3D, Converter={StaticResource BooleanVisibilityConverter}}">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <Grid Grid.Column="0" ColumnSpacing="4">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="Z" Style="{StaticResource TransformAxisLabelStyle}" />
+                    <muxc:NumberBox
+                        x:Name="TranslateZInput"
+                        Grid.Column="1"
+                        Style="{StaticResource TransformNumberStyle}"
+                        ToolTipService.ToolTip="深度平移（正值靠近观察者）"
+                        AutomationProperties.Name="深度平移（正值靠近观察者）"
+                        Value="{Binding Projection.TranslateZ, Mode=TwoWay, Converter={StaticResource FiniteNumberConverter}}" />
+                </Grid>
+            </Grid>
         </StackPanel>
 
         <!-- 旋转与翻转 -->
         <StackPanel Spacing="6">
             <TextBlock Text="旋转" />
+            <Grid ColumnSpacing="8" Visibility="{Binding Is3D, Converter={StaticResource BooleanVisibilityConverter}}">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <Grid Grid.Column="0" ColumnSpacing="4">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="X" Style="{StaticResource TransformAxisLabelStyle}" />
+                    <muxc:NumberBox
+                        x:Name="RotationXInput"
+                        Grid.Column="1"
+                        Style="{StaticResource TransformDegreeStyle}"
+                        ToolTipService.ToolTip="绕 X 轴旋转"
+                        AutomationProperties.Name="绕 X 轴旋转"
+                        Value="{Binding Projection.RotationX, Mode=TwoWay, Converter={StaticResource FiniteNumberConverter}}" />
+                </Grid>
+                <Grid Grid.Column="1" ColumnSpacing="4">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="Y" Style="{StaticResource TransformAxisLabelStyle}" />
+                    <muxc:NumberBox
+                        x:Name="RotationYInput"
+                        Grid.Column="1"
+                        Style="{StaticResource TransformDegreeStyle}"
+                        ToolTipService.ToolTip="绕 Y 轴旋转"
+                        AutomationProperties.Name="绕 Y 轴旋转"
+                        Value="{Binding Projection.RotationY, Mode=TwoWay, Converter={StaticResource FiniteNumberConverter}}" />
+                </Grid>
+            </Grid>
             <Grid ColumnSpacing="8">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
@@ -259,7 +315,12 @@
                         <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="*" />
                     </Grid.ColumnDefinitions>
+                    <TextBlock
+                        Text="Z"
+                        Style="{StaticResource TransformAxisLabelStyle}"
+                        Visibility="{Binding Is3D, Converter={StaticResource BooleanVisibilityConverter}}" />
                     <Viewbox
+                        Visibility="{Binding Is3D, Converter={StaticResource BooleanVisibilityConverter}, ConverterParameter=Inverse}"
                         Width="14"
                         Height="14"
                         VerticalAlignment="Center"
@@ -353,8 +414,6 @@
                         x:Name="ScaleXInput"
                         Grid.Column="1"
                         Style="{StaticResource TransformPercentStyle}"
-                        GotFocus="OnScaleFieldGotFocus"
-                        LostFocus="OnScaleFieldLostFocus"
                         ToolTipService.ToolTip="水平缩放"
                         AutomationProperties.Name="水平缩放"
                         Value="{Binding ScaleX, Mode=TwoWay, Converter={StaticResource FiniteNumberConverter}}" />
@@ -373,8 +432,6 @@
                         x:Name="ScaleYInput"
                         Grid.Column="1"
                         Style="{StaticResource TransformPercentStyle}"
-                        GotFocus="OnScaleFieldGotFocus"
-                        LostFocus="OnScaleFieldLostFocus"
                         ToolTipService.ToolTip="竖直缩放"
                         AutomationProperties.Name="竖直缩放"
                         Value="{Binding ScaleY, Mode=TwoWay, Converter={StaticResource FiniteNumberConverter}}" />
@@ -390,6 +447,27 @@
                         Icon="Link"
                         FontSize="16" />
                 </ToggleButton>
+            </Grid>
+            <Grid ColumnSpacing="6" Visibility="{Binding Is3D, Converter={StaticResource BooleanVisibilityConverter}}">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="32" />
+                </Grid.ColumnDefinitions>
+                <Grid Grid.Column="0" ColumnSpacing="4">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="Z" Style="{StaticResource TransformAxisLabelStyle}" />
+                    <muxc:NumberBox
+                        x:Name="ScaleZInput"
+                        Grid.Column="1"
+                        Style="{StaticResource TransformPercentStyle}"
+                        ToolTipService.ToolTip="深度缩放（变换中心 Z 为 0 时无影响）"
+                        AutomationProperties.Name="深度缩放（变换中心 Z 为 0 时无影响）"
+                        Value="{Binding Projection.ScaleZ, Mode=TwoWay, Converter={StaticResource FiniteNumberConverter}}" />
+                </Grid>
             </Grid>
         </StackPanel>
 
@@ -588,7 +666,51 @@
                             AutomationProperties.Name="竖直变换中心"
                             Value="{Binding OriginY, Mode=TwoWay, Converter={StaticResource FiniteNumberConverter}}" />
                     </Grid>
+                    <Grid Visibility="{Binding Is3D, Converter={StaticResource BooleanVisibilityConverter}}" ColumnSpacing="4">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="Z" Style="{StaticResource TransformAxisLabelStyle}" />
+                        <muxc:NumberBox
+                            x:Name="OriginZInput"
+                            Grid.Column="1"
+                            Style="{StaticResource TransformNumberStyle}"
+                            ToolTipService.ToolTip="变换中心深度（DIP）"
+                            AutomationProperties.Name="变换中心深度（DIP）"
+                            Value="{Binding Projection.OriginZ, Mode=TwoWay, Converter={StaticResource FiniteNumberConverter}}" />
+                    </Grid>
                 </StackPanel>
+            </Grid>
+        </StackPanel>
+
+        <StackPanel Spacing="6" Visibility="{Binding Is3D, Converter={StaticResource BooleanVisibilityConverter}}">
+            <Grid>
+                <TextBlock Text="透视" VerticalAlignment="Center" />
+                <ToggleSwitch
+                    HorizontalAlignment="Right"
+                    MinWidth="0"
+                    OnContent=""
+                    OffContent=""
+                    AutomationProperties.Name="透视"
+                    IsOn="{Binding Projection.IsPerspectiveEnabled, Mode=TwoWay}" />
+            </Grid>
+            <Grid ColumnSpacing="8">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <TextBlock Text="透视距离" VerticalAlignment="Center" />
+                <muxc:NumberBox
+                    Grid.Column="1"
+                    Style="{StaticResource EditorNumberStyle}"
+                    IsEnabled="{Binding Projection.IsPerspectiveEnabled}"
+                    Minimum="1"
+                    SmallChange="10"
+                    LargeChange="100"
+                    ToolTipService.ToolTip="距离越大，透视越弱（DIP）"
+                    AutomationProperties.Name="透视距离"
+                    Value="{Binding Projection.PerspectiveDistance, Mode=TwoWay, Converter={StaticResource FiniteNumberConverter}}" />
             </Grid>
         </StackPanel>
     </StackPanel>

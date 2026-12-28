@@ -162,6 +162,15 @@ namespace Windows.UI.Xaml
 
     public partial class UIElement : DependencyObject
     {
+        public static readonly DependencyProperty ProjectionProperty = DependencyProperty.Register(
+            nameof(Projection), typeof(Media.Projection), typeof(UIElement), new PropertyMetadata(null));
+
+        public Media.Projection? Projection
+        {
+            get => (Media.Projection?)GetValue(ProjectionProperty);
+            set => SetValue(ProjectionProperty, value);
+        }
+
         public static readonly DependencyProperty IsHitTestVisibleProperty = DependencyProperty.Register(
             nameof(IsHitTestVisible), typeof(bool), typeof(UIElement), new PropertyMetadata(true));
 
@@ -562,6 +571,13 @@ namespace Windows.UI.Xaml.Documents
 
 namespace Windows.UI.Xaml.Media
 {
+    public abstract class Projection : DependencyObject;
+
+    public sealed class Matrix3DProjection : Projection
+    {
+        public Media3D.Matrix3D ProjectionMatrix { get; set; }
+    }
+
     public sealed class FontFamily(string source)
     {
         public string Source { get; } = source;
