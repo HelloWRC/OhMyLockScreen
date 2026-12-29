@@ -15,6 +15,7 @@
     <ContentPresenter.ContentTemplate>
         <DataTemplate>
             <ui:ChainedDecorator
+                Loading="OnDecoratorLoading"
                 Chain="{Binding Decorators, ElementName=RootPresenter, Mode=OneWay}">
                 <Grid>
                     <ContentPresenter

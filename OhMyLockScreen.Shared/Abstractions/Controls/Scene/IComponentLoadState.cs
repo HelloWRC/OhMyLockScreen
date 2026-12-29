@@ -1,6 +1,6 @@
 namespace OhMyLockScreen.Shared.Abstractions.Controls.Scene;
 
-/// <summary>异步加载内容的场景组件可实现此接口，供预览截图等待。</summary>
+/// <summary>异步加载内容的场景组件可实现此接口，供组件入场和预览截图等待。</summary>
 public interface IComponentLoadState
 {
     /// <summary>

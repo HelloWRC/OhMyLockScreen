@@ -34,6 +34,11 @@ public sealed partial class ComponentPresenter
 
     private void OnIsEditingChanged()
     {
+        if (IsEditing)
+        {
+            ResetEntrance();
+        }
+
         UpdateStripeMask();
         UpdateContentVisibility();
     }

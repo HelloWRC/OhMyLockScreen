@@ -121,6 +121,8 @@ namespace Windows.UI.Composition
 
         public CompositionPropertySet CreatePropertySet() => Track(new CompositionPropertySet(this));
 
+        public CompositionEasingFunction CreateLinearEasingFunction() => Track(new CompositionEasingFunction(this));
+
         public CubicBezierEasingFunction CreateCubicBezierEasingFunction(Vector2 controlPoint1, Vector2 controlPoint2) =>
             Track(new CubicBezierEasingFunction(this, controlPoint1, controlPoint2));
 

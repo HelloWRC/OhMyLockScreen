@@ -68,6 +68,12 @@ public sealed partial class ComponentPresenter : ContentPresenter, ISceneBlobCon
         InitializeComponent();
         RegisterPropertyChangedCallback(ContentProperty, (_, _) =>
         {
+            ResetEntrance();
+            if (_isLoaded && Content is ComponentBase component)
+            {
+                PrepareEntrance(component);
+            }
+
             ObserveContentHitTesting();
             if (!_isUpdating)
             {
@@ -98,7 +104,7 @@ public sealed partial class ComponentPresenter : ContentPresenter, ISceneBlobCon
 
     private void UpdateContentHitTesting()
     {
-        if (!IsContentHitTestVisible)
+        if (_pendingEntrance != null || !IsContentHitTestVisible)
         {
             _hitTestVisibilityBeforePassiveContent ??= IsHitTestVisible;
             IsHitTestVisible = false;
@@ -153,6 +159,8 @@ public sealed partial class ComponentPresenter : ContentPresenter, ISceneBlobCon
         }
 
         _isLoaded = false;
+        ResetEntrance();
+        _decoratorRoot = null;
         using var _ = Decorators.DeferUpdates();
         ClearContentVisibility();
         UpdateStripeMask();

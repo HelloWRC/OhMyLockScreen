@@ -934,6 +934,11 @@ namespace Windows.UI.Xaml
 
 namespace Windows.UI.ViewManagement
 {
+    public sealed class UISettings
+    {
+        public bool AnimationsEnabled => true;
+    }
+
     public sealed class ApplicationViewConsolidatedEventArgs : EventArgs
     {
         public bool IsAppInitiated { get; init; }

@@ -216,6 +216,30 @@ namespace Windows.UI.Xaml.Controls
     }
 }
 
+namespace CommunityToolkit.WinUI
+{
+    using Windows.UI.Xaml;
+    using Windows.UI.Xaml.Media;
+
+    public static class DependencyObjectExtensions
+    {
+        public static T? FindAscendant<T>(this DependencyObject element) where T : DependencyObject
+        {
+            while (VisualTreeHelper.GetParent(element) is { } parent)
+            {
+                if (parent is T match)
+                {
+                    return match;
+                }
+
+                element = parent;
+            }
+
+            return null;
+        }
+    }
+}
+
 namespace CommunityToolkit.WinUI.Controls
 {
     public sealed class WrapPanel : Windows.UI.Xaml.Controls.Panel
@@ -239,6 +263,8 @@ namespace OhMyLockScreen.Shared.Controls.Scene
 {
     public sealed partial class ComponentPresenter
     {
+        internal void LoadDecoratorRoot(Windows.UI.Xaml.FrameworkElement root) => OnDecoratorLoading(root, EventArgs.Empty);
+
         private static bool IsContentCollapsed(global::OhMyLockScreen.Shared.Abstractions.Controls.Scene.ComponentBase component)
             => component.Visibility == Windows.UI.Xaml.Visibility.Collapsed;
         private static IDisposable? ShowCollapsedContentInEditor(global::OhMyLockScreen.Shared.Abstractions.Controls.Scene.ComponentBase component, Action publish) => null;

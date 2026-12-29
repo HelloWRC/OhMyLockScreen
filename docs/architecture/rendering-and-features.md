@@ -29,6 +29,11 @@
 
 ## Composition 视觉特性
 
+### 组件入场
+
+- 运行态组件首次加载时独立淡入，不阻塞其他组件或场景进场。实现 `IComponentLoadState` 的组件应在自身 `Loaded` 处理器中准备好本次加载任务。加载失败或等待超过 5 秒时直接显示当前内容，避免组件一直不可见。
+- 装饰器可能早于组件的 `Loaded` 显示。入场前先隐藏模板根节点，淡入覆盖组件和装饰效果，保留呈现器自身的不透明度。装饰器重挂不重播，编辑态、离屏截图和系统关闭动画时跳过入场。
+
 ### 图层锁屏动画（`omls.features.animation.lockScreen`）
 
 - 面向 `LayerPresenter`，由 `LayerPresenter` 在非编辑态向 `ScenePresenter`（`ISceneTransitionHost`）注册位于 `DecoratorPriorities.LockScreenAnimation`（`-250`，最外层，位于视差之外）的包装 `Border`，与 `TransformFeature`、`ParallaxFeature`、`OpacityFeature` 等完全解耦。

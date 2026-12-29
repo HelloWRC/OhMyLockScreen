@@ -24,9 +24,11 @@ using OhMyLockScreen.Shared.Models.Scene;
 using OhMyLockScreen.Shared.Services.Scene;
 using OhMyLockScreen.Shared.Services.FeatureHost;
 using Windows.Storage;
+using Windows.UI.Composition;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
 using Windows.UI.Xaml.Data;
+using Windows.UI.Xaml.Hosting;
 
 internal static class ComponentTests
 {
@@ -34,6 +36,40 @@ internal static class ComponentTests
     {
         ComponentDefaultFeaturesTests.Run(run);
         CountdownTests.Run(run);
+        run("Scene components fade once after loading and ignore replaced content", () =>
+        {
+            CreateHost();
+            var scene = new ScenePresenter();
+            var presenter = new ComponentPresenter { VisualParent = scene, Opacity = 0.4 };
+            presenter.Load();
+            var component = new PlainComponent();
+            presenter.Content = component;
+            var root = new Border();
+            presenter.LoadDecoratorRoot(root);
+            var visual = ElementCompositionPreview.GetElementVisual(root);
+            Check(visual.Opacity == 0 && !presenter.IsHitTestVisible, "The template was exposed before Loaded.");
+            component.Load();
+            var fade = Compositor.ActiveKeyFrameAnimations.Single(entry => entry.Target == visual);
+            Check(fade.HasExplicitStartKeyFrame && fade.PropertyName == nameof(Visual.Opacity)
+                && presenter.IsHitTestVisible && presenter.Opacity == 0.4, "The entrance changed the presenter.");
+            component.Unload();
+            component.Load();
+            Check(Compositor.ActiveKeyFrameAnimations.Count(entry => entry.Target == visual) == 1,
+                "Reattaching the decorator replayed the entrance.");
+
+            var delayed = new DelayedComponent();
+            presenter.Content = delayed;
+            delayed.Load();
+            Check(visual.Opacity == 0 && fade.Stopped, "The previous animation was not cleared.");
+            presenter.Content = new PlainComponent();
+            delayed.Ready.SetResult(true);
+            presenter.Dispatcher.Drain();
+            Check(visual.Opacity == 0 && !presenter.IsHitTestVisible, "A stale load revealed the replacement.");
+            presenter.IsEditing = true;
+            Check(visual.Opacity == 1 && presenter.IsHitTestVisible, "Entering edit mode left pending content hidden.");
+            presenter.Unload();
+        });
+
         run("WebView2 settings round-trip and passive content disables the whole presenter", () =>
         {
             var services = new ServiceCollection();
@@ -976,6 +1012,12 @@ internal static class ComponentTests
 
     [ComponentInfo("test.plain", "Plain")]
     public sealed class PlainComponent : ComponentBase;
+    private sealed class DelayedComponent : ComponentBase, IComponentLoadState
+    {
+        public TaskCompletionSource<bool> Ready { get; } = new();
+        public Task<bool> LoadCompletion => Ready.Task;
+    }
+
     [ComponentInfo(TextComponent.Id, "Duplicate")]
     public sealed class DuplicateComponent : ComponentBase;
     public sealed class MissingInfoComponent : ComponentBase;
