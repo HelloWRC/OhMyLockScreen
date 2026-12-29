@@ -8,6 +8,7 @@
 - 主包 `App` 同时承接开始菜单（桌面）激活与系统锁屏激活，按激活类型与当前窗口宿主识别锁屏视图。
 - 锁屏窗口在正常退场前收到 `Window.Closed`，且没有其他活动或正在激活的视图时，主应用直接退出，不发送系统解锁请求，也不等待主机启动或停止。此保护从加载层开始生效，避免窗口丢失后进程仍在等待 UI 调度。单独的挂起、页面卸载和桌面窗口关闭不会触发该保护。
 - 激活时先捕获目标窗口的 `Dispatcher`，异步初始化完成后显式切回该窗口的 UI 线程显示页面，不依赖 `SynchronizationContext`；若窗口已关闭或应用已退出则跳过显示。
+- CsWinRT 可能将多个视图的 `CompositionTarget.Rendering` 托管回调合并到首个订阅视图的 UI 线程。窗口 Toast 动画与[视频呈现](video-background.md)均在控件所属视图注册原生事件，各自持有令牌并在同一视图撤销。即使只有一个窗口显示 Toast，另一视图的其他渲染订阅也可能触发此问题。
 - 锁屏生命周期冷启动时，主应用在窗口激活后立即展示透明的 `LockScreenLoadingOverlay`（窗口保持透明以无缝衔接 `LockAppHost` 原生锁屏背景，右下角显示默认大小白色 `ProgressRing` 配轻微径向渐变阴影遮罩，进出场均采用 167 ms Fluent 曲线动效），并在 UI 线程让出一次低优先级调度（`CoreDispatcherPriority.Low`）确保加载层先完成布局与提交，再在 UI 线程创建并启动应用主机（保证 `ISceneService.Initialize()` 与 `SceneSettings` 中的 XAML `Brush` 反序列化均位于 UI 线程，冷启动首次进入 `MainPage` 时跳过冗余 `Reload()`）；待 `MainPage` 导航就绪后继承当前不透明度无缝切换窗口内容，并保持场景透明与加载层直至场景布局及初始背景媒体就绪后再以低优先级调度淡出加载层并同步播放场景渐显进场动画；桌面视图不展示该加载层，直接在 UI 线程初始化主机。
 - 桌面激活时显式关闭 `ExtendViewIntoTitleBar`，用于覆盖 UWP 跨启动持久化的标题栏扩展状态。
 - 桌面会话窗口（根 `Frame` 及场景编辑器位于 `CaptureHost` 之上的背景层）按 `Settings.EnableMicaBackdrop`（默认开启）动态启用 WinUI 2 `BackdropMaterial`（Mica）背景，关闭时回退至 `{ThemeResource ApplicationPageBackgroundThemeBrush}`；锁屏会话视图始终禁用 Mica 并保持透明窗口背景。

@@ -13,6 +13,7 @@
     <PackageReference Include="FFmpegInteropX.UWP.FFmpeg" Version="8.1.2" GeneratePathProperty="true" />
     <PackageReference Include="FFmpeg.AutoGen.Bindings.DynamicallyLoaded" Version="8.1.0" GeneratePathProperty="true" />
     <PackageReference Include="SharpDX.Direct3D11" Version="4.2.0" />
+    <InternalsVisibleTo Include="OhMyLockScreen.Shared" />
     <InternalsVisibleTo Include="VideoBackgroundPreview" />
     <InternalsVisibleTo Include="VideoSwapChainLifetime" />
   </ItemGroup>

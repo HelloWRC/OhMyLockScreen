@@ -68,6 +68,12 @@ public sealed partial class App : Application
 
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
+        if (args.Arguments == "toast")
+        {
+            LaunchToastPreview();
+            return;
+        }
+
         if (args.Arguments == "transform3d")
         {
             LaunchTransformPreview();

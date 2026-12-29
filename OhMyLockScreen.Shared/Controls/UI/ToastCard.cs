@@ -3,6 +3,7 @@ using System.Diagnostics;
 using Microsoft.UI.Xaml.Controls;
 using OhMyLockScreen.Shared.Helpers.UI;
 using OhMyLockScreen.Shared.Models.UI;
+using OhMyLockScreen.VideoSurface;
 using Windows.Devices.Input;
 using Windows.Foundation;
 using Windows.UI.Core;
@@ -37,6 +38,7 @@ internal sealed class ToastCard : Grid, IDisposable
     private bool _interacting;
     private bool _closing;
     private bool _disposed;
+    private WinRT.EventRegistrationToken? _renderingToken;
     private Action<double>? _animation;
     private Action? _animationCompleted;
     private long _animationStarted;
@@ -435,7 +437,7 @@ internal sealed class ToastCard : Grid, IDisposable
         _animationCompleted = completed;
         _animationSeconds = seconds;
         _animationStarted = Stopwatch.GetTimestamp();
-        CompositionTarget.Rendering += OnRendering;
+        _renderingToken = RenderingEvent.Subscribe(OnRendering);
     }
 
     private void OnRendering(object? sender, object args)
@@ -454,7 +456,12 @@ internal sealed class ToastCard : Grid, IDisposable
 
     private void StopAnimation()
     {
-        CompositionTarget.Rendering -= OnRendering;
+        if (_renderingToken is { } token)
+        {
+            RenderingEvent.Unsubscribe(token);
+            _renderingToken = null;
+        }
+
         _animation = null;
         _animationCompleted = null;
     }
