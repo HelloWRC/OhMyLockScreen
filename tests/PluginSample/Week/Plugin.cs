@@ -17,6 +17,7 @@ public sealed class Plugin : PluginBase
     {
         services.AddSingleton(new WeekFormatter(Info.Manifest.Id));
         services.AddSettingsPage<WeekSettingsPage>();
+        services.AddEditorPanel<WeekEditorPanel>();
         services.AddComponent<WeekComponent>();
         services.AddFeature<WeekHintFeature>();
         services.AddRule("dev.example.week.weekday", "周一至周五",

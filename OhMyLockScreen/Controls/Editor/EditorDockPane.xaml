@@ -1,0 +1,121 @@
+<UserControl
+    x:Class="OhMyLockScreen.Controls.Editor.EditorDockPane"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:icons="using:FluentIcons.Uwp"
+    xmlns:muxc="using:Microsoft.UI.Xaml.Controls"
+    HorizontalContentAlignment="Stretch"
+    VerticalContentAlignment="Stretch"
+    IsTabStop="False"
+    Visibility="Collapsed">
+    <UserControl.OpacityTransition>
+        <ScalarTransition Duration="0:0:0.167" />
+    </UserControl.OpacityTransition>
+    <UserControl.Resources>
+        <ScalarTransition x:Key="PaneFade" Duration="0:0:0.167" />
+    </UserControl.Resources>
+    <Grid
+        x:Name="PaneContent"
+        Background="Transparent"
+        PointerEntered="OnPointerEnter"
+        PointerExited="OnPointerExit">
+        <VisualStateManager.VisualStateGroups>
+            <VisualStateGroup x:Name="ActivationStates">
+                <VisualState x:Name="Inactive" />
+                <VisualState x:Name="Active">
+                    <VisualState.Setters>
+                        <Setter Target="Indicator.Background" Value="{ThemeResource AccentFillColorDefaultBrush}" />
+                    </VisualState.Setters>
+                </VisualState>
+            </VisualStateGroup>
+        </VisualStateManager.VisualStateGroups>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="40" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+        <Grid
+            Padding="12,0,0,0"
+            Background="Transparent"
+            BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}"
+            BorderThickness="0,1,0,0"
+            RightTapped="OnHeaderRightTapped">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <Grid
+                Background="Transparent"
+                PointerPressed="OnTitlePressed"
+                DoubleTapped="OnMaximize">
+                <ContentPresenter
+                    x:Name="Title"
+                    Margin="0,0,8,0"
+                    FontSize="14"
+                    VerticalContentAlignment="Center"
+                    HorizontalContentAlignment="Stretch" />
+                <Border
+                    x:Name="Indicator"
+                    Style="{StaticResource EditorSectionPillStyle}"
+                    Background="{ThemeResource TextFillColorDisabledBrush}" />
+            </Grid>
+            <StackPanel
+                x:Name="Actions"
+                Grid.Column="1"
+                Spacing="4"
+                Orientation="Horizontal"
+                Opacity="0"
+                OpacityTransition="{StaticResource PaneFade}"
+                VerticalAlignment="Center">
+                <ContentPresenter x:Name="PageActions" VerticalContentAlignment="Center" />
+                <Button
+                    x:Name="Options"
+                    Style="{StaticResource EditorToolbarIconButtonStyle}"
+                    ToolTipService.ToolTip="面板选项"
+                    AutomationProperties.Name="面板选项">
+                    <icons:FluentIcon Icon="MoreHorizontal" FontSize="16" />
+                    <Button.Flyout>
+                        <MenuFlyout x:Name="PanelMenu" Opening="OnMenuOpening" Closed="OnMenuClosed">
+                            <MenuFlyoutSeparator x:Name="CustomSeparator" />
+                            <MenuFlyoutSubItem Text="视图模式">
+                                <muxc:RadioMenuFlyoutItem x:Name="Pin" Text="停靠固定" Click="OnPin" />
+                                <muxc:RadioMenuFlyoutItem x:Name="Unpin" Text="停靠不固定" Click="OnPin" />
+                            </MenuFlyoutSubItem>
+                            <MenuFlyoutSubItem Text="移至">
+                                <MenuFlyoutItem Text="左侧上方" Tag="LeftTop" Click="OnMove" />
+                                <MenuFlyoutItem Text="左侧下方" Tag="LeftBottom" Click="OnMove" />
+                                <MenuFlyoutItem Text="右侧上方" Tag="RightTop" Click="OnMove" />
+                                <MenuFlyoutItem Text="右侧下方" Tag="RightBottom" Click="OnMove" />
+                                <MenuFlyoutItem Text="底部左侧" Tag="BottomLeft" Click="OnMove" />
+                                <MenuFlyoutItem Text="底部右侧" Tag="BottomRight" Click="OnMove" />
+                            </MenuFlyoutSubItem>
+                            <MenuFlyoutSubItem Text="调整大小">
+                                <MenuFlyoutItem x:Name="GrowWidth" Text="增大宽度" Tag="Width+" Click="OnResize" />
+                                <MenuFlyoutItem x:Name="ShrinkWidth" Text="减小宽度" Tag="Width-" Click="OnResize" />
+                                <MenuFlyoutItem x:Name="GrowHeight" Text="增大高度" Tag="Height+" Click="OnResize" />
+                                <MenuFlyoutItem x:Name="ShrinkHeight" Text="减小高度" Tag="Height-" Click="OnResize" />
+                                <MenuFlyoutSeparator />
+                                <MenuFlyoutItem x:Name="Maximize" Text="最大化" Click="OnMaximize" />
+                            </MenuFlyoutSubItem>
+                            <MenuFlyoutSeparator />
+                            <MenuFlyoutItem Text="从侧边栏移除" Click="OnRemove" />
+                        </MenuFlyout>
+                    </Button.Flyout>
+                </Button>
+                <Button
+                    Style="{StaticResource EditorToolbarIconButtonStyle}"
+                    ToolTipService.ToolTip="收起面板"
+                    AutomationProperties.Name="收起面板"
+                    Click="OnHide">
+                    <icons:FluentIcon Icon="Dismiss" FontSize="16" />
+                </Button>
+            </StackPanel>
+        </Grid>
+        <ContentControl
+            Grid.Row="1"
+            x:Name="Body"
+            IsTabStop="False"
+            Margin="0,10,0,0"
+            HorizontalContentAlignment="Stretch"
+            VerticalContentAlignment="Stretch" />
+    </Grid>
+</UserControl>

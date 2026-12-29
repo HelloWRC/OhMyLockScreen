@@ -53,6 +53,8 @@ public partial class Settings : ObservableObject
     [ObservableProperty]
     private string? _editorCanvasResolution;
     [ObservableProperty]
+    private Editor.EditorDockLayout _editorDockLayout = new();
+    [ObservableProperty]
     private bool _enableMcpServer;
     [ObservableProperty]
     private bool _enableSentryTelemetry = true;

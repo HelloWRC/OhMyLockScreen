@@ -61,6 +61,7 @@ using OhMyLockScreen.Shared.Extensions.Registry;
 using OhMyLockScreen.Shared.Abstractions.Services.Weather;
 using OhMyLockScreen.Shared.Models.Weather;
 using OhMyLockScreen.Views.SettingsPages;
+using OhMyLockScreen.Views.Editor;
 using Windows.UI.Xaml;
 
 namespace OhMyLockScreen;
@@ -178,6 +179,9 @@ public sealed partial class App
             .WithTools<SceneScreenshotMcpTools>());
         services.AddTransient<SceneManagerViewModel>();
         services.AddTransient<SceneEditorViewModel>();
+        services.AddEditorPanel<SceneTreePanel>();
+        services.AddEditorPanel<ComponentLibraryPanel>();
+        services.AddEditorPanel<InspectorPanel>();
         services.AddSettingsPage<GeneralSettingsPage>();
         services.AddSettingsPage<WeatherSettingsPage>();
         services.AddSettingsPage<AboutSettingsPage>();

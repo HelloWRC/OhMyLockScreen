@@ -24,6 +24,7 @@
 
 ## 编辑器与渲染约束
 
+- 内置编辑器面板和插件共用 `AddEditorPanel<T>()`。面板按瞬态注册，由场景编辑会话缓存和释放。导航页缓存与会话的边界见[场景编辑器](../docs/architecture/scene-editor.md)。
 - 编辑器画布通过 `UIElement.TransformToVisual` 获取画布变换矩阵，不得在其上重复叠加 `TryGetLayerParallaxMatrix`。
 - `ResizeOverlay` 及变换把柄保持 `AllowFocusOnInteraction="False"`，防止 `DrawerHost` 抢占属性输入框焦点。
 - 场景管理器顶部导航条复用 UWP 原生 `Pivot`。

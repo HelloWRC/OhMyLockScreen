@@ -26,9 +26,7 @@ public sealed partial class SceneEditorPage
         [
             new(HomePanel, HomePanelInput,
                 new PanelSurface(HomePanel, HomePanelTransform, -PanelAnimationOffset)),
-            new(ComponentPanels, ComponentPanels,
-                new PanelSurface(ComponentLeftPanel, ComponentLeftTransform, -PanelAnimationOffset),
-                new PanelSurface(ComponentRightPanel, ComponentRightTransform, PanelAnimationOffset)),
+            new(ComponentPanels, ComponentPanels),
             new(BackgroundPanel, BackgroundPanelInput,
                 new PanelSurface(BackgroundPanel, BackgroundPanelTransform, PanelAnimationOffset))
         ];
@@ -39,6 +37,10 @@ public sealed partial class SceneEditorPage
     {
         if (args.PropertyName == nameof(SceneEditorViewModel.ActiveTab))
         {
+            if (ViewModel.ShowComponents)
+            {
+                ComponentPanels.OpenPanels();
+            }
             UpdatePanelAnimations();
         }
     }
@@ -116,11 +118,12 @@ public sealed partial class SceneEditorPage
     private void UpdatePanelViewport()
     {
         _panelClip.Rect = new Rect(0, 0, MainContent.ActualWidth, MainContent.ActualHeight);
-        var inset = _panelTransitions.Length == 0 ? 0 : ViewModel.SidePanelWidth * _panelTransitions[1].VisibleProgress;
+        var progress = _panelTransitions.Length == 0 ? 0 : _panelTransitions[1].VisibleProgress;
+        var insets = ComponentPanels.Insets;
+        ComponentPanels.Animate(progress, PanelAnimationOffset);
         var scale = DisplayInformation.GetForCurrentView().RawPixelsPerViewPixel;
-        // Keep symmetric insets on whole physical pixels so centering the fixed video cannot alternate by a pixel.
-        inset = Math.Round(inset * scale) / scale;
-        SceneViewport.Margin = new Thickness(inset, 0, inset, 0);
+        double Pixels(double value) => Math.Round(value * progress * scale) / scale;
+        SceneViewport.Margin = new Thickness(Pixels(insets.Left), 0, Pixels(insets.Right), Pixels(insets.Bottom));
     }
 
     private void StopPanelRendering()

@@ -177,6 +177,7 @@ if (args.Contains("--parallax-only"))
 
 if (args.Contains("--scene-only"))
 {
+    EditorPanelTests.Run(Run);
     SceneTests.RunListMotion(Run);
     SceneTests.RunPreviewCardMotion(Run);
     SceneTests.RunPreviewCardInteraction(Run);
@@ -353,6 +354,7 @@ OpacityFeatureTests.Run(Run);
 LayoutTests.Run(Run);
 AlignmentSnappingTests.Run(Run);
 EditorConverterTests.Run(Run);
+EditorPanelTests.Run(Run);
 SceneTests.RunListMotion(Run);
 SceneTests.RunPreviewCardMotion(Run);
 SceneTests.RunPreviewCardInteraction(Run);

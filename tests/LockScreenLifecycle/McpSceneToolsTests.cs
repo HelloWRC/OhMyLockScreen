@@ -331,12 +331,11 @@ internal static class McpSceneToolsTests
             using var windowReg = session.RegisterDesktopWindow(window, frame);
 
             IDisposable? openedEditorReg = null;
-            SceneEditorPage.OnNavigatedToHook = (page, navArgs) =>
+            SceneEditorPage.OnNavigatedToHook = (_, navArgs) =>
             {
                 var vm = host.Services.GetRequiredService<SceneEditorViewModel>();
                 var targetId = navArgs.Parameter is Guid g && g != Guid.Empty ? g : scenes.ActiveSceneId;
                 vm.Open(targetId);
-                page.LoadTree(vm);
                 openedEditorReg?.Dispose();
                 openedEditorReg = session.RegisterEditor(new FakeEditorSessionHandle(vm, window.Dispatcher));
             };

@@ -11,15 +11,11 @@ using OhMyLockScreen.Services.Features.Appearance;
 using OhMyLockScreen.Shared.Abstractions.Models.Scene;
 using OhMyLockScreen.Services;
 using OhMyLockScreen.Core;
-using OhMyLockScreen.Shared.Abstractions.Models.FeatureHost;
 using OhMyLockScreen.Shared.Abstractions.Controls;
-using OhMyLockScreen.Shared.Abstractions.Services.FeatureHost;
 using OhMyLockScreen.Shared.Abstractions.Services.Scene;
 using OhMyLockScreen.Shared.Abstractions.Services.Sensors;
 using OhMyLockScreen.Shared.Controls.Scene;
-using OhMyLockScreen.Shared.Models.FeatureHost;
 using OhMyLockScreen.Shared.Models.Scene;
-using OhMyLockScreen.Shared.Services.FeatureHost;
 using OhMyLockScreen.ViewModels;
 using OhMyLockScreen.Views;
 using Windows.ApplicationModel.DataTransfer;
@@ -30,7 +26,6 @@ using Windows.System;
 using Windows.UI.Core;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
-using Windows.UI.Xaml.Controls.Primitives;
 using Windows.UI.Xaml.Input;
 using Windows.UI.Xaml.Media;
 using Windows.UI.Xaml.Media.Imaging;
@@ -39,9 +34,6 @@ using OhMyLockScreen.Shared.Controls.UI;
 using OhMyLockScreen.Shared.Helpers.UI;
 using OhMyLockScreen.Shared.Models.UI;
 using OhMyLockScreen.Helpers.UI;
-using TreeView = Microsoft.UI.Xaml.Controls.TreeView;
-using TreeViewItemInvokedEventArgs = Microsoft.UI.Xaml.Controls.TreeViewItemInvokedEventArgs;
-using TreeViewItem = Microsoft.UI.Xaml.Controls.TreeViewItem;
 
 namespace OhMyLockScreen;
 
@@ -121,9 +113,6 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
     private readonly ISceneService _scenes;
     private readonly ISceneBlobStorageService _blobs;
     private readonly SettingsService _settings;
-    private readonly IComponentsService _components;
-    private readonly IFeatureService _features;
-    private readonly FeatureRegistryService _featureRegistry;
     private const double LayerParallaxSettleGraceMilliseconds = 100;
     private Window? _window;
     private bool _loaded;
@@ -135,14 +124,11 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
     private IDisposable? _backdropSubscription;
     private Uri? _loadedMetadataPreviewUri;
     private readonly SceneSaveToastTracker _saveToasts = new();
-    private bool _updatingInspector;
-    private bool _inspectorAgain;
     private bool _selectionPending;
     private (Point Position, bool Deep)? _hoverPointer;
     private bool _hoverPending;
     private bool _renderingOutlines;
     private long _layerParallaxSettleDeadline;
-    private IFeatureContainer? _featureTarget;
     private IDecoratorHost? _featureDecoratorHost;
     private TransformSettingsControl? _observedTransformControl;
     private TransformSettingsControl? _lastTransformControl;
@@ -175,15 +161,13 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
     private bool _canSnapResize;
     private ResizeCorner _resizeCorner;
     private (Point TopLeft, Point TopRight, Point BottomRight, Point BottomLeft)? _lastSelectionQuad;
-    private SceneTreeItem? _draggedTreeItem;
-    private SceneTreeItem? _pressedTreeItem;
-    private SceneTreeItem? _hoveredTreeItem;
-    private Pointer? _treePointer;
-    private Point _treePressPoint;
-    private ComponentRegisterInfo? _draggedLibraryItem;
     private readonly Dictionary<ComponentSettings, object> _pendingDropAlignments = [];
     private static readonly ComponentSettings LibraryDragPlaceholder = new();
-    private const string SceneDragDataFormat = "OhMyLockScreen.SceneEditor.Drag";
+    private (EditorPanelPageBase Source, Pointer Pointer, Point Origin, Action Start)? _componentPress;
+
+    private SceneTreeItem? DraggedTreeItem => ActiveTree?.DraggedItem;
+    internal ComponentRegisterInfo? DraggedLibraryItem => ActiveLibrary?.DraggedItem;
+
     public SceneEditorViewModel ViewModel
     {
         get;
@@ -194,21 +178,8 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
         _scenes = IAppHost.GetRequiredService<ISceneService>();
         _blobs = IAppHost.GetRequiredService<ISceneBlobStorageService>();
         _settings = IAppHost.GetRequiredService<SettingsService>();
-        _components = IAppHost.GetRequiredService<IComponentsService>();
-        _features = IAppHost.GetRequiredService<IFeatureService>();
-        _featureRegistry = IAppHost.GetRequiredService<FeatureRegistryService>();
         ViewModel = IAppHost.GetRequiredService<SceneEditorViewModel>();
         InitializeComponent();
-        if (!OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000))
-        {
-            var template = (ControlTemplate)Resources["Windows10EditorListItemTemplate"];
-            ComponentLibrary.ItemContainerStyle = new Style(typeof(ListViewItem))
-            {
-                BasedOn = ComponentLibrary.ItemContainerStyle,
-                Setters = { new Setter(Control.TemplateProperty, template) }
-            };
-        }
-
         EditorPresenter.SuppressParallaxWithoutBackground = true;
         EditorPresenter.ShowSystemBackgroundPreview = true;
         NavigationCacheMode = NavigationCacheMode.Enabled;
@@ -228,18 +199,14 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
         WallpaperPicker.PickFailed += (_, exception) => ShowError(exception);
         WallpaperPicker.BlobPicked += (_, _) => _mediaImportRevision++;
         InitializePanelAnimations();
+        InitializeDock();
         AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, args) =>
             ActivateTransformEditor(args.OriginalSource as DependencyObject)), true);
         GotFocus += (_, args) => ActivateTransformEditor(args.OriginalSource as DependencyObject);
-        SceneTree.AddHandler(UIElement.DragOverEvent, new DragEventHandler(OnTreeDragOver), true);
-        SceneTree.AddHandler(UIElement.DropEvent, new DragEventHandler(OnTreeDrop), true);
-        SceneTree.AddHandler(UIElement.DragLeaveEvent, new DragEventHandler(OnTreeDragLeave), true);
-        SceneTree.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler(OnTreePointerPressed), true);
-        SceneTree.AddHandler(UIElement.KeyDownEvent, new KeyEventHandler(OnTreeKeyDown), true);
-        AddHandler(UIElement.PointerMovedEvent, new PointerEventHandler(OnTreePointerMoved), true);
-        AddHandler(UIElement.PointerReleasedEvent, new PointerEventHandler(OnTreePointerReleased), true);
-        AddHandler(UIElement.PointerCanceledEvent, new PointerEventHandler(OnTreePointerCanceled), true);
-        AddHandler(UIElement.PointerCaptureLostEvent, new PointerEventHandler(OnTreePointerCaptureLost), true);
+        AddHandler(UIElement.PointerMovedEvent, new PointerEventHandler(OnComponentPointerMoved), true);
+        AddHandler(UIElement.PointerReleasedEvent, new PointerEventHandler(OnComponentPointerReleased), true);
+        AddHandler(UIElement.PointerCanceledEvent, new PointerEventHandler(OnComponentPointerCanceled), true);
+        AddHandler(UIElement.PointerCaptureLostEvent, new PointerEventHandler(OnComponentPointerCaptureLost), true);
         PointerExited += OnEditorPointerExited;
         AddHandler(UIElement.DropEvent, new DragEventHandler(OnPageDrop), true);
         Loaded += OnLoaded;
@@ -271,6 +238,8 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
         _systemNavigation.AppViewBackButtonVisibility = AppViewBackButtonVisibility.Visible;
 
         _drawerToken = EditorDrawer.RegisterPropertyChangedCallback(Shared.Controls.UI.DrawerHost.IsDrawerOpenProperty, OnDrawerChanged);
+        ViewModel.SceneOpening += OnSceneOpening;
+        ViewModel.SceneOpened += OnSceneOpened;
         ViewModel.SelectionChanged += OnSelectionChanged;
         ViewModel.StructureChanged += OnStructureChanged;
         ViewModel.InspectorChanged += OnInspectorChanged;
@@ -294,6 +263,14 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
             if (_restoringEditor && ViewModel.Scene is { } previous && scenes.Any(scene => scene.Id == previous.SceneId))
             {
                 ViewModel.ResumeSceneObservation();
+                if (_panelSession == null)
+                {
+                    BeginPanelSession();
+                }
+                else
+                {
+                    _panelSession.Resume();
+                }
                 RefreshInspector();
                 InvalidateSelectionGeometry();
             }
@@ -304,8 +281,8 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
                     : _settings.Settings.LastEditedSceneId is { } lastEdited && scenes.Any(scene => scene.Id == lastEdited)
                         ? lastEdited
                         : _scenes.ActiveSceneId;
-                ViewModel.Open(targetId);
                 ShowTab(SceneEditorTab.Home);
+                ViewModel.Open(targetId);
             }
 
             SyncMetadataPreviewImage();
@@ -339,13 +316,13 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
 
         _mcpEditorSession?.Dispose();
         _mcpEditorSession = null;
+        _panelSession?.Pause();
         _backdropSubscription?.Dispose();
         _backdropSubscription = null;
         CancelPreviewCapture();
         DetachViewportLifecycle();
         EndDrag();
-        ClearTreePointer();
-        SetHoveredTreeItem(null);
+        ClearDragPayload();
         ViewModel.PropertyChanged -= OnPanelViewModelPropertyChanged;
         ViewModel.PropertyChanged -= OnMetadataViewModelPropertyChanged;
         StopPanelAnimations();
@@ -366,6 +343,8 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
         WallpaperPicker.InvalidateSelection();
         ViewModel.PropertyChanged -= OnMediaImportStateChanged;
         RefreshFeatureEditorTargets();
+        ViewModel.SceneOpening -= OnSceneOpening;
+        ViewModel.SceneOpened -= OnSceneOpened;
         ViewModel.SelectionChanged -= OnSelectionChanged;
         ViewModel.StructureChanged -= OnStructureChanged;
         ViewModel.InspectorChanged -= OnInspectorChanged;
@@ -409,11 +388,6 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
     private void OnStructureChanged(object? sender, EventArgs args)
     {
         ClearHover();
-        if (_hoveredTreeItem != null && ViewModel.FindItem(_hoveredTreeItem.Model) == null)
-        {
-            SetHoveredTreeItem(null);
-        }
-
         RefreshFeatureEditorTargets();
         InvalidateSelectionGeometry();
     }
@@ -608,8 +582,7 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
     private void ShowTab(SceneEditorTab tab)
     {
         EndDrag();
-        ClearTreePointer();
-        SetHoveredTreeItem(null);
+        ClearDragPayload();
         ClearHover();
         ViewModel.ActiveTab = tab;
         ResetCanvasInteractionState();
@@ -622,7 +595,7 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
     {
         _mainContentSize = args.NewSize;
         ApplyCanvasViewport();
-        ViewModel.SidePanelWidth = Math.Clamp((args.NewSize.Width - 320) / 2, 200, 341);
+        ComponentPanels.ResizeTo(args.NewSize);
         HomePanel.MaxHeight = Math.Max(240, args.NewSize.Height - 32);
         UpdatePanelViewport();
     }
@@ -943,268 +916,118 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
         }
     }
 
-    private void OnTreeKeyDown(object sender, KeyRoutedEventArgs args)
-    {
-        // The inner ListView handles navigation first. Follow its focus for single selection.
-        if (!_loaded || _window?.CoreWindow is not { } window
-            || args.Key is not (VirtualKey.Up or VirtualKey.Down or VirtualKey.Home or VirtualKey.End
-                or VirtualKey.PageUp or VirtualKey.PageDown)
-            || ((window.GetKeyState(VirtualKey.Control) | window.GetKeyState(VirtualKey.Menu)) & CoreVirtualKeyStates.Down) != 0)
-        {
-            return;
-        }
-
-        if (FocusManager.GetFocusedElement() is TreeViewItem row && ResolveTreeItem(row) is { } item)
-        {
-            ViewModel.Select(item.Model);
-        }
-    }
-
-    private void OnTreeItemInvoked(TreeView sender, TreeViewItemInvokedEventArgs args)
-    {
-        if (_loaded && args.InvokedItem is SceneTreeItem item)
-        {
-            QueueEditorAction(() => ViewModel.Select(item.Model));
-        }
-    }
-
-    private void OnTreeDragOver(object sender, DragEventArgs args)
-    {
-        if (HandleFileDragOver(args))
-        {
-            return;
-        }
-
-        var location = TryGetDraggedModel(out var model) && _loaded
-            ? ResolveTreeDropLocation(args.GetPosition(SceneTree), model)
-            : null;
-        args.AcceptedOperation = DataPackageOperation.None;
-        args.Handled = true;
-        TreeDropIndicator.Visibility = Visibility.Collapsed;
-        if (location is { } target)
-        {
-            args.AcceptedOperation = DataPackageOperation.Copy;
-            ShowTreeDropIndicator(target);
-            args.DragUIOverride.Caption = GetTreeDropCaption(target);
-        }
-    }
-
-    private void OnTreeDragLeave(object sender, DragEventArgs args) =>
-        TreeDropIndicator.Visibility = Visibility.Collapsed;
-
-    private void OnTreeDrop(object sender, DragEventArgs args)
-    {
-        if (IsFileDrag(args))
-        {
-            OnMediaFileDrop(SceneTree, args);
-            return;
-        }
-
-        var target = ResolveTreeDropTarget(args);
-        args.Handled = true;
-        if (target is not { } destination)
-        {
-            args.AcceptedOperation = DataPackageOperation.None;
-            return;
-        }
-
-        args.AcceptedOperation = DataPackageOperation.Copy;
-        CommitTreeDrop(destination);
-    }
-
     private void OnPageDrop(object sender, DragEventArgs args)
     {
+        if (args.Handled && args.AcceptedOperation != DataPackageOperation.None
+            && args.OriginalSource is DependencyObject target)
+        {
+            FinishPanelDrop(target);
+            return;
+        }
+
         if (args.Handled || ViewModel.ActiveTab != SceneEditorTab.Components
+            || !ComponentPanels.IsOpen("omls.tree")
             || (!TryGetDraggedModel(out _) && !IsFileDrag(args)))
         {
             return;
         }
 
-        var bounds = new Rect(0, 0, SceneTree.ActualWidth, SceneTree.ActualHeight);
-        if (bounds.Contains(args.GetPosition(SceneTree)))
+        ActiveTree?.HandlePageDrop(args);
+    }
+
+    internal void ArmComponentDrag(EditorPanelPageBase source, PointerRoutedEventArgs args, Action start)
+    {
+        var point = args.GetCurrentPoint(PageRoot);
+        if (_componentPress == null && point.Properties.IsLeftButtonPressed && !TryGetDraggedModel(out _))
         {
-            OnTreeDrop(SceneTree, args);
+            _componentPress = (source, args.Pointer, point.Position, start);
         }
     }
 
-    private void CommitTreeDrop((SceneTreeItem Parent, int Index) target)
+    internal void CancelComponentDrag(EditorPanelPageBase source)
     {
-        var libraryItem = _draggedLibraryItem;
-        var treeItem = _draggedTreeItem;
-        ClearDragPayload();
-        if (libraryItem == null && treeItem == null)
+        if (_componentPress is { } press && ReferenceEquals(press.Source, source))
+        {
+            ClearDragPayload();
+        }
+    }
+
+    private void OnComponentPointerMoved(object sender, PointerRoutedEventArgs args)
+    {
+        if (_componentPress is not { } press || press.Pointer.PointerId != args.Pointer.PointerId)
         {
             return;
         }
 
-        QueueEditorAction(() =>
-        {
-            if (libraryItem != null)
-            {
-                ViewModel.AddComponent(libraryItem, target.Parent, target.Index);
-            }
-            else if (treeItem != null)
-            {
-                ViewModel.MoveItem(treeItem, target.Parent, target.Index);
-            }
-        });
-    }
-
-    private (SceneTreeItem Parent, int Index)? ResolveTreeDropTarget(DragEventArgs args)
-    {
-        if (!_loaded || !TryGetDraggedModel(out var model))
-        {
-            return null;
-        }
-
-        return ResolveTreeDropTarget(args.GetPosition(SceneTree), model);
-    }
-
-    private (SceneTreeItem Parent, int Index)? ResolveTreeDropTarget(Point point, object model) =>
-        ResolveTreeDropLocation(point, model)?.Destination;
-
-    private TreeDropLocation? ResolveTreeDropLocation(Point point, object model)
-    {
-        if (!new Rect(0, 0, SceneTree.ActualWidth, SceneTree.ActualHeight).Contains(point))
-        {
-            return null;
-        }
-
-        foreach (var row in FindVisuals(SceneTree).OfType<TreeViewItem>())
-        {
-            if (row.ActualWidth <= 0 || row.ActualHeight <= 0
-                || SceneTree.ItemFromContainer(row) is not SceneTreeItem target)
-            {
-                continue;
-            }
-
-            var bounds = row.TransformToVisual(SceneTree)
-                .TransformBounds(new Rect(0, 0, row.ActualWidth, row.ActualHeight));
-            if (bounds.Contains(point))
-            {
-                var ratio = (point.Y - bounds.Y) / bounds.Height;
-                var region = target.Model is SceneSettings ? TreeDropRegion.Inside : GetTreeDropRegion(target, ratio);
-                return ResolveTreeDropTarget(target, model, region) is { } destination
-                    ? new TreeDropLocation(destination, target, region, bounds)
-                    : null;
-            }
-        }
-
-        return null;
-    }
-
-    private readonly record struct TreeDropLocation(
-        (SceneTreeItem Parent, int Index) Destination,
-        SceneTreeItem Target,
-        TreeDropRegion Region,
-        Rect Bounds);
-
-    private static IEnumerable<FrameworkElement> FindVisuals(DependencyObject parent)
-    {
-        for (var index = 0; index < VisualTreeHelper.GetChildrenCount(parent); index++)
-        {
-            var child = VisualTreeHelper.GetChild(parent, index);
-            if (child is FrameworkElement element)
-            {
-                yield return element;
-            }
-
-            foreach (var descendant in FindVisuals(child))
-            {
-                yield return descendant;
-            }
-        }
-    }
-
-    private void OnAddComponentDoubleTapped(object sender, DoubleTappedRoutedEventArgs args)
-    {
-        var info = FindData<ComponentRegisterInfo>(args.OriginalSource as DependencyObject);
-        if (!_loaded || info == null || !ViewModel.AddComponentCommand.CanExecute(info))
-        {
-            return;
-        }
-
-        TryAction(() => ViewModel.AddComponentCommand.Execute(info));
-        args.Handled = true;
-    }
-
-    private void OnLibraryDragItemsStarting(object sender, DragItemsStartingEventArgs args)
-    {
-        var info = args.Items.OfType<ComponentRegisterInfo>().FirstOrDefault();
-        if (info == null)
-        {
-            args.Cancel = true;
-            return;
-        }
-
-        _draggedLibraryItem = info;
-        _draggedTreeItem = null;
-        args.Data.SetText(SceneDragDataFormat);
-        args.Data.RequestedOperation = DataPackageOperation.Copy;
-    }
-
-    private void OnTreePointerPressed(object sender, PointerRoutedEventArgs args)
-    {
-        var point = args.GetCurrentPoint(SceneTree);
-        if (!_loaded
-            || args.Pointer.PointerDeviceType == PointerDeviceType.Touch
-            || !point.Properties.IsLeftButtonPressed
-            || FindParent<ButtonBase>(args.OriginalSource as DependencyObject) != null
-            || FindParent<TreeViewItem>(args.OriginalSource as DependencyObject) is not { } row
-            || SceneTree.ItemFromContainer(row) is not SceneTreeItem { Model: ComponentSettings or LayerSettings } item)
-        {
-            return;
-        }
-
-        _pressedTreeItem = item;
-        _treePointer = args.Pointer;
-        _treePressPoint = point.Position;
-    }
-
-    private void OnTreePointerMoved(object sender, PointerRoutedEventArgs args)
-    {
-        if (_treePointer?.PointerId != args.Pointer.PointerId || _pressedTreeItem is not { } item)
-        {
-            return;
-        }
-
-        var point = args.GetCurrentPoint(SceneTree);
+        var point = args.GetCurrentPoint(PageRoot);
         if (!point.Properties.IsLeftButtonPressed)
         {
-            ClearTreePointer();
+            ClearDragPayload();
             return;
         }
 
-        const double dragThreshold = 4;
-        if (_draggedTreeItem == null)
+        if (!TryGetDraggedModel(out var model))
         {
-            if (Math.Abs(point.Position.X - _treePressPoint.X) < dragThreshold
-                && Math.Abs(point.Position.Y - _treePressPoint.Y) < dragThreshold)
+            const double dragThreshold = 4;
+            if (Math.Abs(point.Position.X - press.Origin.X) < dragThreshold
+                && Math.Abs(point.Position.Y - press.Origin.Y) < dragThreshold)
             {
                 return;
             }
 
-            _draggedTreeItem = item;
-            SetHoveredTreeItem(null);
-            ViewModel.Select(item.Model);
+            press.Start();
+            if (!TryGetDraggedModel(out model))
+            {
+                ClearDragPayload();
+                return;
+            }
             CapturePointer(args.Pointer);
         }
 
-        var target = ResolveTreeDropLocation(point.Position, item.Model);
-        TreeDropIndicator.Visibility = Visibility.Collapsed;
-        var caption = "无法放置";
-        if (target is { } location)
+        args.Handled = true;
+        var caption = ComponentPanels.IsOpen("omls.tree") ? ActiveTree?.PreviewPointerDrop(args, model) : null;
+        if (caption == null && ResolveCanvasDrop(args.GetCurrentPoint(SceneViewport).Position, model) is { } target)
         {
-            ShowTreeDropIndicator(location);
-            caption = GetTreeDropCaption(location);
-        }
-        else if (!new Rect(0, 0, SceneTree.ActualWidth, SceneTree.ActualHeight).Contains(point.Position)
-            && ResolveCanvasDrop(args.GetCurrentPoint(SceneViewport).Position, item.Model) is { } canvasTarget)
-        {
-            caption = $"放入 {canvasTarget.Parent.Title}";
+            caption = $"放入 {target.Parent.Title}";
         }
 
-        var pointer = args.GetCurrentPoint(PageRoot).Position;
+        ShowComponentDragHint(point.Position, caption ?? "无法放置");
+    }
+
+    private void OnComponentPointerReleased(object sender, PointerRoutedEventArgs args)
+    {
+        if (_componentPress?.Pointer.PointerId != args.Pointer.PointerId)
+        {
+            return;
+        }
+
+        if (!TryGetDraggedModel(out var model))
+        {
+            _componentPress = null;
+            return;
+        }
+
+        args.Handled = true;
+        try
+        {
+            if (ComponentPanels.IsOpen("omls.tree") && ActiveTree?.TryPointerDrop(args, model) == true)
+            {
+                return;
+            }
+
+            if (DropOnCanvas(args.GetCurrentPoint(SceneViewport).Position, model))
+            {
+                FinishPanelDrop(SceneViewport);
+            }
+        }
+        finally
+        {
+            ClearDragPayload();
+        }
+    }
+
+    private void ShowComponentDragHint(Point pointer, string caption)
+    {
         const double offset = 14;
         TreeDragHint.Content = caption;
         TreeDragHint.Measure(new Size(PageRoot.ActualWidth, PageRoot.ActualHeight));
@@ -1218,68 +1041,11 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
         TreeDragHintPopup.IsOpen = true;
     }
 
-    private static string GetTreeDropCaption(TreeDropLocation location) => location.Region switch
+    private void OnComponentPointerCanceled(object sender, PointerRoutedEventArgs args)
     {
-        TreeDropRegion.Before => $"移到 {location.Target.Title} 前面",
-        TreeDropRegion.After => $"移到 {location.Target.Title} 后面",
-        _ => $"放入 {location.Destination.Parent.Title}"
-    };
-
-    private void ShowTreeDropIndicator(TreeDropLocation location)
-    {
-        var transform = SceneTree.TransformToVisual(PageRoot);
-        var row = transform.TransformBounds(location.Bounds);
-        var viewport = transform.TransformBounds(new Rect(0, 0, SceneTree.ActualWidth, SceneTree.ActualHeight));
-        var top = Math.Max(row.Top, viewport.Top);
-        var bottom = Math.Min(row.Bottom, viewport.Bottom);
-        var inside = location.Region == TreeDropRegion.Inside;
-        TreeDropIndicator.BorderThickness = inside ? new Thickness(2) : new Thickness(0, 2, 0, 0);
-        TreeDropIndicator.Width = row.Width;
-        TreeDropIndicator.Height = inside ? bottom - top : 2;
-        Canvas.SetLeft(TreeDropIndicator, row.X);
-        Canvas.SetTop(TreeDropIndicator, location.Region == TreeDropRegion.After ? bottom - 2 : top);
-        TreeDropIndicator.Visibility = Visibility.Visible;
-    }
-
-    private void OnTreePointerReleased(object sender, PointerRoutedEventArgs args)
-    {
-        if (_treePointer?.PointerId != args.Pointer.PointerId)
+        if (_componentPress?.Pointer.PointerId == args.Pointer.PointerId)
         {
-            return;
-        }
-
-        try
-        {
-            if (_draggedTreeItem is not { } item)
-            {
-                return;
-            }
-
-            args.Handled = true;
-            var point = args.GetCurrentPoint(SceneTree).Position;
-            if (new Rect(0, 0, SceneTree.ActualWidth, SceneTree.ActualHeight).Contains(point))
-            {
-                if (ResolveTreeDropTarget(point, item.Model) is { } target)
-                {
-                    CommitTreeDrop(target);
-                }
-            }
-            else
-            {
-                DropOnCanvas(args.GetCurrentPoint(SceneViewport).Position, item.Model);
-            }
-        }
-        finally
-        {
-            ClearTreePointer();
-        }
-    }
-
-    private void OnTreePointerCanceled(object sender, PointerRoutedEventArgs args)
-    {
-        if (_treePointer?.PointerId == args.Pointer.PointerId)
-        {
-            ClearTreePointer();
+            ClearDragPayload();
         }
     }
 
@@ -1288,235 +1054,47 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
         var point = args.GetCurrentPoint(this).Position;
         if (!new Rect(0, 0, ActualWidth, ActualHeight).Contains(point))
         {
-            OnTreePointerCanceled(sender, args);
+            OnComponentPointerCanceled(sender, args);
         }
     }
 
-    private void OnTreePointerCaptureLost(object sender, PointerRoutedEventArgs args)
+    private void OnComponentPointerCaptureLost(object sender, PointerRoutedEventArgs args)
     {
-        if (ReferenceEquals(args.OriginalSource, this))
+        if (ReferenceEquals(args.OriginalSource, this) && args.Pointer.IsInContact)
         {
-            OnTreePointerCanceled(sender, args);
+            OnComponentPointerCanceled(sender, args);
         }
     }
 
-    private void ClearTreePointer()
+    internal void ClearDragPayload()
     {
-        var pointer = _treePointer;
-        _treePointer = null;
-        _pressedTreeItem = null;
-        _draggedTreeItem = null;
-        SetHoveredTreeItem(null);
-        TreeDropIndicator.Visibility = Visibility.Collapsed;
-        TreeDragHintPopup.IsOpen = false;
-        if (pointer != null)
+        var press = _componentPress;
+        _componentPress = null;
+        ActiveTree?.ClearTreePointer();
+        ActiveLibrary?.ClearDrag();
+        if (press is { } drag)
         {
-            ReleasePointerCapture(pointer);
+            TreeDragHintPopup.IsOpen = false;
+            ReleasePointerCapture(drag.Pointer);
         }
-    }
-
-    private void SetHoveredTreeItem(SceneTreeItem? item)
-    {
-        if (ReferenceEquals(_hoveredTreeItem, item))
-        {
-            return;
-        }
-
-        if (_hoveredTreeItem != null)
-        {
-            _hoveredTreeItem.IsPointerOver = false;
-        }
-
-        _hoveredTreeItem = item;
-        if (_hoveredTreeItem != null)
-        {
-            _hoveredTreeItem.IsPointerOver = true;
-        }
-    }
-
-    private SceneTreeItem? ResolveTreeItem(object sender)
-    {
-        if (sender is not TreeViewItem row)
-        {
-            return null;
-        }
-
-        try
-        {
-            if (SceneTree.ItemFromContainer(row) is SceneTreeItem item)
-            {
-                return item;
-            }
-        }
-        catch
-        {
-        }
-
-        return row.DataContext as SceneTreeItem;
-    }
-
-    private void OnTreeItemPointerEntered(object sender, PointerRoutedEventArgs args)
-    {
-        if (!_loaded || _draggedTreeItem != null)
-        {
-            return;
-        }
-
-        if (ResolveTreeItem(sender) is { } item)
-        {
-            SetHoveredTreeItem(item);
-        }
-    }
-
-    private void OnTreeItemPointerExited(object sender, PointerRoutedEventArgs args)
-    {
-        if (ResolveTreeItem(sender) is { } item && ReferenceEquals(_hoveredTreeItem, item))
-        {
-            SetHoveredTreeItem(null);
-        }
-    }
-
-    private void OnTreeItemUnloaded(object sender, RoutedEventArgs args)
-    {
-        if (sender is TreeViewItem row && ReferenceEquals(_hoveredTreeItem, row.DataContext))
-        {
-            SetHoveredTreeItem(null);
-        }
-    }
-
-    private void OnSceneTreePointerExited(object sender, PointerRoutedEventArgs args) => SetHoveredTreeItem(null);
-
-    private void OnTreeActionDoubleTapped(object sender, DoubleTappedRoutedEventArgs args) => args.Handled = true;
-
-    private void OnDragItemsCompleted(ListViewBase sender, DragItemsCompletedEventArgs args) => ClearDragPayload();
-
-    private void ClearDragPayload()
-    {
-        _draggedTreeItem = null;
-        TreeDropIndicator.Visibility = Visibility.Collapsed;
-        _draggedLibraryItem = null;
     }
 
     private void OnAddLayerClick(object sender, RoutedEventArgs args) => TryAction(ViewModel.AddLayer);
     private void RefreshInspector()
     {
-        if (_updatingInspector)
+        if (ViewModel.ShowComponents && ComponentPanels.IsOpen("omls.inspector"))
         {
-            _inspectorAgain = true;
-            return;
-        }
-
-        _updatingInspector = true;
-        try
-        {
-            do
-            {
-                _inspectorAgain = false;
-                var model = ViewModel.SelectedModel;
-                var previous = ViewModel.InspectorSections.ToArray();
-                List<InspectorSection> desired = [];
-                if (model is ComponentSettings component)
-                {
-                    var info = ViewModel.Library.FirstOrDefault(entry => entry.Id == component.Id);
-                    var title = info == null || component.HasMissingSettings ? $"缺少插件 · {component.Id}" : info.Name;
-                    var existing = previous.FirstOrDefault(section => section.Feature == null && ReferenceEquals(section.Model, component) && ReferenceEquals(section.Settings, component.Settings) && section.Title == title);
-                    if (existing != null)
-                    {
-                        desired.Add(existing);
-                    }
-                    else
-                    {
-                        var editor = _components.CreateSettingsControl(component);
-                        desired.Add(new InspectorSection(title, editor, component, component.Settings));
-                    }
-                }
-                else if (model is LayerSettings layer)
-                {
-                    desired.Add(previous.FirstOrDefault(section => section.Feature == null && ReferenceEquals(section.Model, layer)) ?? new InspectorSection("图层布局", null, layer, layer));
-                }
-
-                if (model is IFeatureContainer container)
-                {
-                    foreach (var feature in container.Features.ToArray())
-                    {
-                        var metadata = _featureRegistry.Find(feature.Id);
-                        var title = metadata == null || feature.HasMissingSettings ? $"缺少插件 · {feature.Id}" : metadata.Name;
-                        var existing = previous.FirstOrDefault(section => ReferenceEquals(section.Model, model) && ReferenceEquals(section.Feature, feature) && ReferenceEquals(section.Settings, feature.Settings) && section.Title == title);
-                        if (existing != null)
-                        {
-                            desired.Add(existing);
-                        }
-                        else
-                        {
-                            var editor = _features.CreateSettingsControl(feature);
-                            desired.Add(new InspectorSection(title, editor, model, feature.Settings, container, feature));
-                        }
-                    }
-                }
-
-                if (!ReferenceEquals(model, ViewModel.SelectedModel))
-                {
-                    _inspectorAgain = true;
-                    continue;
-                }
-
-                foreach (var removed in ViewModel.InspectorSections.Where(section => !desired.Contains(section)).ToArray())
-                {
-                    if (removed.Editor is FeatureSettingsControlBase featureEditor)
-                    {
-                        featureEditor.TargetElement = null;
-                    }
-                    if (removed.Editor is ISceneBlobContextTarget blobTarget)
-                    {
-                        blobTarget.BlobUriConverter = null;
-                    }
-                    removed.Dispose();
-                    ViewModel.InspectorSections.Remove(removed);
-                }
-
-                for (var index = 0; index < desired.Count; index++)
-                {
-                    var current = ViewModel.InspectorSections.IndexOf(desired[index]);
-                    if (current < 0)
-                    {
-                        ViewModel.InspectorSections.Insert(index, desired[index]);
-                    }
-                    else if (current != index)
-                    {
-                        ViewModel.InspectorSections.Move(current, index);
-                    }
-                }
-            }
-            while (_inspectorAgain);
-        }
-        catch (Exception exception)
-        {
-            foreach (var section in ViewModel.InspectorSections)
-            {
-                if (section.Editor is FeatureSettingsControlBase featureEditor)
-                {
-                    featureEditor.TargetElement = null;
-                }
-                if (section.Editor is ISceneBlobContextTarget blobTarget)
-                {
-                    blobTarget.BlobUriConverter = null;
-                }
-                section.Dispose();
-            }
-            ViewModel.InspectorSections.Clear();
-            ShowError(exception);
-        }
-        finally
-        {
-            _updatingInspector = false;
-            RefreshFeatureEditorTargets();
+            ActiveInspector?.RefreshInspector();
         }
     }
 
-    private void RefreshFeatureEditorTargets()
+    private IReadOnlyList<InspectorSection> InspectorSections => ActiveInspector is { } panel ? panel.Sections : [];
+
+    internal void RefreshFeatureEditorTargets()
     {
         FrameworkElement? presenter = null;
-        if (_loaded && ViewModel.ShowComponents && ViewModel.InspectorSections.Any(section =>
+        var inspect = _loaded && ViewModel.ShowComponents && ComponentPanels.IsOpen("omls.inspector");
+        if (inspect && InspectorSections.Any(section =>
             section.Editor is FeatureSettingsControlBase && ReferenceEquals(section.Model, ViewModel.SelectedModel)))
         {
             presenter = ReferenceEquals(ViewModel.SelectedModel, ViewModel.Scene)
@@ -1540,7 +1118,7 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
 
         var selectedVisible = ViewModel.SelectedItem is not { IsEffectivelyHidden: true };
         var featureTarget = BackgroundFeature.ResolveBackgroundTarget(presenter);
-        foreach (var section in ViewModel.InspectorSections)
+        foreach (var section in InspectorSections)
         {
             if (section.Editor is FeatureSettingsControlBase editor)
             {
@@ -1563,7 +1141,7 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
             }
             else if (section.Editor is ISceneBlobContextTarget blobTarget)
             {
-                var blobContext = _loaded && ReferenceEquals(section.Model, ViewModel.SelectedModel)
+                var blobContext = inspect && ReferenceEquals(section.Model, ViewModel.SelectedModel)
                     ? EditorPresenter.BlobUriConverter
                     : null;
                 if (!ReferenceEquals(blobTarget.BlobUriConverter, blobContext))
@@ -1574,10 +1152,10 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
         }
 
         TransformSettingsControl? activeTransformControl = null;
-        if (_loaded && ViewModel.ShowComponents
+        if (inspect
             && ViewModel.SelectedItem is { Model: ComponentSettings, IsEffectivelyVisible: true, IsEffectivelyLocked: false })
         {
-            foreach (var section in ViewModel.InspectorSections)
+            foreach (var section in InspectorSections)
             {
                 if (section.Editor is not TransformSettingsControl control || !section.IsFeatureEnabled
                     || !ReferenceEquals(section.Model, ViewModel.SelectedModel))
@@ -1624,7 +1202,7 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
     {
         if (!_loaded || _dragPointer != null || FindParent<TransformSettingsControl>(source) is not { } editor
             || ReferenceEquals(editor, _lastTransformControl)
-            || !ViewModel.InspectorSections.Any(section => ReferenceEquals(section.Editor, editor)
+            || !InspectorSections.Any(section => ReferenceEquals(section.Editor, editor)
                 && section.IsFeatureEnabled && ReferenceEquals(section.Model, ViewModel.SelectedModel)))
         {
             return;
@@ -1661,65 +1239,6 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
 
     private void OnFeatureDecoratorsChanged(object? sender, EventArgs args) => RefreshFeatureEditorTargets();
 
-    private void OnAddFeatureMenuOpening(object sender, object args)
-    {
-        if (sender is not MenuFlyout menu)
-        {
-            return;
-        }
-
-        _featureTarget = ViewModel.SelectedModel as IFeatureContainer;
-        menu.Items.Clear();
-        if (_featureTarget == null)
-        {
-            menu.Items.Add((MenuFlyoutItem)Resources["NoAvailableFeaturesMenuItem"]);
-            return;
-        }
-
-        var target = ViewModel.SelectedModel switch
-        {
-            ComponentSettings => typeof(ComponentPresenter),
-            LayerSettings => typeof(LayerPresenter),
-            _ => typeof(ScenePresenter)
-        };
-        var template = (DataTemplate)Resources["AddFeatureMenuItemTemplate"];
-        foreach (var info in _featureRegistry.Registered.Where(info =>
-            info.CanAttach(target, _featureTarget) && _featureTarget.Features.All(feature => feature.Id != info.Id)))
-        {
-            var item = (MenuFlyoutItem)template.LoadContent();
-            item.DataContext = info;
-            menu.Items.Add(item);
-        }
-
-        if (menu.Items.Count == 0)
-        {
-            menu.Items.Add((MenuFlyoutItem)Resources["NoAvailableFeaturesMenuItem"]);
-        }
-    }
-
-    private void OnAddFeatureClick(object sender, RoutedEventArgs args)
-    {
-        if (sender is not FrameworkElement { DataContext: FeatureRegisterInfo info } || _featureTarget == null || !ReferenceEquals(_featureTarget, ViewModel.SelectedModel)
-            || _featureTarget.Features.Any(feature => feature.Id == info.Id))
-        {
-            return;
-        }
-
-        TryAction(() =>
-        {
-            var feature = new FeatureInfo
-            {
-                Id = info.Id
-            };
-            if (info.ClientSettingsType != null)
-            {
-                feature.GetSettingsOrCreate(info.ClientSettingsType);
-            }
-
-            _featureTarget.Features.Add(feature);
-        });
-    }
-
     private void OnVideoBlobPicked(object? sender, string fileName)
     {
         if (_loaded && ViewModel.Scene is { } scene)
@@ -1728,18 +1247,6 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
             scene.Background.Mode = BackgroundMode.Video;
             this.ShowSuccessToast($"已设置视频背景：{fileName}");
         }
-    }
-
-    private void OnTreeRightTapped(object sender, RightTappedRoutedEventArgs args)
-    {
-        var item = FindData<SceneTreeItem>(args.OriginalSource as DependencyObject);
-        if (item != null)
-        {
-            ViewModel.Select(item.Model);
-        }
-
-        GetContextMenu("TreeContextMenu").ShowAt(SceneTree, args.GetPosition(SceneTree));
-        args.Handled = true;
     }
 
     private async void OnRenameSelectionClick(object sender, RoutedEventArgs args)
@@ -1800,7 +1307,7 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
         ViewModel.DialogNameError = "名称不能为空";
     }
 
-    private MenuFlyout GetContextMenu(string resourceKey)
+    internal MenuFlyout GetContextMenu(string resourceKey)
     {
         var menu = (MenuFlyout)Resources[resourceKey];
         foreach (var item in menu.Items)
@@ -2633,7 +2140,7 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
         }
 
         args.AcceptedOperation = DataPackageOperation.Copy;
-        args.DragUIOverride.Caption = _draggedLibraryItem?.Name ?? _draggedTreeItem?.Title ?? "";
+        args.DragUIOverride.Caption = DraggedLibraryItem?.Name ?? DraggedTreeItem?.Title ?? "";
         args.Handled = true;
     }
 
@@ -2641,7 +2148,7 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
     {
         if (IsFileDrag(args))
         {
-            OnMediaFileDrop(SceneViewport, args);
+            OnMediaFileDrop(args);
             return;
         }
 
@@ -2664,24 +2171,26 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
             return false;
         }
 
-        var excluded = ReferenceEquals(_draggedTreeItem?.Parent, target.Parent) ? _draggedTreeItem?.Model : null;
+        var excluded = ReferenceEquals(DraggedTreeItem?.Parent, target.Parent) ? DraggedTreeItem?.Model : null;
         if (ToPanelPoint(target.Panel, point) is not { } panelPoint)
         {
             return false;
         }
 
         var index = GetInsertionIndex(target.Panel, panelPoint, excluded);
+        var committed = false;
         TryAction(() =>
         {
             ComponentSettings? component = null;
-            if (_draggedLibraryItem is { } info)
+            if (DraggedLibraryItem is { } info)
             {
                 component = ViewModel.AddComponent(info, target.Parent, index);
             }
-            else if (_draggedTreeItem is { } item)
+            else if (DraggedTreeItem is { } item)
             {
                 if (MoveItemToCanvas(item, target, index))
                 {
+                    committed = true;
                     component = item.Model as ComponentSettings;
                 }
             }
@@ -2689,9 +2198,10 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
             if (component != null)
             {
                 ApplyCanvasDropPosition(component, target.Panel, panelPoint);
+                committed = true;
             }
         });
-        return true;
+        return committed;
     }
 
     private void ApplyCanvasDropPosition(ComponentSettings component, Panel panel, Point point)
@@ -2736,15 +2246,15 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
         }
     }
 
-    private bool TryGetDraggedModel(out object model)
+    internal bool TryGetDraggedModel(out object model)
     {
-        if (_draggedTreeItem?.Model is { } treeModel)
+        if (DraggedTreeItem?.Model is { } treeModel)
         {
             model = treeModel;
             return true;
         }
 
-        if (_draggedLibraryItem != null)
+        if (DraggedLibraryItem != null)
         {
             model = LibraryDragPlaceholder;
             return true;
@@ -3210,7 +2720,7 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
         return null;
     }
 
-    private static T? FindParent<T>(DependencyObject? child)
+    internal static T? FindParent<T>(DependencyObject? child)
         where T : DependencyObject
     {
         while (child != null)
@@ -3226,7 +2736,7 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
         return null;
     }
 
-    private static T? FindData<T>(DependencyObject? child)
+    internal static T? FindData<T>(DependencyObject? child)
         where T : class
     {
         while (child != null)
@@ -3259,9 +2769,13 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
             return;
         }
 
-        if (args.VirtualKey == VirtualKey.Escape && _treePointer != null)
+        if (args.VirtualKey == VirtualKey.Escape)
         {
-            ClearTreePointer();
+            ComponentPanels.EndDrag();
+        }
+        if (args.VirtualKey == VirtualKey.Escape && _componentPress != null)
+        {
+            ClearDragPayload();
             args.Handled = true;
             return;
         }
@@ -3310,7 +2824,7 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
         TryAction(() => Frame.Navigate(typeof(ScenePreviewPage), scene.SceneId, new Windows.UI.Xaml.Media.Animation.SuppressNavigationTransitionInfo()));
     }
 
-    private void TryAction(Action action)
+    internal void TryAction(Action action)
     {
         try
         {
@@ -3322,7 +2836,7 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
         }
     }
 
-    private void ShowError(Exception exception) => this.ShowErrorToast("操作未完成", exception);
+    internal void ShowError(Exception exception) => this.ShowErrorToast("操作未完成", exception);
 
     private ToastMessage ShowMessage(string title, string message, InfoBarSeverity severity = InfoBarSeverity.Error)
     {

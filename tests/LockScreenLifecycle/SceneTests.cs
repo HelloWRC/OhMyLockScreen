@@ -28,6 +28,7 @@ using OhMyLockScreen.Shared.Models.FeatureHost;
 using OhMyLockScreen.Shared.Services.Scene;
 using OhMyLockScreen.ViewModels;
 using OhMyLockScreen.Views;
+using OhMyLockScreen.Views.Editor;
 using Windows.ApplicationModel.Activation;
 using Windows.Foundation;
 using Windows.Storage;
@@ -1520,7 +1521,7 @@ internal static class SceneTests
             using var fixture = new Fixture();
             using var editor = fixture.Editor();
             editor.Open(fixture.Service.ActiveSceneId);
-            var page = new SceneEditorPage();
+            var page = new SceneTreePanel();
             page.LoadTree(editor);
             var group = editor.Roots[0].Children[0].Children[0];
             var item = group.Children[1];
@@ -1557,7 +1558,7 @@ internal static class SceneTests
             using var fixture = new Fixture();
             using var editor = fixture.Editor();
             editor.Open(fixture.Service.ActiveSceneId);
-            var page = new SceneEditorPage();
+            var page = new SceneTreePanel();
             page.LoadTree(editor);
             var calls = 0;
             page.QueueTreeAction(() => calls++);
@@ -1577,7 +1578,7 @@ internal static class SceneTests
             var source = layer.Children[0];
             var targetModel = editor.AddComponent(fixture.Registry.Find(ContainerComponent.Id)!, layer, 1)!;
             var target = editor.SelectedItem!;
-            var page = new SceneEditorPage();
+            var page = new SceneTreePanel();
             page.LoadTree(editor);
             var moveAccepted = true;
             ComponentSettings? added = targetModel;
@@ -1709,7 +1710,7 @@ internal static class SceneTests
             var group = layer.Children[0];
             var component = editor.AddComponent(fixture.Registry.Find(TextComponent.Id)!, layer, layer.Children.Count)!;
             var source = editor.FindItem(component)!;
-            var page = new SceneEditorPage();
+            var page = new SceneTreePanel();
             page.LoadTree(editor);
 
             var before = page.ResolveTreeDrop(source, group, 0.1);
@@ -1749,7 +1750,7 @@ internal static class SceneTests
                 Id = "omls.features.appearance.foreground",
                 Settings = new ForegroundFeatureSettings { Foreground = foreground }
             });
-            var page = new SceneEditorPage();
+            var page = new SceneTreePanel();
             page.LoadTree(editor);
 
             Check(page.ResolveTreeDrop(source, leaf, 0.4) == null, "The leaf's upper half changed an unchanged sibling slot.");
@@ -2415,8 +2416,14 @@ internal static class SceneTests
                 "ApplyDropPosition did not ignore disabled grid layout feature (expected row 0, col 0 origin).");
 
             using var plainSection = new InspectorSection("文本", null, component, component.Settings);
-            Check(!plainSection.CanRemove && plainSection.IsFeatureEnabled && plainSection.EditorOpacity == 1.0,
+            Check(plainSection.IsExpanded && !plainSection.CanRemove && plainSection.IsFeatureEnabled && plainSection.EditorOpacity == 1.0,
                 "Non-feature InspectorSection did not default to enabled and full opacity.");
+            using var layoutSection = new InspectorSection("布局", null, component, disabledLayout.Settings, component, disabledLayout);
+            Check(layoutSection.IsExpanded, "The re-enabled layout section should start expanded.");
+            using var gridSection = new InspectorSection("网格布局", null, component, disabledGrid.Settings, component, disabledGrid);
+            Check(!gridSection.IsExpanded && gridSection.EditorOpacity == 0.5
+                && gridSection.HeaderDecorations == Windows.UI.Text.TextDecorations.Strikethrough,
+                "An initially disabled grid feature should be collapsed with a muted, struck-through title.");
 
             var toggleFeature = new FeatureInfo
             {
@@ -2436,20 +2443,38 @@ internal static class SceneTests
                 && featureSection.ToggleEnabledIcon == Icon.Eye && featureSection.ToggleEnabledToolTip == "禁用特性",
                 "Enabled feature section did not report expected initial UI state.");
 
+            Check(featureSection.IsExpanded && featureSection.HeaderDecorations == Windows.UI.Text.TextDecorations.None,
+                "Enabled features should start expanded without strikethrough.");
+            featureSection.IsExpanded = false;
+            Check(!featureSection.IsExpanded && toggleFeature.IsEnabled
+                && changedProps.Contains(nameof(InspectorSection.IsExpanded)),
+                "Manual collapse changed the enabled state.");
+            featureSection.IsExpanded = true;
+            changedProps.Clear();
             featureSection.ToggleEnabledCommand.Execute(null);
-            Check(!toggleFeature.IsEnabled && !featureSection.IsFeatureEnabled && featureSection.EditorOpacity == 0.5
+            Check(!featureSection.IsExpanded && !toggleFeature.IsEnabled && !featureSection.IsFeatureEnabled && featureSection.EditorOpacity == 0.5
+                && featureSection.HeaderDecorations == Windows.UI.Text.TextDecorations.Strikethrough
                 && featureSection.ToggleEnabledIcon == Icon.EyeOff && featureSection.ToggleEnabledToolTip == "启用特性"
+                && changedProps.Contains(nameof(InspectorSection.IsExpanded))
+                && changedProps.Contains(nameof(InspectorSection.HeaderDecorations))
                 && changedProps.Contains(nameof(InspectorSection.IsFeatureEnabled))
                 && changedProps.Contains(nameof(InspectorSection.EditorOpacity))
                 && changedProps.Contains(nameof(InspectorSection.ToggleEnabledIcon))
                 && changedProps.Contains(nameof(InspectorSection.ToggleEnabledToolTip)),
                 "Toggling InspectorSection off did not update feature state, opacity, icon, tooltip, or notifications.");
 
+            featureSection.IsExpanded = true;
+            Check(featureSection.IsExpanded && !toggleFeature.IsEnabled
+                && featureSection.HeaderDecorations == Windows.UI.Text.TextDecorations.Strikethrough,
+                "Manually inspecting a disabled feature should not re-enable it.");
+            featureSection.IsExpanded = false;
             changedProps.Clear();
             toggleFeature.IsEnabled = true;
-            Check(featureSection.IsFeatureEnabled && featureSection.EditorOpacity == 1.0
+            Check(featureSection.IsExpanded && featureSection.IsFeatureEnabled && featureSection.EditorOpacity == 1.0
+                && featureSection.HeaderDecorations == Windows.UI.Text.TextDecorations.None
                 && featureSection.ToggleEnabledIcon == Icon.Eye && featureSection.ToggleEnabledToolTip == "禁用特性"
-                && changedProps.Count == 4,
+                && changedProps.Contains(nameof(InspectorSection.IsExpanded))
+                && changedProps.Contains(nameof(InspectorSection.HeaderDecorations)),
                 "External IsEnabled update did not refresh InspectorSection.");
 
             featureSection.Dispose();
@@ -3620,7 +3645,7 @@ internal static class SceneTests
         }
     }
 
-    private sealed class Fixture : IDisposable
+    internal sealed class Fixture : IDisposable
     {
         internal SettingsService Settings
         {
@@ -3640,6 +3665,7 @@ internal static class SceneTests
         }
 
         private readonly ServiceProvider _provider;
+        internal IServiceProvider Services => _provider;
         internal Fixture(Action<IServiceCollection>? configureServices = null)
         {
             AutoJsonPolymorphicRegistrationHelper.DiscoverAndRegisterForAssembly(typeof(SceneSettings).Assembly);

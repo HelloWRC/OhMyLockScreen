@@ -16,7 +16,15 @@ public sealed class InspectorEditorTemplateSelector : DataTemplateSelector
         get; set;
     }
 
-    protected override DataTemplate SelectTemplateCore(object item) => item is InspectorSection { Model: LayerSettings, Feature: null } ? LayerTemplate! : EditorTemplate!;
+    public DataTemplate? FeatureTemplate { get; set; }
+
+    protected override DataTemplate SelectTemplateCore(object item) => item switch
+    {
+        InspectorSection { Feature: not null } => FeatureTemplate!,
+        InspectorSection { Model: LayerSettings } => LayerTemplate!,
+        _ => EditorTemplate!
+    };
+
     protected override DataTemplate SelectTemplateCore(object item, DependencyObject container)
     {
         return SelectTemplateCore(item);

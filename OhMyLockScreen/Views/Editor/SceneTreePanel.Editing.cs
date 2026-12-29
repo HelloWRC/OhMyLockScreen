@@ -8,9 +8,9 @@ using Windows.UI.Xaml.Controls;
 using Windows.UI.Xaml.Input;
 using TreeViewItem = Microsoft.UI.Xaml.Controls.TreeViewItem;
 
-namespace OhMyLockScreen;
+namespace OhMyLockScreen.Views.Editor;
 
-public sealed partial class SceneEditorPage
+public sealed partial class SceneTreePanel
 {
     private void OnTreePreviewKeyDown(object sender, KeyRoutedEventArgs args)
     {

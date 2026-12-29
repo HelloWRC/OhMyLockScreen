@@ -1,4 +1,25 @@
 // Storage, model editing and routing are tested here; native XAML is verified by the UWP build.
+using FluentIcons.Common;
+using OhMyLockScreen.Shared.Abstractions.Controls;
+using OhMyLockScreen.Shared.Attributes;
+
+namespace Windows.UI.Xaml.Controls
+{
+    public abstract class MenuFlyoutItemBase : Control;
+}
+
+namespace OhMyLockScreen.Views.Editor
+{
+    [EditorPanelInfo("omls.tree", "场景树", Icon.TextBulletListTree, EditorDockGroup.LeftTop, true)]
+    public sealed partial class SceneTreePanel : EditorPanelPageBase;
+
+    [EditorPanelInfo("omls.library", "组件库", Icon.Apps, EditorDockGroup.LeftBottom, true)]
+    public sealed class ComponentLibraryPanel : EditorPanelPageBase;
+
+    [EditorPanelInfo("omls.inspector", "属性", Icon.Options, EditorDockGroup.RightTop, true)]
+    public sealed class InspectorPanel : EditorPanelPageBase;
+}
+
 namespace Windows.UI.Text
 {
     public static class FontWeights

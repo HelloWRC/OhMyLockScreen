@@ -5,6 +5,7 @@ using OhMyLockScreen.Services.Scene;
 using OhMyLockScreen.Shared.Helpers.UI;
 using OhMyLockScreen.Shared.Models.Scene;
 using OhMyLockScreen.ViewModels;
+using OhMyLockScreen.Views.Editor;
 using Windows.ApplicationModel.DataTransfer;
 using Windows.Foundation;
 using Windows.Storage;
@@ -20,7 +21,7 @@ public sealed partial class SceneEditorPage
     {
         if (args.PropertyName == nameof(SceneEditorViewModel.Scene))
         {
-            ClearTreePointer();
+            ClearDragPayload();
             _mediaImportRevision++;
             PreviewImagePicker.InvalidateSelection();
             VideoPicker.InvalidateSelection();
@@ -32,11 +33,11 @@ public sealed partial class SceneEditorPage
     private bool IsCurrentMediaImport(SceneSettings scene, long revision) =>
         _loaded && ReferenceEquals(scene, ViewModel.Scene) && revision == _mediaImportRevision;
 
-    private bool IsFileDrag(DragEventArgs args) =>
-        _draggedLibraryItem == null && _draggedTreeItem == null
+    internal bool IsFileDrag(DragEventArgs args) =>
+        DraggedLibraryItem == null && DraggedTreeItem == null
         && args.DataView.Contains(StandardDataFormats.StorageItems);
 
-    private bool HandleFileDragOver(DragEventArgs args)
+    internal bool HandleFileDragOver(DragEventArgs args)
     {
         if (!IsFileDrag(args))
         {
@@ -50,7 +51,7 @@ public sealed partial class SceneEditorPage
         return true;
     }
 
-    private async void OnMediaFileDrop(object sender, DragEventArgs args)
+    internal async void OnMediaFileDrop(DragEventArgs args, SceneTreePanel? tree = null)
     {
         if (!IsFileDrag(args))
         {
@@ -73,13 +74,12 @@ public sealed partial class SceneEditorPage
         try
         {
             // Resolve once, before awaiting files or selecting newly inserted components.
-            var tree = ReferenceEquals(sender, SceneTree);
             var target = ResolveMediaDropTarget(args, tree);
             var parentModel = target?.Parent.Model ?? ViewModel.GetCanvasLayer(null)?.Model ?? (object)scene;
             var index = target?.Index ?? SceneHierarchyEditing.GetChildren(parentModel)?.Count ?? 0;
-            var dropParent = tree ? null : ViewModel.FindItem(parentModel);
+            var dropParent = tree != null ? null : ViewModel.FindItem(parentModel);
             var dropPanel = dropParent == null ? null : FindLayoutPanel(dropParent);
-            if (!tree && ReferenceEquals(parentModel, scene))
+            if (tree == null && ReferenceEquals(parentModel, scene))
             {
                 // A newly created first layer fills the canvas stage and has no realized panel yet.
                 dropPanel = CanvasStage;
@@ -150,11 +150,11 @@ public sealed partial class SceneEditorPage
         }
     }
 
-    private (SceneTreeItem Parent, int Index)? ResolveMediaDropTarget(DragEventArgs args, bool tree)
+    private (SceneTreeItem Parent, int Index)? ResolveMediaDropTarget(DragEventArgs args, SceneTreePanel? tree)
     {
-        if (tree)
+        if (tree != null)
         {
-            return ResolveTreeDropTarget(args.GetPosition(SceneTree), LibraryDragPlaceholder);
+            return tree.ResolveMediaDropTarget(args, LibraryDragPlaceholder);
         }
 
         var canvasPoint = args.GetPosition(SceneViewport);

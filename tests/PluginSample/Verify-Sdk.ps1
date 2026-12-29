@@ -112,10 +112,15 @@ function Test-PluginPackage([string] $Id) {
     & $makepri dump /if (Join-Path $bin 'Week.pri') /of $dump /o | Out-Null
     if ($LASTEXITCODE -ne 0) { throw '无法读取示例 PRI。' }
     $xml = Get-Content -LiteralPath $dump -Raw
-    $generated = Get-Content -LiteralPath (Join-Path $obj 'WeekComponent.g.i.cs') -Raw
-    if (!$xml.Contains("ms-resource://$Id/Files/Week/Themes/Generic.xbf") -or
-        !$generated.Contains("ms-appx://$Id/Week/WeekComponent.xaml")) {
+    if (!$xml.Contains("ms-resource://$Id/Files/Week/Themes/Generic.xbf")) {
         throw "资源映射未更新为 $Id。"
+    }
+    foreach ($page in 'WeekComponent', 'WeekEditorPanel') {
+        $generated = Get-Content -LiteralPath (Join-Path $obj "$page.g.i.cs") -Raw
+        if (!$xml.Contains("ms-resource://$Id/Files/Week/$page.xbf") -or
+            !$generated.Contains("ms-appx://$Id/Week/$page.xaml")) {
+            throw "$page 资源映射未更新为 $Id。"
+        }
     }
 }
 

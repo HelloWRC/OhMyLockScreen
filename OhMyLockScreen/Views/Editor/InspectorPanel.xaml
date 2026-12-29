@@ -1,0 +1,191 @@
+<controls:EditorPanelPageBase
+    x:Class="OhMyLockScreen.Views.Editor.InspectorPanel"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:OhMyLockScreen.Shared.Abstractions.Controls"
+    xmlns:editor="using:OhMyLockScreen.Controls.Editor"
+    xmlns:icons="using:FluentIcons.Uwp"
+    xmlns:muxc="using:Microsoft.UI.Xaml.Controls"
+    xmlns:ui="using:OhMyLockScreen.Shared.Controls.UI"
+    xmlns:vm="using:OhMyLockScreen.ViewModels"
+    Header="{x:Bind FormatHeader(ViewModel.SelectedItem.Title), Mode=OneWay}"
+    ui:BrushEditControl.IsDismissBoundary="True">
+    <controls:EditorPanelPageBase.Resources>
+        <DataTemplate x:Key="AddFeatureMenuItemTemplate">
+            <MenuFlyoutItem Text="{Binding Name}" Click="OnAddFeatureClick" />
+        </DataTemplate>
+        <MenuFlyoutItem x:Key="NoAvailableFeaturesMenuItem" Text="没有可添加的特性" IsEnabled="False" />
+        <DataTemplate x:Key="LayerInspectorTemplate">
+            <editor:LayoutPanelSettingsControl Model="{Binding Model}" />
+        </DataTemplate>
+        <DataTemplate x:Key="RegisteredInspectorTemplate">
+            <ContentControl Content="{Binding Editor}" HorizontalContentAlignment="Stretch" />
+        </DataTemplate>
+        <ControlTemplate x:Key="InspectorExpanderTemplate" TargetType="muxc:Expander">
+            <Grid>
+                <VisualStateManager.VisualStateGroups>
+                    <VisualStateGroup x:Name="ExpandStates">
+                        <VisualStateGroup.Transitions>
+                            <VisualTransition From="CollapseUp" To="ExpandDown" GeneratedDuration="0:0:0.333">
+                                <VisualTransition.GeneratedEasingFunction>
+                                    <CubicEase EasingMode="EaseOut" />
+                                </VisualTransition.GeneratedEasingFunction>
+                                <Storyboard>
+                                    <ObjectAnimationUsingKeyFrames Storyboard.TargetName="ExpanderContent" Storyboard.TargetProperty="Visibility">
+                                        <DiscreteObjectKeyFrame KeyTime="0" Value="Visible" />
+                                    </ObjectAnimationUsingKeyFrames>
+                                    <DoubleAnimationUsingKeyFrames
+                                        Storyboard.TargetName="ExpanderContent"
+                                        Storyboard.TargetProperty="(UIElement.RenderTransform).(CompositeTransform.TranslateY)">
+                                        <DiscreteDoubleKeyFrame
+                                            KeyTime="0"
+                                            Value="{Binding TemplateSettings.NegativeContentHeight, RelativeSource={RelativeSource TemplatedParent}}" />
+                                        <SplineDoubleKeyFrame KeyTime="0:0:0.333" Value="0" KeySpline="0,0 0,1" />
+                                    </DoubleAnimationUsingKeyFrames>
+                                </Storyboard>
+                            </VisualTransition>
+                            <VisualTransition From="ExpandDown" To="CollapseUp" GeneratedDuration="0:0:0.167">
+                                <VisualTransition.GeneratedEasingFunction>
+                                    <CubicEase EasingMode="EaseOut" />
+                                </VisualTransition.GeneratedEasingFunction>
+                                <Storyboard>
+                                    <DoubleAnimationUsingKeyFrames
+                                        Storyboard.TargetName="ExpanderContent"
+                                        Storyboard.TargetProperty="(UIElement.RenderTransform).(CompositeTransform.TranslateY)">
+                                        <SplineDoubleKeyFrame
+                                            KeyTime="0:0:0.167"
+                                            KeySpline="1,1 0,1"
+                                            Value="{Binding TemplateSettings.NegativeContentHeight, RelativeSource={RelativeSource TemplatedParent}}" />
+                                    </DoubleAnimationUsingKeyFrames>
+                                </Storyboard>
+                            </VisualTransition>
+                        </VisualStateGroup.Transitions>
+                        <VisualState x:Name="ExpandDown">
+                            <VisualState.Setters>
+                                <Setter Target="ChevronRotation.Angle" Value="90" />
+                            </VisualState.Setters>
+                        </VisualState>
+                        <VisualState x:Name="CollapseUp">
+                            <VisualState.Setters>
+                                <Setter Target="ExpanderContent.Visibility" Value="Collapsed" />
+                                <Setter Target="ChevronRotation.Angle" Value="0" />
+                            </VisualState.Setters>
+                        </VisualState>
+                    </VisualStateGroup>
+                </VisualStateManager.VisualStateGroups>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+                <Grid
+                    Height="38"
+                    BorderThickness="0,1,0,0"
+                    BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <!-- WinUI 根据此 AutomationId 从子节点中排除标题按钮，避免自动化树回指 Expander。 -->
+                    <ToggleButton
+                        x:Name="ExpanderHeader"
+                        AutomationProperties.AutomationId="ExpanderToggleButton"
+                        Style="{StaticResource TransparentToggleButton}"
+                        HorizontalAlignment="Stretch"
+                        VerticalAlignment="Stretch"
+                        HorizontalContentAlignment="Stretch"
+                        Padding="14,0,4,0"
+                        IsEnabled="{Binding CanExpand}"
+                        IsChecked="{Binding IsExpanded, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}"
+                        AutomationProperties.Name="{Binding Title}">
+                        <Grid ColumnSpacing="9" Opacity="{Binding EditorOpacity}">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="12" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <icons:FluentIcon
+                                Icon="ChevronRight"
+                                FontSize="12"
+                                RenderTransformOrigin="0.5,0.5"
+                                Visibility="{Binding CanExpand, Converter={StaticResource BooleanVisibilityConverter}}">
+                                <icons:FluentIcon.RenderTransform>
+                                    <RotateTransform x:Name="ChevronRotation" />
+                                </icons:FluentIcon.RenderTransform>
+                            </icons:FluentIcon>
+                            <TextBlock
+                                Grid.Column="1"
+                                Text="{Binding Title}"
+                                TextDecorations="{Binding HeaderDecorations}"
+                                FontWeight="Bold"
+                                TextTrimming="CharacterEllipsis"
+                                VerticalAlignment="Center"
+                                ToolTipService.ToolTip="{Binding Title}" />
+                        </Grid>
+                    </ToggleButton>
+                    <Button
+                        Grid.Column="1"
+                        Style="{StaticResource EditorTransparentIconButtonStyle}"
+                        Command="{Binding ToggleEnabledCommand}"
+                        ToolTipService.ToolTip="{Binding ToggleEnabledToolTip}"
+                        AutomationProperties.Name="{Binding ToggleEnabledToolTip}">
+                        <icons:FluentIcon Icon="{Binding ToggleEnabledIcon}" FontSize="14" />
+                    </Button>
+                    <Button
+                        Grid.Column="2"
+                        Style="{StaticResource EditorTransparentIconButtonStyle}"
+                        Command="{Binding RemoveCommand}"
+                        ToolTipService.ToolTip="移除特性"
+                        AutomationProperties.Name="移除特性">
+                        <icons:FluentIcon Icon="Dismiss" FontSize="12" />
+                    </Button>
+                </Grid>
+                <!-- WinUI 通过这两个模板部件裁剪内容并更新 TemplateSettings.NegativeContentHeight。 -->
+                <Border x:Name="ExpanderContentClip" Grid.Row="1">
+                    <Border x:Name="ExpanderContent" Opacity="{Binding EditorOpacity}">
+                        <Border.RenderTransform>
+                            <CompositeTransform />
+                        </Border.RenderTransform>
+                        <ContentPresenter
+                            HorizontalContentAlignment="Stretch"
+                            Content="{TemplateBinding Content}" />
+                    </Border>
+                </Border>
+            </Grid>
+        </ControlTemplate>
+        <DataTemplate x:Key="FeatureInspectorTemplate" x:DataType="vm:InspectorSection">
+            <muxc:Expander
+                MinWidth="0"
+                MinHeight="0"
+                HorizontalAlignment="Stretch"
+                Template="{StaticResource InspectorExpanderTemplate}"
+                AutomationProperties.Name="{x:Bind Title}"
+                IsExpanded="{x:Bind IsExpanded, Mode=TwoWay}"
+                Content="{x:Bind Editor}" />
+        </DataTemplate>
+        <editor:InspectorEditorTemplateSelector
+            x:Key="InspectorEditorTemplateSelector"
+            LayerTemplate="{StaticResource LayerInspectorTemplate}"
+            FeatureTemplate="{StaticResource FeatureInspectorTemplate}"
+            EditorTemplate="{StaticResource RegisteredInspectorTemplate}" />
+    </controls:EditorPanelPageBase.Resources>
+
+    <ScrollViewer
+        HorizontalScrollBarVisibility="Disabled"
+        VerticalScrollBarVisibility="Auto"
+        HorizontalContentAlignment="Stretch">
+        <StackPanel Padding="0,0,0,16">
+            <ItemsControl
+                ItemsSource="{x:Bind Sections}"
+                ItemTemplateSelector="{StaticResource InspectorEditorTemplateSelector}" />
+            <Button HorizontalAlignment="Stretch" Margin="0,10,0,0">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <icons:FluentIcon Icon="Add" FontSize="16" />
+                    <TextBlock Text="添加特性" />
+                </StackPanel>
+                <Button.Flyout>
+                    <MenuFlyout Opening="OnAddFeatureMenuOpening" />
+                </Button.Flyout>
+            </Button>
+        </StackPanel>
+    </ScrollViewer>
+</controls:EditorPanelPageBase>

@@ -61,8 +61,6 @@ public sealed partial class SceneEditorViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     private SceneEditorTab _activeTab;
     [ObservableProperty]
-    private double _sidePanelWidth = 341;
-    [ObservableProperty]
     private string _metadataName = "";
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasMetadataNameError))]
@@ -99,7 +97,6 @@ public sealed partial class SceneEditorViewModel : ObservableObject, IDisposable
     public ObservableCollection<CanvasGuideLine> AlignmentGuideLines { get; } = [];
     public ObservableCollection<CanvasGuideBadge> AlignmentGuideBadges { get; } = [];
     public ObservableCollection<SceneTreeItem> Roots { get; } = [];
-    public ObservableCollection<InspectorSection> InspectorSections { get; } = [];
     public IReadOnlyList<ComponentRegisterInfo> Library => _components.Registered;
     public IReadOnlyList<string> LicensePresets { get; } = (string[])
     [
@@ -151,8 +148,6 @@ public sealed partial class SceneEditorViewModel : ObservableObject, IDisposable
         _ => ScreenResolutionOptionLabel
     };
     public string ZoomButtonLabel => $"{Math.Round(EffectiveZoom * 100, MidpointRounding.AwayFromZero):0}%";
-    public GridLength PanelWidth => new(SidePanelWidth, GridUnitType.Pixel);
-    public Thickness ViewportMargin => ShowComponents ? new Thickness(SidePanelWidth, 0, SidePanelWidth, 0) : default;
     public bool ShowSelection => ShowComponents && HasSelectionBounds;
     public bool ShowResizeHandles => ShowSelection && CanResizeSelection;
     public bool ShowTransformHandles => ShowSelection && CanEditTransform;
@@ -162,6 +157,8 @@ public sealed partial class SceneEditorViewModel : ObservableObject, IDisposable
     public bool ShowCornerHandles => ShowSelection && (CanResizeSelection && !ShowAxisHandles || IsScaleHandleMode);
 
     public event EventHandler? SelectionChanged;
+    internal event EventHandler? SceneOpening;
+    internal event EventHandler? SceneOpened;
     public event EventHandler? StructureChanged;
     public event EventHandler? InspectorChanged;
     public event EventHandler? NodeStateChanged;
@@ -189,6 +186,7 @@ public sealed partial class SceneEditorViewModel : ObservableObject, IDisposable
     {
         // Load first so that a corrupt file cannot discard the current editor state.
         var scene = _scenes.Load(id);
+        SceneOpening?.Invoke(this, EventArgs.Empty);
         _graph?.Dispose();
         Scene = scene;
         _settings.Settings.LastEditedSceneId = id;
@@ -203,6 +201,7 @@ public sealed partial class SceneEditorViewModel : ObservableObject, IDisposable
         _panOffset = default;
         NotifyCanvasViewportChanged();
         RefreshSaveStatus();
+        SceneOpened?.Invoke(this, EventArgs.Empty);
     }
 
     internal void ResumeSceneObservation()
@@ -621,12 +620,6 @@ public sealed partial class SceneEditorViewModel : ObservableObject, IDisposable
         RefreshViewProperties();
     }
 
-    partial void OnSidePanelWidthChanged(double value)
-    {
-        OnPropertyChanged(nameof(PanelWidth));
-        OnPropertyChanged(nameof(ViewportMargin));
-    }
-
     private void RefreshViewProperties()
     {
         OnPropertyChanged(nameof(ShowHome));
@@ -635,7 +628,6 @@ public sealed partial class SceneEditorViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(ShowCanvasToolbarControls));
         OnPropertyChanged(nameof(IsFixedCanvasActive));
         OnPropertyChanged(nameof(CanAdjustZoom));
-        OnPropertyChanged(nameof(ViewportMargin));
         RefreshSelectionVisibility();
         NotifyCanvasViewportChanged();
     }
@@ -1104,11 +1096,6 @@ public sealed partial class SceneEditorViewModel : ObservableObject, IDisposable
     {
         _graph?.Dispose();
         _graph = null;
-        foreach (var section in InspectorSections)
-        {
-            section.Dispose();
-        }
-        InspectorSections.Clear();
         _scenes.FlushPending();
     }
 
@@ -1139,6 +1126,8 @@ public sealed partial class SceneTreeItem(object model, SceneTreeItem? parent, C
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ShowActionButtons))]
     [NotifyPropertyChangedFor(nameof(ShowLockButton))]
+    [NotifyPropertyChangedFor(nameof(ContentColumnSpan))]
+    [NotifyPropertyChangedFor(nameof(LockButtonOpacity))]
     [NotifyPropertyChangedFor(nameof(IsVisibilityButtonInteractive))]
     [NotifyPropertyChangedFor(nameof(VisibilityButtonOpacity))]
     private bool _isPointerOver;
@@ -1205,6 +1194,8 @@ public sealed partial class SceneTreeItem(object model, SceneTreeItem? parent, C
     public double ContentOpacity => IsEffectivelyHidden ? 0.45 : 1.0;
     public bool ShowActionButtons => CanToggleState && (IsPointerOver || IsLocked || IsHidden);
     public bool ShowLockButton => CanToggleState && (IsPointerOver || IsLocked);
+    public int ContentColumnSpan => ShowLockButton ? 1 : ShowActionButtons ? 2 : 3;
+    public double LockButtonOpacity => ShowLockButton ? 1.0 : 0.0;
     public bool IsVisibilityButtonInteractive => CanToggleState && (IsPointerOver || IsHidden);
     public double VisibilityButtonOpacity => IsVisibilityButtonInteractive ? 1.0 : 0.0;
     public Icon LockIcon => IsLocked ? Icon.LockClosed : Icon.LockOpen;
@@ -1245,6 +1236,8 @@ public sealed partial class SceneTreeItem(object model, SceneTreeItem? parent, C
         OnPropertyChanged(nameof(IsHidden));
         OnPropertyChanged(nameof(ShowActionButtons));
         OnPropertyChanged(nameof(ShowLockButton));
+        OnPropertyChanged(nameof(ContentColumnSpan));
+        OnPropertyChanged(nameof(LockButtonOpacity));
         OnPropertyChanged(nameof(IsVisibilityButtonInteractive));
         OnPropertyChanged(nameof(VisibilityButtonOpacity));
         OnPropertyChanged(nameof(LockIcon));
@@ -1358,6 +1351,7 @@ public sealed class InspectorSection : ObservableObject, IDisposable
         Model = model;
         Settings = settings;
         Feature = feature;
+        IsExpanded = IsFeatureEnabled;
         _owner = owner;
         RemoveCommand = new RelayCommand(RemoveFeature);
         ToggleEnabledCommand = new RelayCommand(ToggleEnabled);
@@ -1388,8 +1382,17 @@ public sealed class InspectorSection : ObservableObject, IDisposable
         get;
     }
     public bool CanRemove => _owner != null && Feature != null;
+    public bool CanExpand => Editor != null;
+    public bool IsExpanded
+    {
+        get;
+        set => SetProperty(ref field, value);
+    }
     public bool IsFeatureEnabled => Feature?.IsEnabled ?? true;
     public double EditorOpacity => IsFeatureEnabled ? 1.0 : 0.5;
+    public Windows.UI.Text.TextDecorations HeaderDecorations => IsFeatureEnabled
+        ? Windows.UI.Text.TextDecorations.None
+        : Windows.UI.Text.TextDecorations.Strikethrough;
     public Icon ToggleEnabledIcon => IsFeatureEnabled ? Icon.Eye : Icon.EyeOff;
     public string ToggleEnabledToolTip => IsFeatureEnabled ? "禁用特性" : "启用特性";
     public IRelayCommand RemoveCommand
@@ -1427,8 +1430,10 @@ public sealed class InspectorSection : ObservableObject, IDisposable
     {
         if (string.IsNullOrEmpty(args.PropertyName) || args.PropertyName == nameof(FeatureInfo.IsEnabled))
         {
+            IsExpanded = IsFeatureEnabled;
             OnPropertyChanged(nameof(IsFeatureEnabled));
             OnPropertyChanged(nameof(EditorOpacity));
+            OnPropertyChanged(nameof(HeaderDecorations));
             OnPropertyChanged(nameof(ToggleEnabledIcon));
             OnPropertyChanged(nameof(ToggleEnabledToolTip));
         }
