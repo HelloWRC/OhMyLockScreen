@@ -139,7 +139,9 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
     private bool _updatingInspector;
     private bool _inspectorAgain;
     private bool _selectionPending;
-    private bool _trackingLayerParallax;
+    private (Point Position, bool Deep)? _hoverPointer;
+    private bool _hoverPending;
+    private bool _renderingOutlines;
     private long _layerParallaxSettleDeadline;
     private IFeatureContainer? _featureTarget;
     private IDecoratorHost? _featureDecoratorHost;
@@ -381,9 +383,9 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
             _window.CoreWindow.KeyDown -= OnEditorKeyDown;
         }
 
-        CompositionTarget.Rendering -= OnSelectionRendering;
-        CompositionTarget.Rendering -= OnLayerParallaxRendering;
-        _trackingLayerParallax = false;
+        SetOutlineRendering(false);
+        _selectionPending = false;
+        ClearHover();
         _layerParallaxSettleDeadline = 0;
         ViewModel.Dispose();
         _window = null;
@@ -406,6 +408,7 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
 
     private void OnStructureChanged(object? sender, EventArgs args)
     {
+        ClearHover();
         if (_hoveredTreeItem != null && ViewModel.FindItem(_hoveredTreeItem.Model) == null)
         {
             SetHoveredTreeItem(null);
@@ -453,14 +456,7 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
     private void OnLayerParallaxUpdated(object? sender, EventArgs args)
     {
         ExtendLayerParallaxSettleGrace();
-        if (!_selectionPending && ViewModel.ShowSelection)
-        {
-            UpdateSelectionGeometry();
-        }
-        else
-        {
-            UpdateLayerParallaxTracking();
-        }
+        ScheduleParallaxOutlines();
     }
 
     private void ExtendLayerParallaxSettleGrace()
@@ -469,50 +465,64 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
             + (long)(Stopwatch.Frequency * (LayerParallaxSettleGraceMilliseconds / 1000.0));
     }
 
-    private void UpdateLayerParallaxTracking()
+    private void ScheduleParallaxOutlines()
     {
-        var now = Stopwatch.GetTimestamp();
-        var isAnimating = EditorPresenter.HasActiveLayerParallaxAnimation;
-        if (isAnimating)
+        _selectionPending |= ViewModel.ShowSelection;
+        _hoverPending |= ViewModel.ShowHover;
+        SetOutlineRendering(_selectionPending || _hoverPending);
+    }
+
+    private void SetOutlineRendering(bool enabled)
+    {
+        if (enabled == _renderingOutlines)
+        {
+            return;
+        }
+
+        _renderingOutlines = enabled;
+        if (enabled)
+        {
+            CompositionTarget.Rendering += OnOutlineRendering;
+        }
+        else
+        {
+            CompositionTarget.Rendering -= OnOutlineRendering;
+        }
+    }
+
+    private void OnOutlineRendering(object? sender, object args)
+    {
+        if (!_loaded)
+        {
+            SetOutlineRendering(false);
+            return;
+        }
+
+        if (_hoverPending)
+        {
+            _hoverPending = false;
+            UpdateHover();
+        }
+
+        if (_selectionPending)
+        {
+            _selectionPending = false;
+            UpdateSelectionGeometry();
+        }
+
+        // TransformToVisual 已包含 Composition 视差，动画结束后多跟踪几帧以捕获 DWM 的最终落点。
+        if (EditorPresenter.HasActiveLayerParallaxAnimation)
         {
             ExtendLayerParallaxSettleGrace();
         }
 
-        // TransformToVisual 已包含 Composition 视差变换且滞后 DWM 约 1~2 帧；动画结束后保留短暂余韵窗口以捕获最终落点帧。
-        var shouldTrack = _loaded
-            && ViewModel.ShowSelection
-            && (isAnimating || now < _layerParallaxSettleDeadline);
-        if (shouldTrack == _trackingLayerParallax)
+        if (Stopwatch.GetTimestamp() < _layerParallaxSettleDeadline)
         {
-            return;
-        }
-
-        _trackingLayerParallax = shouldTrack;
-        if (shouldTrack)
-        {
-            CompositionTarget.Rendering += OnLayerParallaxRendering;
+            ScheduleParallaxOutlines();
         }
         else
         {
-            CompositionTarget.Rendering -= OnLayerParallaxRendering;
-        }
-    }
-
-    private void OnLayerParallaxRendering(object? sender, object args)
-    {
-        if (!_loaded || !ViewModel.ShowSelection)
-        {
-            UpdateLayerParallaxTracking();
-            return;
-        }
-
-        if (!_selectionPending)
-        {
-            UpdateSelectionGeometry();
-        }
-        else
-        {
-            UpdateLayerParallaxTracking();
+            SetOutlineRendering(_selectionPending || _hoverPending);
         }
     }
     private async void OnSceneSaved(object? sender, SceneChangedEventArgs args)
@@ -2112,7 +2122,13 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
     {
         if (_dragPointer != args.Pointer.PointerId)
         {
-            UpdateHover(args);
+            if (ViewModel.ShowComponents && _dragPointer == null)
+            {
+                // 高频鼠标输入只保留本帧最后一个位置，按下和右键仍同步命中。
+                _hoverPointer = (args.GetCurrentPoint(SceneViewport).Position, IsControlPressed(args));
+                _hoverPending = true;
+                SetOutlineRendering(true);
+            }
             return;
         }
 
@@ -2432,25 +2448,27 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
             && Math.Abs(Math.Abs(linear.M22) - 1) < 1e-4;
     }
 
-    private void UpdateHover(PointerRoutedEventArgs args)
+    private void UpdateHover()
     {
-        if (ViewModel.ActiveTab != SceneEditorTab.Components)
+        if (_hoverPointer is not { } pointer || _dragPointer != null || !ViewModel.ShowComponents)
         {
             ClearHover();
             return;
         }
 
-        var presenter = ResolveComponentPresenterAtPoint(
-            args.GetCurrentPoint(SceneViewport).Position,
-            IsControlPressed(args));
+        var presenter = ResolveComponentPresenterAtPoint(pointer.Position, pointer.Deep, out var plane);
         if (presenter?.Settings == null || ReferenceEquals(presenter.Settings, ViewModel.SelectedModel))
         {
             ClearHover();
             return;
         }
 
-        ViewModel.HoverGeometry = GetViewportGeometry(presenter, HasProjection(presenter) ? CapturePlane(presenter) : null);
-        HoverOutline.Points = OutlinePoints(ViewModel.HoverGeometry);
+        var geometry = GetViewportGeometry(presenter, plane);
+        if (ViewModel.HoverGeometry != geometry)
+        {
+            ViewModel.HoverGeometry = geometry;
+            HoverOutline.Points = OutlinePoints(geometry);
+        }
         ViewModel.ShowHover = true;
     }
 
@@ -2466,60 +2484,86 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
 
     private void ClearHover()
     {
+        _hoverPointer = null;
+        _hoverPending = false;
         if (ViewModel.ShowHover)
         {
             ViewModel.ShowHover = false;
         }
     }
 
-    private ComponentPresenter? ResolveComponentPresenterAtPoint(Point point, bool deep)
+    private ComponentPresenter? ResolveComponentPresenterAtPoint(Point point, bool deep) =>
+        ResolveComponentPresenterAtPoint(point, deep, out _);
+
+    private ComponentPresenter? ResolveComponentPresenterAtPoint(Point point, bool deep, out ScenePlane? plane)
     {
+        plane = null;
         if (ViewModel.IsFixedCanvasActive && !_artboardRect.Contains(point))
         {
             return null;
         }
 
-        var source = FindVisuals(EditorPresenter)
-            .OfType<ComponentPresenter>()
-            .Where(presenter => presenter.Settings is { } settings
-                && ViewModel.CanSelectOnCanvas(settings)
-                && presenter.IsContentHitTestVisible
-                && presenter.Visibility == Visibility.Visible
-                && presenter.ActualWidth > 0
-                && presenter.ActualHeight > 0
-                && ContainsViewportPoint(presenter, point, out _))
-            .LastOrDefault();
-        return source == null ? null : ResolveComponentPresenter(source, deep);
+        var source = FindComponentAtPoint(EditorPresenter, point, out plane);
+        if (source == null || deep)
+        {
+            return source;
+        }
+
+        var target = ResolveComponentPresenter(source);
+        if (target != source)
+        {
+            plane = HasProjection(target) ? CapturePlane(target) : null;
+        }
+
+        return target;
     }
 
-    private ComponentPresenter? ResolveComponentPresenter(ComponentPresenter source, bool deep)
+    private ComponentPresenter? FindComponentAtPoint(DependencyObject parent, Point point, out ScenePlane? plane)
     {
-        List<ComponentPresenter> presenters = [];
+        // 按原先深度优先枚举的逆序查找，首个命中即为最上层组件。
+        for (var i = VisualTreeHelper.GetChildrenCount(parent) - 1; i >= 0; i--)
+        {
+            var child = VisualTreeHelper.GetChild(parent, i);
+            var presenter = child as ComponentPresenter;
+            var settings = presenter?.Settings;
+            if ((presenter == null || settings?.Settings is IComponentContainerSettings)
+                && FindComponentAtPoint(child, point, out plane) is { } nested)
+            {
+                return nested;
+            }
+
+            if (settings != null && presenter is { IsContentHitTestVisible: true, Visibility: Visibility.Visible }
+                && presenter.ActualWidth > 0 && presenter.ActualHeight > 0
+                && ViewModel.CanSelectOnCanvas(settings)
+                && ContainsViewportPoint(presenter, point, out plane))
+            {
+                return presenter;
+            }
+        }
+
+        plane = null;
+        return null;
+    }
+
+    private ComponentPresenter ResolveComponentPresenter(ComponentPresenter source)
+    {
+        var target = source;
+        var preferredDepth = ViewModel.PreferredNestedComponentDepth;
         for (DependencyObject? current = source; current != null && current is not LayerPresenter; current = VisualTreeHelper.GetParent(current))
         {
-            if (current is ComponentPresenter { Settings: not null } presenter)
+            if (current is not ComponentPresenter { Settings: { } settings } presenter)
             {
-                presenters.Add(presenter);
+                continue;
+            }
+
+            target = presenter;
+            if (preferredDepth != null && ViewModel.FindItem(settings)?.Depth == preferredDepth)
+            {
+                break;
             }
         }
 
-        if (deep)
-        {
-            return presenters.FirstOrDefault();
-        }
-
-        if (ViewModel.PreferredNestedComponentDepth is { } preferredDepth)
-        {
-            var sameLevel = presenters.FirstOrDefault(presenter => presenter.Settings is { } settings
-                && ViewModel.FindItem(settings) is { } item
-                && item.Depth == preferredDepth);
-            if (sameLevel != null)
-            {
-                return sameLevel;
-            }
-        }
-
-        return presenters.LastOrDefault();
+        return target;
     }
 
     private static bool IsControlPressed(PointerRoutedEventArgs args) => (args.KeyModifiers & VirtualKeyModifiers.Control) != 0;
@@ -2973,24 +3017,13 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
     private void ScheduleSelectionGeometryUpdate()
     {
         _selectionPending = true;
-        CompositionTarget.Rendering -= OnSelectionRendering;
-        CompositionTarget.Rendering += OnSelectionRendering;
-    }
-
-    private void OnSelectionRendering(object? sender, object args)
-    {
-        CompositionTarget.Rendering -= OnSelectionRendering;
-        _selectionPending = false;
-        if (_loaded)
-        {
-            UpdateSelectionGeometry();
-        }
+        SetOutlineRendering(true);
     }
 
     private void UpdateSelectionGeometry()
     {
         var selected = ViewModel.SelectedItem;
-        var target = ViewModel.ActiveTab == SceneEditorTab.Components && selected is { IsEffectivelyVisible: true }
+        var target = ViewModel.ShowComponents && ViewModel.CanEditSelection && selected is { IsEffectivelyVisible: true }
             ? FindSelectedPresenter()
             : null;
         // 图层的动态倾斜位于模板内部，选框应跟随实际旋转的内容平面。
@@ -3005,7 +3038,6 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
         {
             ViewModel.HasSelectionBounds = false;
             _lastSelectionQuad = null;
-            UpdateLayerParallaxTracking();
             return;
         }
 
@@ -3033,7 +3065,6 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
             {
                 ViewModel.HasSelectionBounds = false;
                 _lastSelectionQuad = null;
-                UpdateLayerParallaxTracking();
                 return;
             }
         }
@@ -3056,7 +3087,6 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
         ViewModel.CanEditTransform = selected is { Model: ComponentSettings transformComponent, IsEffectivelyLocked: false }
             && SceneTransformEditing.CanEditTransform(transformComponent);
         ViewModel.HasSelectionBounds = true;
-        UpdateLayerParallaxTracking();
     }
 
     private void UpdateSelectionOutline(SceneSelectionGeometry geometry)
