@@ -129,10 +129,9 @@ internal static class SceneScreenshotCapture
                 await capturePresenter.SetCaptureFrameAsync(videoFrame);
             }
 
-            var componentsReady = previewStorage != null
-                ? WaitForComponentsAsync(capturePresenter.FindDescendants().OfType<IComponentLoadState>(), cancellationToken)
-                : Task.CompletedTask;
-            await Task.WhenAll(componentsReady, MaterializeAndWaitBitmapsAsync(capturePresenter, cancellationToken));
+            await Task.WhenAll(
+                WaitForComponentsAsync(capturePresenter.FindDescendants().OfType<IComponentLoadState>(), cancellationToken),
+                MaterializeAndWaitBitmapsAsync(capturePresenter, cancellationToken));
             capturePresenter.UpdateLayout();
             await WaitRenderFramesAsync(2, cancellationToken);
 

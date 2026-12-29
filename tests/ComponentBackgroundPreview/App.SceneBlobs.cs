@@ -258,9 +258,11 @@ public sealed partial class App
         await VerifyComponentWaitAsync();
         var host = (Canvas)((DataTemplate)Resources["PreviewCaptureHost"]).LoadContent();
         root.Children.Add(host);
-        async Task<byte[]> CaptureAsync(bool publish = false)
+        async Task<byte[]> CaptureAsync(bool publish = false, bool forMcp = false)
         {
-            var result = await SceneScreenshotCapture.Capture16By9PngAsync(scene, null, host, storage, default);
+            var result = forMcp
+                ? await SceneScreenshotCapture.CapturePngBytesAsync(scene, null, host, 1280, 720, 1280, 720)
+                : await SceneScreenshotCapture.Capture16By9PngAsync(scene, null, host, storage, default);
             if (publish)
             {
                 var request = scenes.GetPendingPreviews().Single(item => item.SceneId == scene.SceneId);
@@ -356,11 +358,15 @@ public sealed partial class App
             }]
         };
         scene.Layers = [new LayerSettings { Kind = LayoutKind.Grid, Children = [web] }];
-        var elapsed = Stopwatch.StartNew();
-        var webImage = await CaptureAsync();
-        Check(elapsed.ElapsedMilliseconds >= 500, $"WebView2 navigation and rendering wait ({elapsed.ElapsedMilliseconds} ms)");
-        Check(webImage[center] > 235 && webImage[center + 1] < 20 && webImage[center + 2] > 235,
-            $"Delayed web content is present in the capture (BGR {webImage[center]}, {webImage[center + 1]}, {webImage[center + 2]})");
+        foreach (var forMcp in new[] { false, true })
+        {
+            var mode = forMcp ? "MCP" : "Automatic preview";
+            var elapsed = Stopwatch.StartNew();
+            var webImage = await CaptureAsync(forMcp: forMcp);
+            Check(elapsed.ElapsedMilliseconds >= 500, $"{mode} waits for WebView2 navigation and rendering ({elapsed.ElapsedMilliseconds} ms)");
+            Check(webImage[center] > 235 && webImage[center + 1] < 20 && webImage[center + 2] > 235,
+                $"{mode} captures delayed web content (BGR {webImage[center]}, {webImage[center + 1]}, {webImage[center + 2]})");
+        }
 
         using var cancellation = new CancellationTokenSource();
         var interrupted = SceneScreenshotCapture.Capture16By9PngAsync(scene, null, host, storage, cancellation.Token);
