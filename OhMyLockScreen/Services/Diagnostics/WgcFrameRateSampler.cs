@@ -1,11 +1,12 @@
 using System.Diagnostics;
+using System.Numerics;
 using System.Runtime.InteropServices;
 using Windows.Foundation.Metadata;
-using Windows.Graphics;
 using Windows.Graphics.Capture;
 using Windows.Graphics.DirectX;
 using Windows.Graphics.DirectX.Direct3D11;
 using Windows.System;
+using Windows.UI.Composition;
 using Windows.UI.Core;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Hosting;
@@ -38,11 +39,11 @@ internal sealed partial class WgcFrameRateSampler : IDisposable
     private EventRegistrationToken _pendingRenderToken;
     private bool _hasPendingRenderToken;
     private int _pendingRenderAttempts;
+    private RedirectVisual? _captureVisual;
     private GraphicsCaptureItem? _item;
     private Direct3D11CaptureFramePool? _framePool;
     private GraphicsCaptureSession? _session;
     private IDirect3DDevice? _device;
-    private SizeInt32 _poolSize;
     private volatile bool _isUnavailable;
     private int _unavailableSignaled;
     private volatile bool _disposed;
@@ -316,10 +317,11 @@ internal sealed partial class WgcFrameRateSampler : IDisposable
             return false;
         }
 
-        GraphicsCaptureItem? item = null;
+        RedirectVisual? captureVisual = null;
         IDirect3DDevice? device = null;
         Direct3D11CaptureFramePool? framePool = null;
         GraphicsCaptureSession? session = null;
+        bool resourcesTransferred = false;
 
         try
         {
@@ -331,19 +333,11 @@ internal sealed partial class WgcFrameRateSampler : IDisposable
                 return true;
             }
 
-            item = GraphicsCaptureItem.CreateFromVisual(visual);
-            if (item is null)
-            {
-                return false;
-            }
-
-            if ((item.Size.Width <= 0 || item.Size.Height <= 0) && allowDeferral)
-            {
-                AttachPendingRender(target);
-                return true;
-            }
-
-            if (item.Size.Width <= 0 || item.Size.Height <= 0)
+            // 只需要源视觉树的合成时间戳。限制重定向目标的尺寸，避免每帧重新合成整页或缩放整棵树。
+            captureVisual = visual.Compositor.CreateRedirectVisual(visual);
+            captureVisual.Size = Vector2.One;
+            var item = GraphicsCaptureItem.CreateFromVisual(captureVisual);
+            if (item is null || item.Size.Width <= 0 || item.Size.Height <= 0)
             {
                 return false;
             }
@@ -354,18 +348,11 @@ internal sealed partial class WgcFrameRateSampler : IDisposable
                 return false;
             }
 
-            // 帧池尺寸必须与 item.Size 匹配，否则 WGC 在送出首帧后会等待 Recreate 而停发后续帧。
-            var poolSize = new SizeInt32
-            {
-                Width = Math.Max(1, item.Size.Width),
-                Height = Math.Max(1, item.Size.Height)
-            };
-
             framePool = Direct3D11CaptureFramePool.CreateFreeThreaded(
                 device,
                 DirectXPixelFormat.B8G8R8A8UIntNormalized,
                 1,
-                poolSize);
+                item.Size);
 
             session = framePool.CreateCaptureSession(item);
             TrySetMinUpdateInterval(session);
@@ -379,15 +366,15 @@ internal sealed partial class WgcFrameRateSampler : IDisposable
             {
                 if (_disposed)
                 {
-                    DisposeQuietly(session, framePool, device);
                     return false;
                 }
 
+                _captureVisual = captureVisual;
                 _item = item;
                 _device = device;
                 _framePool = framePool;
                 _session = session;
-                _poolSize = poolSize;
+                resourcesTransferred = true;
             }
 
             item.Closed += OnItemClosed;
@@ -399,22 +386,19 @@ internal sealed partial class WgcFrameRateSampler : IDisposable
         {
             Debug.WriteLine($"WGC 捕获会话初始化失败，已静默降级: {exception}");
 
-            bool ownsLocals;
-            lock (_sync)
-            {
-                ownsLocals = !ReferenceEquals(_session, session) && !ReferenceEquals(_framePool, framePool);
-            }
-
-            if (ownsLocals)
-            {
-                DisposeQuietly(session, framePool, device);
-            }
-            else
+            if (resourcesTransferred)
             {
                 StopCore();
             }
 
             return false;
+        }
+        finally
+        {
+            if (!resourcesTransferred)
+            {
+                DisposeQuietly(session, framePool, device, captureVisual);
+            }
         }
     }
 
@@ -444,43 +428,10 @@ internal sealed partial class WgcFrameRateSampler : IDisposable
 
         try
         {
-            SizeInt32 contentSize;
-            using (var frame = sender.TryGetNextFrame())
+            using var frame = sender.TryGetNextFrame();
+            if (frame is not null && !_disposed)
             {
-                if (frame is null || _disposed)
-                {
-                    return;
-                }
-
                 _calculator.RecordFrame(frame.SystemRelativeTime);
-                contentSize = frame.ContentSize;
-            }
-
-            if (contentSize.Width > 0 && contentSize.Height > 0)
-            {
-                IDirect3DDevice? device = null;
-                Direct3D11CaptureFramePool? framePool = null;
-                lock (_sync)
-                {
-                    if (!_disposed
-                        && ReferenceEquals(_framePool, sender)
-                        && _device is not null
-                        && (contentSize.Width != _poolSize.Width || contentSize.Height != _poolSize.Height))
-                    {
-                        _poolSize = contentSize;
-                        device = _device;
-                        framePool = _framePool;
-                    }
-                }
-
-                if (device is not null && framePool is not null)
-                {
-                    framePool.Recreate(
-                        device,
-                        DirectXPixelFormat.B8G8R8A8UIntNormalized,
-                        1,
-                        contentSize);
-                }
             }
         }
         catch (Exception exception)
@@ -587,6 +538,7 @@ internal sealed partial class WgcFrameRateSampler : IDisposable
 
     private void StopCore()
     {
+        RedirectVisual? captureVisual;
         GraphicsCaptureItem? item;
         GraphicsCaptureSession? session;
         Direct3D11CaptureFramePool? framePool;
@@ -594,16 +546,17 @@ internal sealed partial class WgcFrameRateSampler : IDisposable
 
         lock (_sync)
         {
+            captureVisual = _captureVisual;
             item = _item;
             session = _session;
             framePool = _framePool;
             device = _device;
 
+            _captureVisual = null;
             _item = null;
             _session = null;
             _framePool = null;
             _device = null;
-            _poolSize = default;
         }
 
         if (item is not null)
@@ -630,13 +583,14 @@ internal sealed partial class WgcFrameRateSampler : IDisposable
             }
         }
 
-        DisposeQuietly(session, framePool, device);
+        DisposeQuietly(session, framePool, device, captureVisual);
     }
 
     private static void DisposeQuietly(
         GraphicsCaptureSession? session,
         Direct3D11CaptureFramePool? framePool,
-        IDirect3DDevice? device)
+        IDirect3DDevice? device,
+        RedirectVisual? captureVisual)
     {
         try
         {
@@ -657,6 +611,14 @@ internal sealed partial class WgcFrameRateSampler : IDisposable
         try
         {
             device?.Dispose();
+        }
+        catch
+        {
+        }
+
+        try
+        {
+            captureVisual?.Dispose();
         }
         catch
         {
