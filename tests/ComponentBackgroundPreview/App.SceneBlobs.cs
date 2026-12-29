@@ -83,6 +83,8 @@ public sealed partial class App
                 services.AddComponent<TextComponent>();
                 services.AddFeature<LayoutFeature>();
                 services.AddFeature<TransformFeature>();
+                services.AddFeature<CameraFeature>();
+                services.AddFeature<Transform3DFeature>();
                 services.AddSingleton(new WebPackageCacheService(Path.Combine(ApplicationData.Current.TemporaryFolder.Path, "wvc")));
                 services.AddComponent<WebView2Component>();
             }).Build();
@@ -302,6 +304,41 @@ public sealed partial class App
         }];
         var withComponents = await CaptureAsync();
         Check(!image.SequenceEqual(withComponents), "The rendered preview includes the text component");
+
+        scene.Features.Add(new FeatureInfo
+        {
+            Id = CameraFeatureSettings.FeatureId,
+            Settings = new CameraFeatureSettings { Depth = 2400 }
+        });
+        scene.Layers[0].Features.Add(new FeatureInfo
+        {
+            Id = "omls.features.appearance.background",
+            Settings = new BackgroundFeatureSettings { Background = new SolidColorBrush(Windows.UI.Colors.White) }
+        });
+        scene.Layers[0].Features.Add(new FeatureInfo
+        {
+            Id = Transform3DFeatureSettings.FeatureId,
+            Settings = new Transform3DFeatureSettings { TranslateZ = -1200 }
+        });
+        foreach (var forMcp in new[] { false, true })
+        {
+            var projected = await CaptureAsync(forMcp: forMcp);
+            // 投影后白色图层占画幅的 2/3，左侧 1/6 露出红色壁纸。
+            var edge = 1280 / 6;
+            var red = (360 * 1280 + edge - 4) * 4;
+            var white = (360 * 1280 + edge + 4) * 4;
+            Check(projected[red] < 15 && projected[red + 2] > 240
+                && projected[white] > 240 && projected[white + 1] > 240 && projected[white + 2] > 240,
+                $"{(forMcp ? "MCP" : "Automatic preview")} preserves the camera projection");
+        }
+
+        var liveFrame = (Border)((DataTemplate)Resources["SceneCaptureTemplate"]).LoadContent();
+        var manualId = await SceneScreenshotCapture.Capture16By9Async(scene, (ScenePresenter)liveFrame.Child, host, storage);
+        var manual = await DecodeBitmapFromBytesAsync(File.ReadAllBytes(storage.GetBlobFilePath(scene.SceneId, manualId)!));
+        Check(manual.PixelWidth == 1280 && manual.PixelHeight == 720 && host.Children.Count == 0,
+            "Manual 16:9 capture saves a scene with a camera and releases the presenter");
+        scene.Layers[0].Features.Clear();
+        scene.Features.Clear();
 
         scene.Layers[0].Features.Add(new FeatureInfo
         {

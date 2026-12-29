@@ -90,16 +90,15 @@ internal static class SceneScreenshotCapture
                 : null;
         cancellationToken.ThrowIfCancellationRequested();
 
-        var capturePresenter = new ScenePresenter
-        {
-            Width = logicalWidth,
-            Height = logicalHeight,
-            IsEditing = false,
-            SkipVideoPlayback = true,
-            ShowSystemBackgroundPreview = snapshot.Background.Mode == BackgroundMode.None
-                || (snapshot.Background.Mode == BackgroundMode.Video && videoFrame == null),
-            IsHitTestVisible = false
-        };
+        // 场景相机会使 RenderTargetBitmap 测得的内容边界为空，用透视范围外的透明背景固定取景范围。
+        var template = (DataTemplate)Application.Current.Resources["SceneCaptureTemplate"];
+        var frame = (Border)template.LoadContent();
+        frame.Width = logicalWidth;
+        frame.Height = logicalHeight;
+        var capturePresenter = (ScenePresenter)frame.Child;
+        capturePresenter.SkipVideoPlayback = true;
+        capturePresenter.ShowSystemBackgroundPreview = snapshot.Background.Mode == BackgroundMode.None
+            || (snapshot.Background.Mode == BackgroundMode.Video && videoFrame == null);
 
         if (livePresenter != null
             && (capturePresenter.ShowSystemBackgroundPreview
@@ -111,13 +110,11 @@ internal static class SceneScreenshotCapture
         // 仅裁剪截图根元素时，RenderTargetBitmap 仍会把越界图层计入截图范围。
         capturePresenter.Content.Clip = new RectangleGeometry { Rect = new Rect(0, 0, logicalWidth, logicalHeight) };
         capturePresenter.Scene = snapshot;
-        Canvas.SetLeft(capturePresenter, 0);
-        Canvas.SetTop(capturePresenter, 0);
-        captureHost.Children.Add(capturePresenter);
+        captureHost.Children.Add(frame);
 
         try
         {
-            capturePresenter.UpdateLayout();
+            frame.UpdateLayout();
             await WaitRenderFramesAsync(2, cancellationToken);
             if (livePresenter == null)
             {
@@ -132,11 +129,11 @@ internal static class SceneScreenshotCapture
             await Task.WhenAll(
                 WaitForComponentsAsync(capturePresenter.FindDescendants().OfType<IComponentLoadState>(), cancellationToken),
                 MaterializeAndWaitBitmapsAsync(capturePresenter, cancellationToken));
-            capturePresenter.UpdateLayout();
+            frame.UpdateLayout();
             await WaitRenderFramesAsync(2, cancellationToken);
 
             var rtb = new RenderTargetBitmap();
-            await rtb.RenderAsync(capturePresenter, outputWidth, outputHeight);
+            await rtb.RenderAsync(frame, outputWidth, outputHeight);
             if (rtb.PixelWidth <= 0 || rtb.PixelHeight <= 0)
             {
                 throw new InvalidOperationException("场景渲染输出尺寸为空，无法生成预览图。");
@@ -158,7 +155,7 @@ internal static class SceneScreenshotCapture
         }
         finally
         {
-            captureHost.Children.Remove(capturePresenter);
+            captureHost.Children.Remove(frame);
         }
     }
 
