@@ -1475,7 +1475,7 @@ internal static class SceneTests
             Check(nativeNodes.Count == 0 && editor.FindItem(group.Model) == null
                 && ReferenceEquals(editor.SelectedItem, layer), "Deleting the remaining container left stale native descendants.");
         });
-        run("Tree reconciliation ignores transient selection callbacks and reapplies unchanged selections", () =>
+        run("Tree rows follow editor selection across reordering, deletion and rebuilding", () =>
         {
             using var fixture = new Fixture();
             using var editor = fixture.Editor();
@@ -1483,33 +1483,37 @@ internal static class SceneTests
             var group = editor.Roots[0].Children[0].Children[0];
             var selected = group.Children[1];
             var other = group.Children[0];
-            editor.Select(selected.Model);
-            SceneTreeItem? nativeSelection = selected;
-            editor.PropertyChanged += (_, args) =>
+            void CheckSelection(SceneTreeItem expected)
             {
-                if (args.PropertyName == nameof(SceneEditorViewModel.SelectedItem))
-                {
-                    nativeSelection = editor.SelectedItem;
-                }
-            };
+                Check(ReferenceEquals(editor.SelectedItem, expected)
+                    && editor.GetAllItems().Where(item => item.IsSelected).SequenceEqual([expected]),
+                    "The highlighted row does not match the inspector selection.");
+            }
+
+            CheckSelection(editor.Roots[0]);
+            editor.Select(other.Model);
+            CheckSelection(other);
+            editor.Select(selected.Model);
+            CheckSelection(selected);
             group.Children.CollectionChanged += (_, args) =>
             {
                 if (args.Action == System.Collections.Specialized.NotifyCollectionChangedAction.Remove
-                    && args.OldItems!.Contains(nativeSelection))
+                    && args.OldItems!.Contains(selected))
                 {
-                    nativeSelection = null;
                     editor.Select(other.Model);
                 }
             };
 
             editor.MoveSelection(-1);
-            Check(ReferenceEquals(editor.SelectedItem, selected) && ReferenceEquals(nativeSelection, selected),
-                "A transient native selection callback replaced the intended selection or the binding was not refreshed.");
+            CheckSelection(selected);
             editor.DeleteSelection();
-            Check(ReferenceEquals(editor.SelectedItem, group) && ReferenceEquals(nativeSelection, group)
-                && group.Children.Count == 1 && ReferenceEquals(group.Children[0], other)
+            CheckSelection(group);
+            Check(!selected.IsSelected && group.Children.Count == 1 && ReferenceEquals(group.Children[0], other)
                 && editor.FindItem(selected.Model) == null,
                 "Deletion used the transient selection or left the deleted component in the tree.");
+            editor.RebuildTree();
+            CheckSelection(editor.FindItem(group.Model)!);
+            Check(!group.IsSelected, "Rebuilding left the old row highlighted.");
         });
         run("Tree keyboard reordering commits models, preserves focus and saves the displayed order", () =>
         {

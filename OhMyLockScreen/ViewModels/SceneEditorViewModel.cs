@@ -335,8 +335,10 @@ public sealed partial class SceneEditorViewModel : ObservableObject, IDisposable
         RefreshPreviewImageUri();
     }
 
-    partial void OnSelectedItemChanged(SceneTreeItem? value)
+    partial void OnSelectedItemChanged(SceneTreeItem? oldValue, SceneTreeItem? newValue)
     {
+        oldValue?.IsSelected = false;
+        newValue?.IsSelected = true;
         HasSelectionBounds = false;
         IsScaleFieldFocused = false;
         IsAxisFieldFocused = false;
@@ -490,13 +492,6 @@ public sealed partial class SceneEditorViewModel : ObservableObject, IDisposable
             else if (_pendingSelectionModel == null)
             {
                 SelectedItem = Roots.FirstOrDefault();
-            }
-
-            // Removing and reinserting a node clears TreeView's selection even when
-            // the selected model and SceneTreeItem instance have not changed.
-            if (ReferenceEquals(SelectedItem, previousSelection))
-            {
-                OnPropertyChanged(nameof(SelectedItem));
             }
 
             StructureChanged?.Invoke(this, EventArgs.Empty);
@@ -1133,6 +1128,12 @@ public sealed partial class SceneEditorViewModel : ObservableObject, IDisposable
 
 public sealed partial class SceneTreeItem(object model, SceneTreeItem? parent, ComponentRegistryService components) : ObservableObject
 {
+    public bool IsSelected
+    {
+        get;
+        internal set => SetProperty(ref field, value);
+    }
+
     [ObservableProperty]
     private bool _isExpanded = true;
     [ObservableProperty]

@@ -908,21 +908,20 @@
                             <muxc:TreeView
                                 x:Name="SceneTree"
                                 Grid.Row="1"
-                                SelectionMode="Single"
+                                SelectionMode="None"
                                 AllowDrop="True"
                                 CanDragItems="False"
                                 ItemsSource="{x:Bind ViewModel.Roots}"
-                                SelectedItem="{x:Bind ViewModel.SelectedItem, Mode=OneWay}"
                                 CanReorderItems="False"
                                 PreviewKeyDown="OnTreePreviewKeyDown"
                                 ItemInvoked="OnTreeItemInvoked"
-                                SelectionChanged="OnTreeSelectionChanged"
                                 RightTapped="OnTreeRightTapped"
                                 PointerExited="OnSceneTreePointerExited">
                                 <muxc:TreeView.ItemTemplate>
                                     <DataTemplate
                                         x:DataType="vm:SceneTreeItem">
                                         <muxc:TreeViewItem
+                                            editor:SceneTreeSelection.IsHighlighted="{x:Bind IsSelected, Mode=OneWay}"
                                             ItemsSource="{x:Bind Children}"
                                             IsExpanded="{x:Bind IsExpanded, Mode=TwoWay}"
                                             HorizontalContentAlignment="Stretch"

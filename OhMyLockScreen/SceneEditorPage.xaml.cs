@@ -41,7 +41,6 @@ using OhMyLockScreen.Shared.Models.UI;
 using OhMyLockScreen.Helpers.UI;
 using TreeView = Microsoft.UI.Xaml.Controls.TreeView;
 using TreeViewItemInvokedEventArgs = Microsoft.UI.Xaml.Controls.TreeViewItemInvokedEventArgs;
-using TreeViewSelectionChangedEventArgs = Microsoft.UI.Xaml.Controls.TreeViewSelectionChangedEventArgs;
 using TreeViewItem = Microsoft.UI.Xaml.Controls.TreeViewItem;
 
 namespace OhMyLockScreen;
@@ -236,6 +235,7 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
         SceneTree.AddHandler(UIElement.DropEvent, new DragEventHandler(OnTreeDrop), true);
         SceneTree.AddHandler(UIElement.DragLeaveEvent, new DragEventHandler(OnTreeDragLeave), true);
         SceneTree.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler(OnTreePointerPressed), true);
+        SceneTree.AddHandler(UIElement.KeyDownEvent, new KeyEventHandler(OnTreeKeyDown), true);
         AddHandler(UIElement.PointerMovedEvent, new PointerEventHandler(OnTreePointerMoved), true);
         AddHandler(UIElement.PointerReleasedEvent, new PointerEventHandler(OnTreePointerReleased), true);
         AddHandler(UIElement.PointerCanceledEvent, new PointerEventHandler(OnTreePointerCanceled), true);
@@ -943,10 +943,18 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
         }
     }
 
-    private void OnTreeSelectionChanged(TreeView sender, TreeViewSelectionChangedEventArgs args)
+    private void OnTreeKeyDown(object sender, KeyRoutedEventArgs args)
     {
-        var item = args.AddedItems.OfType<SceneTreeItem>().LastOrDefault();
-        if (_loaded && item != null)
+        // The inner ListView handles navigation first. Follow its focus for single selection.
+        if (!_loaded || _window?.CoreWindow is not { } window
+            || args.Key is not (VirtualKey.Up or VirtualKey.Down or VirtualKey.Home or VirtualKey.End
+                or VirtualKey.PageUp or VirtualKey.PageDown)
+            || ((window.GetKeyState(VirtualKey.Control) | window.GetKeyState(VirtualKey.Menu)) & CoreVirtualKeyStates.Down) != 0)
+        {
+            return;
+        }
+
+        if (FocusManager.GetFocusedElement() is TreeViewItem row && ResolveTreeItem(row) is { } item)
         {
             ViewModel.Select(item.Model);
         }

@@ -12,7 +12,8 @@
 ## 组件树与拖放交互
 
 - 组件树由编辑器根据指针手势与落点提交模型移动。
-- WinUI 2 `TreeView` 不处理集合的 `Move` 通知：树节点集合通过移除再插入同步顺序并保留节点实例；协调期间忽略临时选择回调，完成后重新同步选中项。
+- WinUI 2 `TreeView` 在清除旧选中节点并解绑 `ChildrenChanged` 时可能触发原生访问冲突（[上游问题 #2465](https://github.com/microsoft/microsoft-ui-xaml/issues/2465)）。组件树保持 `SelectionMode="None"`，由编辑器统一管理单选，行高亮复用默认模板的选中视觉状态。不要回写树的 `SelectedItem` 或行容器的 `IsSelected`。
+- WinUI 2 `TreeView` 不处理集合的 `Move` 通知。树节点集合通过移除再插入同步顺序并保留节点实例，协调期间忽略临时选择回调。
 - 拖放规则：
   - 拖入画布的 `Grid` / `Canvas` 先按左上角落点定位；同父拖拽保留 `Canvas` / `Grid` 的层级顺序，流式布局仅调整插入顺序；
   - 同批拖入的图片固定同一父容器；
