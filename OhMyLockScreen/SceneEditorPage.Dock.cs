@@ -17,6 +17,7 @@ namespace OhMyLockScreen;
 public sealed partial class SceneEditorPage
 {
     private EditorPanelSession? _panelSession;
+    private IDisposable? _debugPanelSubscription;
     private Window? _sessionWindow;
     private Frame? _sessionFrame;
 

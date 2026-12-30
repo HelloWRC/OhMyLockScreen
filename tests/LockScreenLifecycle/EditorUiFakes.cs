@@ -18,6 +18,9 @@ namespace OhMyLockScreen.Views.Editor
 
     [EditorPanelInfo("omls.inspector", "属性", Icon.Options, EditorDockGroup.RightTop, true)]
     public sealed class InspectorPanel : EditorPanelPageBase;
+
+    [EditorPanelInfo("omls.managedProperties", "托管属性", Icon.Bug, EditorDockGroup.RightBottom)]
+    public sealed class ManagedPropertiesPanel : EditorPanelPageBase;
 }
 
 namespace Windows.UI.Text

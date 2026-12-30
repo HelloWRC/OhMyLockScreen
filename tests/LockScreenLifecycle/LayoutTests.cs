@@ -15,6 +15,8 @@ internal static class LayoutTests
 {
     internal static void Run(Action<string, Action> run)
     {
+        ManagedEditorTests.Run(run);
+
         run("Layout is an ItemsControl with a native Canvas default", () =>
         {
             var control = new LayoutControl();

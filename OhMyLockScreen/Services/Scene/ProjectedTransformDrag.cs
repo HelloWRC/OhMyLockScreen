@@ -30,22 +30,25 @@ internal sealed class ProjectedTransformDrag
         _inputToViewport = inputToViewport;
         _viewportToInput = viewportToInput;
         _viewportToOuter = viewportToOuter;
-        _pivot = new Point(settings.OriginX * width, settings.OriginY * height);
+        var values = settings.BaseValues;
+        _pivot = new Point(values.OriginX * width, values.OriginY * height);
         var pivotViewport = inputToViewport.Map(_pivot);
         var cornerViewport = inputToViewport.Map(corner);
         _pivotOffset = new Point(pivotViewport.X - pointer.X, pivotViewport.Y - pointer.Y);
         _cornerOffset = new Point(cornerViewport.X - pointer.X, cornerViewport.Y - pointer.Y);
-        var projection = settings as Transform3DFeatureSettings;
-        _translation = new Vector3((float)settings.TranslateX, (float)settings.TranslateY, (float)(projection?.TranslateZ ?? 0));
-        _linear = projection != null ? SceneProjection.FromSettings(projection, width, height).Linear : ScenePlane.From(BuildLinear(settings)).Matrix;
-        _scale = new ScaleDragState(settings.ScaleX, settings.ScaleY, settings.FlipHorizontal, settings.FlipVertical,
+        var projection = values as Transform3DFeatureSettings.BaseValueView;
+        _translation = new Vector3((float)values.TranslateX, (float)values.TranslateY, (float)(projection?.TranslateZ ?? 0));
+        _linear = projection != null ? SceneProjection.BaseLinearPose(projection).Linear : ScenePlane.From(BuildBaseLinear(values)).Matrix;
+        _scale = new ScaleDragState(values.ScaleX, values.ScaleY, values.FlipHorizontal, values.FlipVertical,
             corner.X - _pivot.X, corner.Y - _pivot.Y, pivotViewport, _cornerOffset, BrushEditorMatrix.Identity);
 
-        var center = viewportToOuter.Map(pivotViewport);
+        // 旋转角度以画布上可见的原点为准，原点拖动和缩放仍从基础值开始。
+        var rotationPivot = inputToViewport.Map(new Point(settings.OriginX * width, settings.OriginY * height));
+        var center = viewportToOuter.Map(rotationPivot);
         var start = viewportToOuter.Map(pointer);
         var dx = start.X - center.X;
         var dy = start.Y - center.Y;
-        _rotation = new RotateDragState(settings.Rotation, BrushEditorMatrix.Identity, center,
+        _rotation = new RotateDragState(values.Rotation, BrushEditorMatrix.Identity, center,
             double.Hypot(dx, dy) >= RotateMinPivotDistancePx, Math.Atan2(dy, dx), 0);
     }
 

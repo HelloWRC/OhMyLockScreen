@@ -6,26 +6,26 @@
     <StackPanel Style="{StaticResource EditorFormStyle}">
         <CheckBox
             Content="覆盖背景视差强度"
-            IsChecked="{x:Bind Settings.OverrideStrength, Mode=TwoWay}" />
+            IsChecked="{x:Bind Settings.BaseValues.OverrideStrength, Mode=TwoWay}" />
         <Slider
-            Header="{x:Bind FormatPointerStrength(Settings.Strength), Mode=OneWay}"
+            Header="{x:Bind FormatPointerStrength(Settings.BaseValues.Strength), Mode=OneWay}"
             Minimum="0"
             Maximum="200"
             StepFrequency="1"
-            Visibility="{x:Bind Settings.OverrideStrength, Mode=OneWay, Converter={StaticResource BooleanVisibilityConverter}}"
-            Value="{x:Bind Settings.Strength, Mode=TwoWay}" />
+            Visibility="{x:Bind Settings.BaseValues.OverrideStrength, Mode=OneWay, Converter={StaticResource BooleanVisibilityConverter}}"
+            Value="{x:Bind Settings.BaseValues.Strength, Mode=TwoWay}" />
         <Slider
-            Header="{x:Bind FormatAttitudeStrength(Settings.AttitudeStrength), Mode=OneWay}"
+            Header="{x:Bind FormatAttitudeStrength(Settings.BaseValues.AttitudeStrength), Mode=OneWay}"
             Minimum="0"
             Maximum="200"
             StepFrequency="1"
-            Visibility="{x:Bind Settings.OverrideStrength, Mode=OneWay, Converter={StaticResource BooleanVisibilityConverter}}"
-            Value="{x:Bind Settings.AttitudeStrength, Mode=TwoWay}" />
+            Visibility="{x:Bind Settings.BaseValues.OverrideStrength, Mode=OneWay, Converter={StaticResource BooleanVisibilityConverter}}"
+            Value="{x:Bind Settings.BaseValues.AttitudeStrength, Mode=TwoWay}" />
         <TextBlock
             Foreground="{ThemeResource TextFillColorSecondaryBrush}"
             Style="{StaticResource CaptionTextBlockStyle}"
             Text="当前设备不支持姿态视差，其仅在支持的设备上生效"
             TextWrapping="Wrap"
-            Visibility="{x:Bind GetAttitudeUnsupportedHintVisibility(Settings.OverrideStrength), Mode=OneWay}" />
+            Visibility="{x:Bind GetAttitudeUnsupportedHintVisibility(Settings.BaseValues.OverrideStrength), Mode=OneWay}" />
     </StackPanel>
 </local:ParallaxSettingsControlBase>

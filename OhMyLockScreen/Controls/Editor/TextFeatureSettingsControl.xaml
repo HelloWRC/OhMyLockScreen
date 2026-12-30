@@ -4,7 +4,9 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:local="using:OhMyLockScreen.Controls.Editor"
     xmlns:muxc="using:Microsoft.UI.Xaml.Controls">
-    <StackPanel Style="{StaticResource EditorFormStyle}">
+    <StackPanel
+        Style="{StaticResource EditorFormStyle}"
+        DataContext="{x:Bind Settings.BaseValues, Mode=OneWay}">
         <muxc:NumberBox
             Header="字号"
             Minimum="1"
@@ -28,19 +30,19 @@
             ItemsSource="{x:Bind Alignments}"
             DisplayMemberPath="Name"
             SelectedValuePath="Value"
-            SelectedValue="{x:Bind Settings.TextAlignment, Mode=TwoWay}" />
+            SelectedValue="{x:Bind Settings.BaseValues.TextAlignment, Mode=TwoWay}" />
         <ComboBox
             Header="字体样式"
             HorizontalAlignment="Stretch"
             ItemsSource="{x:Bind FontStyles}"
             DisplayMemberPath="Name"
             SelectedValuePath="Value"
-            SelectedValue="{x:Bind Settings.FontStyle, Mode=TwoWay}" />
+            SelectedValue="{x:Bind Settings.BaseValues.FontStyle, Mode=TwoWay}" />
         <CheckBox
             Content="下划线"
-            IsChecked="{x:Bind Settings.Underline, Mode=TwoWay}" />
+            IsChecked="{x:Bind Settings.BaseValues.Underline, Mode=TwoWay}" />
         <CheckBox
             Content="删除线"
-            IsChecked="{x:Bind Settings.Strikethrough, Mode=TwoWay}" />
+            IsChecked="{x:Bind Settings.BaseValues.Strikethrough, Mode=TwoWay}" />
     </StackPanel>
 </local:TextFeatureSettingsControlBase>

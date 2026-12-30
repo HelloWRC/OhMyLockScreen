@@ -18,12 +18,12 @@ public sealed partial class VideoSettingsControl : VideoSettingsControlBase
 
     public int StretchIndex
     {
-        get => (int)Settings.Stretch;
+        get => (int)Settings.BaseValues.Stretch;
         set
         {
-            if (Enum.IsDefined(typeof(Stretch), value) && (int)Settings.Stretch != value)
+            if (Enum.IsDefined(typeof(Stretch), value) && (int)Settings.BaseValues.Stretch != value)
             {
-                Settings.Stretch = (Stretch)value;
+                Settings.BaseValues.Stretch = (Stretch)value;
             }
         }
     }
@@ -49,13 +49,13 @@ public sealed partial class VideoSettingsControl : VideoSettingsControlBase
     {
         if (_observedSettings != null)
         {
-            _observedSettings.PropertyChanged -= OnSettingsPropertyChanged;
+            _observedSettings.BaseValues.PropertyChanged -= OnSettingsPropertyChanged;
         }
 
         _observedSettings = settings;
         if (_observedSettings != null)
         {
-            _observedSettings.PropertyChanged += OnSettingsPropertyChanged;
+            _observedSettings.BaseValues.PropertyChanged += OnSettingsPropertyChanged;
         }
     }
 
@@ -82,25 +82,25 @@ public sealed partial class VideoSettingsControl : VideoSettingsControlBase
 
     private void UpdateVideoStatus()
     {
-        if (SettingsInternal is not VideoComponentSettings settings || string.IsNullOrWhiteSpace(settings.BlobId))
+        if (SettingsInternal is not VideoComponentSettings { BaseValues: var values } || string.IsNullOrWhiteSpace(values.BlobId))
         {
             VideoStatusText.Text = "尚未选择视频";
             ClearVideoButton.Visibility = Visibility.Collapsed;
             return;
         }
 
-        VideoStatusText.Text = !string.IsNullOrWhiteSpace(settings.FileName)
-            ? settings.FileName
-            : $"已导入视频（{settings.BlobId[..Math.Min(8, settings.BlobId.Length)]}）";
+        VideoStatusText.Text = !string.IsNullOrWhiteSpace(values.FileName)
+            ? values.FileName
+            : $"已导入视频（{values.BlobId[..Math.Min(8, values.BlobId.Length)]}）";
         ClearVideoButton.Visibility = Visibility.Visible;
     }
 
     private void OnVideoBlobPicked(object? sender, string fileName)
     {
         ClearError();
-        if (SettingsInternal is VideoComponentSettings settings)
+        if (SettingsInternal is VideoComponentSettings { BaseValues: var values })
         {
-            settings.FileName = fileName;
+            values.FileName = fileName;
         }
 
         UpdateVideoStatus();
@@ -116,10 +116,10 @@ public sealed partial class VideoSettingsControl : VideoSettingsControlBase
     {
         ClearError();
         VideoPicker.InvalidateSelection();
-        if (SettingsInternal is VideoComponentSettings settings)
+        if (SettingsInternal is VideoComponentSettings { BaseValues: var values })
         {
-            settings.BlobId = null;
-            settings.FileName = null;
+            values.BlobId = null;
+            values.FileName = null;
         }
 
         UpdateVideoStatus();

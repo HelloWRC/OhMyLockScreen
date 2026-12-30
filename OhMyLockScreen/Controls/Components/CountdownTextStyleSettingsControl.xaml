@@ -1,5 +1,6 @@
 <UserControl
     x:Class="OhMyLockScreen.Controls.Components.CountdownTextStyleSettingsControl"
+    x:Name="StyleEditor"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:ui="using:OhMyLockScreen.Shared.Controls.UI"
@@ -57,7 +58,7 @@
                     IsEnabled="{x:Bind IsCustomizing, Mode=OneWay}"
                     ToolTipService.ToolTip="字号"
                     AutomationProperties.Name="{x:Bind FontSizeAutomationName(Label), Mode=OneWay}"
-                    Value="{x:Bind FontSizeValue, Mode=TwoWay, Converter={StaticResource FiniteNumberConverter}}" />
+                    Value="{Binding FontSizeValue, ElementName=StyleEditor, Mode=TwoWay, Converter={StaticResource FiniteNumberConverter}}" />
             </Grid>
         </StackPanel>
 

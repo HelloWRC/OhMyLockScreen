@@ -5,6 +5,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using OhMyLockScreen.Services.FeatureHost;
 using OhMyLockScreen.Core;
+using OhMyLockScreen.Core.Helpers;
 using OhMyLockScreen.Shared.Abstractions.Controls;
 using OhMyLockScreen.Shared.Abstractions.FeatureHost;
 using OhMyLockScreen.Shared.Abstractions.Models.FeatureHost;
@@ -238,6 +239,55 @@ internal static class FeatureAttacherTests
             Check(InjectedFeature.DetachCalls == 2, "Reload or disposal did not clean up the owned features.");
             provider.Dispose();
             Check(InjectedFeature.DetachCalls == 2, "Host disposal repeated cleanup of already disposed features.");
+        });
+
+        run("Temporary activation of an unconfigured feature keeps runtime defaults out of the scene", () =>
+        {
+            var services = new ServiceCollection();
+            services.AddLogging();
+            services.AddSingleton<IFeatureService, FeatureService>();
+            services.AddFeature<InjectedFeature>();
+            using var provider = services.BuildServiceProvider();
+            var container = Container("attacher.injected");
+            var item = container.Features.Single();
+            item.IsEnabled = false;
+            var persisted = new List<string?>();
+            using var graph = new ObservableSettingsGraph(container, (_, property, _) => persisted.Add(property));
+            using var attacher = new FeatureAttacher(
+                new object(), provider.GetRequiredService<IFeatureService>(),
+                provider.GetRequiredService<FeatureRegistryService>())
+            {
+                FeatureContainer = container
+            };
+            InjectedFeature.AttachCalls = 0;
+            InjectedFeature.DetachCalls = 0;
+            attacher.Attach();
+            item.SetTemporaryValue(FeatureInfo.IsEnabledProperty, true);
+            Check(InjectedFeature.AttachedSettings != null && item.Settings == null && persisted.Count == 0,
+                "Temporary activation wrote default settings into the scene or skipped attachment.");
+            attacher.Reload();
+            item.ClearTemporaryValue(FeatureInfo.IsEnabledProperty);
+            Check(InjectedFeature.DetachCalls == 2 && item.Settings == null && persisted.Count == 0,
+                "Reloading or clearing a temporary activation changed the scene.");
+
+            item.SetTemporaryValue(FeatureInfo.IsEnabledProperty, true);
+            item.BaseValues.IsEnabled = true;
+            Check(item.Settings is ProbeSettings && ReferenceEquals(InjectedFeature.AttachedSettings, item.Settings)
+                && persisted.Contains(nameof(FeatureInfo.Settings)) && persisted.Contains(nameof(FeatureInfo.IsEnabled)),
+                "Enabling the feature during an override did not switch to persistent settings.");
+            var saved = item.Settings;
+            persisted.Clear();
+            item.ClearTemporaryValue(FeatureInfo.IsEnabledProperty);
+            Check(InjectedFeature.AttachCalls == 4 && ReferenceEquals(saved, item.Settings) && persisted.Count == 0,
+                "Clearing the matching override recreated persistent settings.");
+
+            item.IsEnabled = false;
+            persisted.Clear();
+            item.SetTemporaryValue(FeatureInfo.IsEnabledProperty, true);
+            Check(ReferenceEquals(InjectedFeature.AttachedSettings, saved), "An existing configuration was not reused.");
+            item.ClearTemporaryValue(FeatureInfo.IsEnabledProperty);
+            Check(InjectedFeature.AttachCalls == 5 && ReferenceEquals(saved, item.Settings) && persisted.Count == 0,
+                "Temporary activation replaced existing settings.");
         });
 
         run("Feature attachers isolate creation attachment and cleanup failures", () =>
@@ -682,16 +732,19 @@ internal static class FeatureAttacherTests
 
         public static int DetachCalls { get; set; }
 
+        public static ProbeSettings? AttachedSettings { get; private set; }
+
         public override void Attach(object target)
         {
             Target = target;
             AttachCalls++;
-            _ = Settings;
+            AttachedSettings = Settings;
         }
 
         public override void Detach()
         {
             Target = null;
+            AttachedSettings = null;
             DetachCalls++;
         }
     }

@@ -1,6 +1,8 @@
 using System.ComponentModel;
 using CommunityToolkit.Mvvm.ComponentModel;
+using OhMyLockScreen.Models.Scene;
 using OhMyLockScreen.Shared.Abstractions.Models.Scene;
+using OhMyLockScreen.Shared.Models.Scene;
 using Windows.UI.Xaml.Controls;
 
 namespace OhMyLockScreen.ViewModels;
@@ -38,12 +40,17 @@ public sealed class LayoutPanelSettingsViewModel : ObservableObject, IDisposable
         }
     }
 
-    public bool ShowOrientation => Model?.Kind is LayoutKind.StackPanel or LayoutKind.WrapPanel;
-    public bool ShowSpacing => Model?.Kind is LayoutKind.StackPanel or LayoutKind.WrapPanel or LayoutKind.Grid;
-    public bool ShowGridDefinitions => Model?.Kind == LayoutKind.Grid;
+    public bool ShowOrientation => Kind is LayoutKind.StackPanel or LayoutKind.WrapPanel;
+    public bool ShowSpacing => Kind is LayoutKind.StackPanel or LayoutKind.WrapPanel or LayoutKind.Grid;
+    public bool ShowGridDefinitions => Kind == LayoutKind.Grid;
     public LayoutKind Kind
     {
-        get => Model?.Kind ?? LayoutKind.Canvas;
+        get => Model switch
+        {
+            LayerSettings layer => layer.BaseValues.Kind,
+            ContainerComponentSettings container => container.BaseValues.Kind,
+            _ => Model?.Kind ?? LayoutKind.Canvas
+        };
         set
         {
             if (Model != null)
@@ -67,7 +74,12 @@ public sealed class LayoutPanelSettingsViewModel : ObservableObject, IDisposable
 
     public Orientation Orientation
     {
-        get => Model?.Orientation ?? Orientation.Vertical;
+        get => Model switch
+        {
+            LayerSettings layer => layer.BaseValues.Orientation,
+            ContainerComponentSettings container => container.BaseValues.Orientation,
+            _ => Model?.Orientation ?? Orientation.Vertical
+        };
         set
         {
             if (Model != null)
@@ -91,7 +103,12 @@ public sealed class LayoutPanelSettingsViewModel : ObservableObject, IDisposable
 
     public double Spacing
     {
-        get => Model?.Spacing ?? 0;
+        get => Model switch
+        {
+            LayerSettings layer => layer.BaseValues.Spacing,
+            ContainerComponentSettings container => container.BaseValues.Spacing,
+            _ => Model?.Spacing ?? 0
+        };
         set
         {
             if (Model != null && double.IsFinite(value))
@@ -121,13 +138,16 @@ public sealed class LayoutPanelSettingsViewModel : ObservableObject, IDisposable
 
     private void AttachModel()
     {
-        if (Model is not INotifyPropertyChanged notifier)
+        _notifier = Model switch
         {
-            return;
+            LayerSettings layer => layer.BaseValues,
+            ContainerComponentSettings container => container.BaseValues,
+            _ => Model as INotifyPropertyChanged
+        };
+        if (_notifier != null)
+        {
+            _notifier.PropertyChanged += OnModelPropertyChanged;
         }
-
-        _notifier = notifier;
-        notifier.PropertyChanged += OnModelPropertyChanged;
     }
 
     private void DetachModel()

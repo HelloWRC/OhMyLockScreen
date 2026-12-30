@@ -190,7 +190,7 @@ public sealed partial class SceneEditorViewModel : ObservableObject, IDisposable
         _graph?.Dispose();
         Scene = scene;
         _settings.Settings.LastEditedSceneId = id;
-        _graph = new ObservableSettingsGraph(scene, OnSceneChanged);
+        _graph = new ObservableSettingsGraph(scene, OnSceneChanged, OnTemporaryValueChanged);
         SyncMetadataFromScene(scene);
         Roots.Clear();
         var root = CreateTreeItem(scene, null);
@@ -208,7 +208,7 @@ public sealed partial class SceneEditorViewModel : ObservableObject, IDisposable
     {
         if (Scene is { } scene)
         {
-            _graph ??= new ObservableSettingsGraph(scene, OnSceneChanged);
+            _graph ??= new ObservableSettingsGraph(scene, OnSceneChanged, OnTemporaryValueChanged);
             SyncMetadataFromScene(scene);
             RefreshSaveStatus();
         }
@@ -427,7 +427,40 @@ public sealed partial class SceneEditorViewModel : ObservableObject, IDisposable
         return false;
     }
 
+    private void OnTemporaryValueChanged(object sender, string? property)
+    {
+        if (sender is TransformSettingsBase or CameraFeatureSettings)
+        {
+            TransformVisualChanged?.Invoke(this, EventArgs.Empty);
+        }
+        else if (sender is LayerSettings or ComponentSettings or FeatureInfo &&
+                 property is nameof(LayerSettings.IsVisible) or nameof(LayerSettings.IsLocked) or nameof(FeatureInfo.IsEnabled))
+        {
+            RefreshSceneState(sender, property);
+        }
+    }
+
     private void OnSceneChanged(object sender, string? property, bool collectionChanged)
+    {
+        RefreshSceneState(sender, property);
+        if (Scene == null)
+        {
+            return;
+        }
+
+        try
+        {
+            _scenes.QueueSave(Scene);
+            RefreshSaveStatus();
+        }
+        catch (Exception exception)
+        {
+            SaveStatus = "保存失败";
+            Error?.Invoke(this, exception);
+        }
+    }
+
+    private void RefreshSceneState(object sender, string? property)
     {
         if (Scene == null)
         {
@@ -536,17 +569,6 @@ public sealed partial class SceneEditorViewModel : ObservableObject, IDisposable
             {
                 RefreshPreviewImageUri();
             }
-        }
-
-        try
-        {
-            _scenes.QueueSave(Scene);
-            RefreshSaveStatus();
-        }
-        catch (Exception exception)
-        {
-            SaveStatus = "保存失败";
-            Error?.Invoke(this, exception);
         }
     }
 
@@ -1142,19 +1164,19 @@ public sealed partial class SceneTreeItem(object model, SceneTreeItem? parent, C
     {
         get => Model switch
         {
-            LayerSettings layer => layer.IsLocked,
-            ComponentSettings component => component.IsLocked,
+            LayerSettings layer => layer.BaseValues.IsLocked,
+            ComponentSettings component => component.BaseValues.IsLocked,
             _ => false
         };
         set
         {
             switch (Model)
             {
-                case LayerSettings layer when layer.IsLocked != value:
-                    layer.IsLocked = value;
+                case LayerSettings layer:
+                    layer.BaseValues.IsLocked = value;
                     break;
-                case ComponentSettings component when component.IsLocked != value:
-                    component.IsLocked = value;
+                case ComponentSettings component:
+                    component.BaseValues.IsLocked = value;
                     break;
             }
         }
@@ -1164,19 +1186,19 @@ public sealed partial class SceneTreeItem(object model, SceneTreeItem? parent, C
     {
         get => Model switch
         {
-            LayerSettings layer => layer.IsVisible,
-            ComponentSettings component => component.IsVisible,
+            LayerSettings layer => layer.BaseValues.IsVisible,
+            ComponentSettings component => component.BaseValues.IsVisible,
             _ => true
         };
         set
         {
             switch (Model)
             {
-                case LayerSettings layer when layer.IsVisible != value:
-                    layer.IsVisible = value;
+                case LayerSettings layer:
+                    layer.BaseValues.IsVisible = value;
                     break;
-                case ComponentSettings component when component.IsVisible != value:
-                    component.IsVisible = value;
+                case ComponentSettings component:
+                    component.BaseValues.IsVisible = value;
                     break;
             }
         }
@@ -1188,8 +1210,11 @@ public sealed partial class SceneTreeItem(object model, SceneTreeItem? parent, C
         set => IsVisible = !value;
     }
 
-    public bool IsEffectivelyLocked => IsLocked || (Parent?.IsEffectivelyLocked ?? false);
-    public bool IsEffectivelyHidden => IsHidden || (Parent?.IsEffectivelyHidden ?? false);
+    // 树上的编辑按钮反映基础值，画布命中还需考虑当前生效的值与父节点。
+    public bool IsEffectivelyLocked => Model is LayerSettings { IsLocked: true } or ComponentSettings { IsLocked: true }
+        || Parent?.IsEffectivelyLocked == true;
+    public bool IsEffectivelyHidden => Model is LayerSettings { IsVisible: false } or ComponentSettings { IsVisible: false }
+        || Parent?.IsEffectivelyHidden == true;
     public bool IsEffectivelyVisible => !IsEffectivelyHidden;
     public double ContentOpacity => IsEffectivelyHidden ? 0.45 : 1.0;
     public bool ShowActionButtons => CanToggleState && (IsPointerOver || IsLocked || IsHidden);
@@ -1206,10 +1231,11 @@ public sealed partial class SceneTreeItem(object model, SceneTreeItem? parent, C
     public string Title => Model switch
     {
         SceneSettings scene => scene.Name,
-        LayerSettings layer => string.IsNullOrWhiteSpace(layer.Name) ? "图层" : layer.Name,
+        LayerSettings layer => string.IsNullOrWhiteSpace(layer.BaseValues.Name) ? "图层" : layer.BaseValues.Name,
         ComponentSettings component when component.HasMissingSettings || components.Find(component.Id) == null =>
-            $"[缺少插件] {(string.IsNullOrWhiteSpace(component.Name) ? component.Id : component.Name)}",
-        ComponentSettings component => string.IsNullOrWhiteSpace(component.Name) ? $"[{components.Find(component.Id)?.Name}]" : component.Name,
+            $"[缺少插件] {(string.IsNullOrWhiteSpace(component.BaseValues.Name) ? component.Id : component.BaseValues.Name)}",
+        ComponentSettings component => string.IsNullOrWhiteSpace(component.BaseValues.Name)
+            ? $"[{components.Find(component.Id)?.Name}]" : component.BaseValues.Name,
         _ => ""
     };
     public FontIconSource? IconSource => Model switch
@@ -1357,7 +1383,7 @@ public sealed class InspectorSection : ObservableObject, IDisposable
         ToggleEnabledCommand = new RelayCommand(ToggleEnabled);
         if (Feature != null)
         {
-            Feature.PropertyChanged += OnFeaturePropertyChanged;
+            Feature.BaseValues.PropertyChanged += OnFeaturePropertyChanged;
         }
     }
 
@@ -1388,7 +1414,8 @@ public sealed class InspectorSection : ObservableObject, IDisposable
         get;
         set => SetProperty(ref field, value);
     }
-    public bool IsFeatureEnabled => Feature?.IsEnabled ?? true;
+    public bool IsFeatureEnabled => Feature?.BaseValues.IsEnabled ?? true;
+    internal bool IsFeatureActive => Feature?.IsEnabled ?? true;
     public double EditorOpacity => IsFeatureEnabled ? 1.0 : 0.5;
     public Windows.UI.Text.TextDecorations HeaderDecorations => IsFeatureEnabled
         ? Windows.UI.Text.TextDecorations.None
@@ -1414,7 +1441,7 @@ public sealed class InspectorSection : ObservableObject, IDisposable
         _disposed = true;
         if (Feature != null)
         {
-            Feature.PropertyChanged -= OnFeaturePropertyChanged;
+            Feature.BaseValues.PropertyChanged -= OnFeaturePropertyChanged;
         }
     }
 
@@ -1422,7 +1449,7 @@ public sealed class InspectorSection : ObservableObject, IDisposable
     {
         if (Feature != null)
         {
-            Feature.IsEnabled = !Feature.IsEnabled;
+            Feature.BaseValues.IsEnabled = !IsFeatureEnabled;
         }
     }
 

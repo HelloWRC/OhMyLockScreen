@@ -1,5 +1,6 @@
 using System.Text.Json.Serialization;
-using CommunityToolkit.Mvvm.ComponentModel;
+using OhMyLockScreen.Core.Properties;
+using OhMyLockScreen.Shared.Models;
 using OhMyLockScreen.Shared.Abstractions.Models.FeatureHost;
 using OhMyLockScreen.Shared.Attributes.Schema;
 using OhMyLockScreen.Core.Attributes.Serialization;
@@ -9,7 +10,7 @@ using Windows.UI;
 namespace OhMyLockScreen.Models.Features.Appearance;
 
 [AutoJsonTypeName("omls.features.appearance.shadow")]
-public partial class ShadowFeatureSettings : ObservableObject, IFeatureSettings
+public partial class ShadowFeatureSettings : ManagedObject, IFeatureSettings
 {
     public const double DefaultOpacity = 0.5;
     public const double DefaultBlurRadius = 16;
@@ -20,46 +21,35 @@ public partial class ShadowFeatureSettings : ObservableObject, IFeatureSettings
 
     public static Color DefaultColor => Colors.Black;
 
-    private Color _color = DefaultColor;
-    private double _opacity = DefaultOpacity;
-    private double _blurRadius = DefaultBlurRadius;
-    private double _offsetX = DefaultOffsetX;
-    private double _offsetY = DefaultOffsetY;
-
+    [ManagedProperty(DefaultValueFactory = nameof(CreateDefaultColor))]
     [JsonConverter(typeof(ColorJsonConverter))]
-    public Color Color
-    {
-        get => _color;
-        set => SetProperty(ref _color, value);
-    }
+    public partial Color Color { get; set; }
 
+    [ManagedProperty(DefaultValue = DefaultOpacity, Coerce = nameof(CoerceOpacity))]
     [SchemaAnnotation("投影不透明度。", Minimum = 0, Maximum = 1)]
-    public double Opacity
-    {
-        get => _opacity;
-        set => SetProperty(ref _opacity, Sanitize(value, 0, 1, DefaultOpacity));
-    }
+    public partial double Opacity { get; set; }
 
+    [ManagedProperty(DefaultValue = DefaultBlurRadius, Coerce = nameof(CoerceBlurRadius))]
     [SchemaAnnotation("投影高斯模糊半径。", Minimum = 0, Maximum = MaxBlurRadius, Unit = "DIP")]
-    public double BlurRadius
-    {
-        get => _blurRadius;
-        set => SetProperty(ref _blurRadius, Sanitize(value, 0, MaxBlurRadius, DefaultBlurRadius));
-    }
+    public partial double BlurRadius { get; set; }
 
+    [ManagedProperty(DefaultValue = DefaultOffsetX, Coerce = nameof(CoerceOffsetX))]
     [SchemaAnnotation("投影水平偏移。", Minimum = -MaxOffset, Maximum = MaxOffset, Unit = "DIP")]
-    public double OffsetX
-    {
-        get => _offsetX;
-        set => SetProperty(ref _offsetX, Sanitize(value, -MaxOffset, MaxOffset, DefaultOffsetX));
-    }
+    public partial double OffsetX { get; set; }
 
+    [ManagedProperty(DefaultValue = DefaultOffsetY, Coerce = nameof(CoerceOffsetY))]
     [SchemaAnnotation("投影垂直偏移。", Minimum = -MaxOffset, Maximum = MaxOffset, Unit = "DIP")]
-    public double OffsetY
-    {
-        get => _offsetY;
-        set => SetProperty(ref _offsetY, Sanitize(value, -MaxOffset, MaxOffset, DefaultOffsetY));
-    }
+    public partial double OffsetY { get; set; }
+
+    private static Color CreateDefaultColor() => DefaultColor;
+
+    private static double CoerceOpacity(double value) => Sanitize(value, 0, 1, DefaultOpacity);
+
+    private static double CoerceBlurRadius(double value) => Sanitize(value, 0, MaxBlurRadius, DefaultBlurRadius);
+
+    private static double CoerceOffsetX(double value) => Sanitize(value, -MaxOffset, MaxOffset, DefaultOffsetX);
+
+    private static double CoerceOffsetY(double value) => Sanitize(value, -MaxOffset, MaxOffset, DefaultOffsetY);
 
     private static double Sanitize(double value, double min, double max, double fallback)
     {

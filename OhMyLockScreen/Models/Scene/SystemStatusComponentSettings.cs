@@ -1,4 +1,5 @@
-using CommunityToolkit.Mvvm.ComponentModel;
+using OhMyLockScreen.Core.Properties;
+using OhMyLockScreen.Shared.Models;
 using OhMyLockScreen.Shared.Abstractions.Models.Scene;
 using OhMyLockScreen.Core.Attributes.Serialization;
 using OhMyLockScreen.Shared.Models.SystemStatus;
@@ -8,10 +9,17 @@ namespace OhMyLockScreen.Models.Scene;
 
 [AutoJsonTypeName("omls.systemStatus")]
 [Bindable]
-public partial class SystemStatusComponentSettings : ObservableObject, IComponentSettings
+public partial class SystemStatusComponentSettings : ManagedObject, IComponentSettings
 {
-    [ObservableProperty] private SystemStatusKind _kind = SystemStatusKind.Battery;
-    [ObservableProperty] private bool _showIcon = true;
-    [ObservableProperty] private bool _showText;
-    [ObservableProperty] private double _iconSize = 24;
+    [ManagedProperty(DefaultValue = SystemStatusKind.Battery)]
+    public partial SystemStatusKind Kind { get; set; }
+
+    [ManagedProperty(DefaultValue = true)]
+    public partial bool ShowIcon { get; set; }
+
+    [ManagedProperty]
+    public partial bool ShowText { get; set; }
+
+    [ManagedProperty(DefaultValue = 24d)]
+    public partial double IconSize { get; set; }
 }

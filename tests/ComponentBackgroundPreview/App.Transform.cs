@@ -85,6 +85,67 @@ public sealed partial class App
             }
 
             await VerifyPixelsAsync("Depth");
+            var depthInput = (Microsoft.UI.Xaml.Controls.NumberBox)editor.FindName("TranslateZInput");
+            projection.SetTemporaryValue(Transform3DFeatureSettings.TranslateZProperty, 0);
+            await VerifyPixelsAsync("Temporary orthogonal depth");
+            var temporaryWidth = Map(200, 0).X - Map(0, 0).X;
+            if (depthInput.Value != 500 || Math.Abs(temporaryWidth - 200) > 0.1)
+            {
+                throw new InvalidOperationException($"Temporary depth must change the projection but not the editor input. "
+                    + $"Input={depthInput.Value}, width={temporaryWidth}, base={projection.BaseValues.TranslateZ}, effective={projection.TranslateZ}");
+            }
+
+            projection.SetTemporaryValue(TransformSettingsBase.RotationProperty, 90);
+            if (!SceneProjection.TryCapture(clock, root, out _, out var outer))
+            {
+                throw new InvalidOperationException("Cannot capture the temporarily rotated object.");
+            }
+            var axes = TransformHandleLayout.Create(TransformHandleMode.Translate, projection, 200, 100, outer);
+            var before = Map(100, 50);
+            var drag = new TransformAxisDrag(projection, axes, TransformAxis.X, axes.Origin);
+            drag.Update(new Point(axes.Origin.X, axes.Origin.Y + 15), false);
+            await VerifyPixelsAsync("Translation along the temporarily rotated X axis");
+            var after = Map(100, 50);
+            if (Math.Abs(after.X - before.X) > 0.1 || Math.Abs(after.Y - before.Y - 15) > 0.1
+                || projection.BaseValues.Rotation != 0)
+            {
+                throw new InvalidOperationException($"Dragging the visible X axis down moved the center from {before} to {after}.");
+            }
+            projection.ClearTemporaryValue(TransformSettingsBase.RotationProperty);
+            projection.TranslateY = 0;
+
+            depthInput.Value = double.NaN;
+            await Task.Delay(80);
+            if (projection.BaseValues.TranslateZ != 500)
+            {
+                throw new InvalidOperationException("Clearing the depth field overwrote its base value.");
+            }
+            depthInput.Value = 400;
+            await Task.Delay(80);
+            if (projection.TranslateZ != 0 || projection.BaseValues.TranslateZ != 400)
+            {
+                throw new InvalidOperationException("The depth input must edit the base value during an override.");
+            }
+            projection.ClearTemporaryValue(Transform3DFeatureSettings.TranslateZProperty);
+            await Task.Delay(80);
+            if (Math.Abs(Map(200, 0).X - Map(0, 0).X - 200 / 0.6) > 0.1)
+            {
+                throw new InvalidOperationException("The projection did not pick up the edited depth after clearing the override.");
+            }
+
+            projection.SetTemporaryValue(TransformSettingsBase.ScaleXProperty, 2);
+            var scaleInput = (Microsoft.UI.Xaml.Controls.NumberBox)editor.FindName("ScaleXInput");
+            scaleInput.Value = 3;
+            await Task.Delay(80);
+            if (projection.ScaleX != 2 || projection.BaseValues.ScaleX != 3 || projection.ScaleY != 3)
+            {
+                throw new InvalidOperationException("Linked scaling used temporary values instead of the original 1:1 base ratio.");
+            }
+            projection.ClearTemporaryValue(TransformSettingsBase.ScaleXProperty);
+            projection.ScaleX = projection.ScaleY = 1;
+            projection.TranslateZ = 500;
+            await VerifyPixelsAsync("Restored depth and scale");
+
             var start = Map(0, 0);
             var width = Map(200, 0).X - start.X;
             var content = (Grid)root.FindName("ContentPanel");
@@ -282,7 +343,7 @@ public sealed partial class App
                 throw new InvalidOperationException("2D editor or transform changed after detaching 3D.");
             }
 
-            File.WriteAllText(report, "PASS " + details + " pixel alignment, depth drag, orthographic, nested, reattached, 9 axis fields and labels, 2D");
+            File.WriteAllText(report, "PASS " + details + " temporary depth, rotated X drag, linked base scale, pixel alignment, depth drag, orthographic, nested, reattached, 9 axis fields and labels, 2D");
         }
         catch (Exception exception)
         {

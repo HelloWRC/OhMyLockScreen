@@ -24,6 +24,7 @@
 
 ## 编辑器与渲染约束
 
+- [托管属性](../docs/architecture/scene-and-storage.md#托管属性)的编辑绑定、订阅和联动计算使用 `BaseValues`，保留原设置对象。渲染与画布命中使用普通属性的生效值。
 - 内置编辑器面板和插件共用 `AddEditorPanel<T>()`。面板按瞬态注册，由场景编辑会话缓存和释放。导航页缓存与会话的边界见[场景编辑器](../docs/architecture/scene-editor.md)。
 - 编辑器画布通过 `UIElement.TransformToVisual` 获取画布变换矩阵，不得在其上重复叠加 `TryGetLayerParallaxMatrix`。
 - `ResizeOverlay` 及变换把柄保持 `AllowFocusOnInteraction="False"`，防止 `DrawerHost` 抢占属性输入框焦点。

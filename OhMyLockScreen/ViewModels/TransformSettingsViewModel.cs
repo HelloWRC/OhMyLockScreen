@@ -20,13 +20,14 @@ public sealed class TransformSettingsViewModel : ObservableObject, IDisposable
     private const double MaxOrigin = 10;
     private const double OriginMatchTolerance = 0.0005;
 
-    private readonly TransformSettingsBase _settings;
+    private readonly TransformSettingsBase.BaseValueView _settings;
     private CompositeDisposable? _subscriptions;
 
     public TransformSettingsViewModel(TransformSettingsBase settings)
     {
         ArgumentNullException.ThrowIfNull(settings);
-        _settings = settings;
+        _settings = settings.BaseValues;
+        Projection = settings as Transform3DFeatureSettings;
         Rotate90Command = new RelayCommand(Rotate90);
         ResetCommand = new RelayCommand(Reset);
     }
@@ -35,7 +36,9 @@ public sealed class TransformSettingsViewModel : ObservableObject, IDisposable
 
     public IRelayCommand ResetCommand { get; }
 
-    public Transform3DFeatureSettings? Projection => _settings as Transform3DFeatureSettings;
+    public Transform3DFeatureSettings? Projection { get; }
+
+    public Transform3DFeatureSettings.BaseValueView? ProjectionValues => Projection?.BaseValues;
 
     public bool Is3D => Projection != null;
 
@@ -149,10 +152,10 @@ public sealed class TransformSettingsViewModel : ObservableObject, IDisposable
 
     public double SkewX
     {
-        get => (_settings as TransformFeatureSettings)?.SkewX ?? 0;
+        get => (_settings as TransformFeatureSettings.BaseValueView)?.SkewX ?? 0;
         set
         {
-            if (_settings is TransformFeatureSettings flat && IsInRange(value, MinSkew, MaxSkew))
+            if (_settings is TransformFeatureSettings.BaseValueView flat && IsInRange(value, MinSkew, MaxSkew))
             {
                 flat.SkewX = Round(value);
             }
@@ -161,10 +164,10 @@ public sealed class TransformSettingsViewModel : ObservableObject, IDisposable
 
     public double SkewY
     {
-        get => (_settings as TransformFeatureSettings)?.SkewY ?? 0;
+        get => (_settings as TransformFeatureSettings.BaseValueView)?.SkewY ?? 0;
         set
         {
-            if (_settings is TransformFeatureSettings flat && IsInRange(value, MinSkew, MaxSkew))
+            if (_settings is TransformFeatureSettings.BaseValueView flat && IsInRange(value, MinSkew, MaxSkew))
             {
                 flat.SkewY = Round(value);
             }
@@ -294,7 +297,7 @@ public sealed class TransformSettingsViewModel : ObservableObject, IDisposable
         _settings.ScaleY = 1;
         _settings.FlipHorizontal = false;
         _settings.FlipVertical = false;
-        if (_settings is TransformFeatureSettings flat)
+        if (_settings is TransformFeatureSettings.BaseValueView flat)
         {
             flat.SkewX = 0;
             flat.SkewY = 0;
@@ -302,7 +305,7 @@ public sealed class TransformSettingsViewModel : ObservableObject, IDisposable
 
         _settings.OriginX = 0.5;
         _settings.OriginY = 0.5;
-        if (Projection is { } projection)
+        if (Projection?.BaseValues is { } projection)
         {
             projection.TranslateZ = 0;
             projection.RotationX = 0;
@@ -341,7 +344,7 @@ public sealed class TransformSettingsViewModel : ObservableObject, IDisposable
             })
         };
 
-        if (_settings is TransformFeatureSettings flat)
+        if (_settings is TransformFeatureSettings.BaseValueView flat)
         {
             _subscriptions.Add(flat.WhenValueChanged(source => source.SkewX).Subscribe(_ => OnPropertyChanged(nameof(SkewX))));
             _subscriptions.Add(flat.WhenValueChanged(source => source.SkewY).Subscribe(_ => OnPropertyChanged(nameof(SkewY))));

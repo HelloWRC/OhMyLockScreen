@@ -25,7 +25,7 @@ public sealed partial class GridDefinitionsControl : UserControl
         if (sender is ComboBox { DataContext: GridElement definition, SelectedIndex: var index }
             && Enum.IsDefined((GridElementMode)index))
         {
-            definition.Mode = (GridElementMode)index;
+            definition.BaseValues.Mode = (GridElementMode)index;
         }
     }
 

@@ -1,4 +1,5 @@
 using CommunityToolkit.WinUI;
+using DynamicData.Binding;
 using Microsoft.UI.Xaml.Controls;
 using System.ComponentModel;
 using System.Diagnostics;
@@ -17,6 +18,7 @@ using OhMyLockScreen.Shared.Abstractions.Services.Scene;
 using OhMyLockScreen.Shared.Abstractions.Services.Sensors;
 using OhMyLockScreen.Shared.Controls.Scene;
 using OhMyLockScreen.Shared.Models.Scene;
+using OhMyLockScreen.Shared.Services.Registry;
 using OhMyLockScreen.ViewModels;
 using OhMyLockScreen.VideoSurface;
 using OhMyLockScreen.Views;
@@ -237,6 +239,14 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
         _window = Window.Current;
         _viewDispatcher = _window.Dispatcher;
         _viewLifetime = new CancellationTokenSource();
+        _debugPanelSubscription = _settings.WhenValueChanged(service => service.Settings.IsDebugOptionsEnabled)
+            .Subscribe(enabled => _ = OnViewAsync(() =>
+            {
+                if (_panelSession != null)
+                {
+                    ComponentPanels.RefreshRegistrations(IAppHost.GetRequiredService<EditorPanelRegistry>());
+                }
+            }));
         _backdropSubscription ??= DesktopBackdrop.Attach(PageBackdropLayer, _settings);
         _systemNavigation = SystemNavigationManager.GetForCurrentView();
         _systemNavigation.BackRequested += OnSystemBackRequested;
@@ -323,6 +333,8 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
 
         _mcpEditorSession?.Dispose();
         _mcpEditorSession = null;
+        _debugPanelSubscription?.Dispose();
+        _debugPanelSubscription = null;
         _panelSession?.Pause();
         _backdropSubscription?.Dispose();
         _backdropSubscription = null;
@@ -1112,7 +1124,7 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
         {
             if (section.Editor is FeatureSettingsControlBase editor)
             {
-                var target = ReferenceEquals(section.Model, ViewModel.SelectedModel) && section.IsFeatureEnabled
+                var target = ReferenceEquals(section.Model, ViewModel.SelectedModel) && section.IsFeatureActive
                     ? editor is LayoutSettingsControl ? presenter : (selectedVisible ? featureTarget : null)
                     : null;
 
@@ -1147,7 +1159,7 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
         {
             foreach (var section in InspectorSections)
             {
-                if (section.Editor is not TransformSettingsControl control || !section.IsFeatureEnabled
+                if (section.Editor is not TransformSettingsControl control || !section.IsFeatureActive
                     || !ReferenceEquals(section.Model, ViewModel.SelectedModel))
                 {
                     continue;
@@ -1193,7 +1205,7 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
         if (!_loaded || _dragPointer != null || FindParent<TransformSettingsControl>(source) is not { } editor
             || ReferenceEquals(editor, _lastTransformControl)
             || !InspectorSections.Any(section => ReferenceEquals(section.Editor, editor)
-                && section.IsFeatureEnabled && ReferenceEquals(section.Model, ViewModel.SelectedModel)))
+                && section.IsFeatureActive && ReferenceEquals(section.Model, ViewModel.SelectedModel)))
         {
             return;
         }
@@ -1261,10 +1273,10 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
                     scene.Name = name;
                     break;
                 case LayerSettings layer:
-                    layer.Name = name;
+                    layer.BaseValues.Name = name;
                     break;
                 case ComponentSettings component:
-                    component.Name = name;
+                    component.BaseValues.Name = name;
                     break;
             }
         }
@@ -1466,9 +1478,9 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
             _ => LayoutKind.Grid
         };
         var stackMove = !resizing && SceneLayoutEditing.ReordersChildrenOnCanvasDrop(panel);
-        _layoutArea = GetLayoutArea(panel, target);
+        _layoutArea = SceneLayoutEditing.GetLayoutArea(panel, component, target);
         // 在自动创建布局特性改变对齐或边距之前读取未变换布局边界。
-        _startBounds = SceneLayoutEditing.GetLayoutBounds(target, panel, _layoutArea);
+        _startBounds = SceneLayoutEditing.GetLayoutBounds(target, panel, _layoutArea, ViewModel.GetLayout(create: false));
         _dragVisualStartBounds = GetElementPanelBounds(target, panel, _layoutArea, _startBounds);
         _dragViewportToPanel = TryGetTransform(SceneViewport, panel);
         _dragPanelToViewport = SceneTransformEditing.FromGeneralTransform(TryGetTransform(panel, SceneViewport));
@@ -1859,7 +1871,7 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
                 _layoutArea.Height,
                 resizing,
                 _dragKind == LayoutKind.Canvas,
-                _dragLayout.IsAutoAlignment);
+                _dragLayout.BaseValues.IsAutoAlignment);
         }
     }
 
@@ -2197,7 +2209,7 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
     private void ApplyCanvasDropPosition(ComponentSettings component, Panel panel, Point point)
     {
         SceneLayoutEditing.ApplyDropPosition(component, panel, point);
-        if (panel is Grid && SceneLayoutEditing.GetLayout(component, create: false) is { IsAutoAlignment: true }
+        if (panel is Grid && SceneLayoutEditing.GetLayout(component, create: false) is { BaseValues.IsAutoAlignment: true }
             && ViewModel.FindItem(component)?.Parent is { } parent)
         {
             _pendingDropAlignments[component] = parent.Model;
@@ -2228,8 +2240,8 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
             _pendingDropAlignments.Remove(component);
             if (FindParent<Panel>(VisualTreeHelper.GetParent(presenter)) is { } panel)
             {
-                var area = GetLayoutArea(panel, presenter);
-                var layoutBounds = SceneLayoutEditing.GetLayoutBounds(presenter, panel, area);
+                var area = SceneLayoutEditing.GetLayoutArea(panel, component, presenter);
+                var layoutBounds = SceneLayoutEditing.GetLayoutBounds(presenter, panel, area, SceneLayoutEditing.GetLayout(component, create: false));
                 var bounds = new Rect(area.X + layoutBounds.X, area.Y + layoutBounds.Y, layoutBounds.Width, layoutBounds.Height);
                 SceneLayoutEditing.AlignDropPosition(component, panel, bounds);
             }
@@ -2412,10 +2424,6 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
             ViewModel.MoveSelectionTo(GetInsertionIndex(_dragPanel, panelPoint, ViewModel.SelectedModel));
         }
     }
-
-    private static Rect GetLayoutArea(Panel panel, FrameworkElement child)
-        => SceneLayoutEditing.GetLayoutArea(panel, Grid.GetRow(child), Grid.GetColumn(child),
-            Grid.GetRowSpan(child), Grid.GetColumnSpan(child));
 
     private static GeneralTransform? TryGetTransform(UIElement from, UIElement to)
     {

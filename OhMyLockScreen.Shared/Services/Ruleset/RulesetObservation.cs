@@ -19,7 +19,7 @@ public sealed class RulesetObservation : IDisposable
     public RulesetObservation(IRulesetService service, Ruleset ruleset, CoreDispatcher dispatcher, Action<bool>? updated = null)
     {
         (_service, _ruleset, _dispatcher, _updated) = (service, ruleset, dispatcher, updated);
-        _graph = new(ruleset, (_, _, _) => Schedule());
+        _graph = new(ruleset, (_, _, _) => Schedule(), (_, _) => Schedule());
         service.StatusUpdated += OnStatusUpdated;
         Evaluate();
     }

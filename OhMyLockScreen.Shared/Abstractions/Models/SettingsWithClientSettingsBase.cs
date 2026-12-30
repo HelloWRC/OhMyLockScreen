@@ -2,10 +2,11 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using System.Text.Json.Serialization;
 using OhMyLockScreen.Shared.Helpers.Serialization;
+using OhMyLockScreen.Shared.Models;
 
 namespace OhMyLockScreen.Shared.Abstractions.Models;
 
-public abstract partial class SettingsWithClientSettingsBase<TSettings> : ObservableObject
+public abstract partial class SettingsWithClientSettingsBase<TSettings> : ManagedObject
 {
     [ObservableProperty]
     [property: JsonConverter(typeof(PluginSettingsConverter))]

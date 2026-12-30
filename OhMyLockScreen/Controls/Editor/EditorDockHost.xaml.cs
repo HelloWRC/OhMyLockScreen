@@ -65,15 +65,40 @@ public sealed partial class EditorDockHost : UserControl
     internal void Bind(EditorPanelRegistry registry, EditorDockLayout layout, Func<string, EditorPanelPageBase> resolve)
     {
         _layout = layout;
-        _layout.Restore(registry.Panels);
         _resolve = resolve;
-        foreach (var registration in registry.Panels)
+        RefreshRegistrations(registry);
+    }
+
+    internal void RefreshRegistrations(EditorPanelRegistry registry)
+    {
+        var panels = registry.Panels;
+        if (_buttons.Count == panels.Count && panels.All(panel => _buttons.ContainsKey(panel.Info.Id)))
+        {
+            return;
+        }
+
+        EndDrag();
+        RestoreMenu.Hide();
+        RestoreMenu.Items.Clear();
+        _layout.Restore(panels);
+        _buttons.Clear();
+        foreach (var registration in panels)
         {
             var info = registration.Info;
             _buttons.Add(info.Id, new EditorDockButton(_layout.Find(info.Id)!, info));
         }
 
+        foreach (var pane in _panes.Values)
+        {
+            if (pane.Item is { } item && !_buttons.ContainsKey(item.Id))
+            {
+                pane.Detach();
+            }
+        }
+        if (_active != null && !_buttons.ContainsKey(_active.Id)) _active = null;
+        if (_maximized != null && !_buttons.ContainsKey(_maximized.Id)) _maximized = null;
         RefreshIcons();
+        Synchronize(animate: false);
     }
 
     internal void Unbind()

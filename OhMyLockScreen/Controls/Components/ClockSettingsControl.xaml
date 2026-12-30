@@ -8,22 +8,22 @@
         Margin="12,2,12,8">
         <CheckBox
             Content="显示小时"
-            IsChecked="{x:Bind Settings.ShowHours, Mode=TwoWay}" />
+            IsChecked="{x:Bind Settings.BaseValues.ShowHours, Mode=TwoWay}" />
         <CheckBox
             Content="显示分钟"
-            IsChecked="{x:Bind Settings.ShowMinutes, Mode=TwoWay}" />
+            IsChecked="{x:Bind Settings.BaseValues.ShowMinutes, Mode=TwoWay}" />
         <CheckBox
             Content="显示秒数"
-            IsChecked="{x:Bind Settings.ShowSeconds, Mode=TwoWay}" />
+            IsChecked="{x:Bind Settings.BaseValues.ShowSeconds, Mode=TwoWay}" />
         <CheckBox
             Content="分隔符闪烁"
-            IsChecked="{x:Bind Settings.FlashSeparator, Mode=TwoWay}" />
+            IsChecked="{x:Bind Settings.BaseValues.FlashSeparator, Mode=TwoWay}" />
         <Rectangle
             Height="1"
             Margin="0,4"
             Fill="{ThemeResource DividerStrokeColorDefaultBrush}" />
         <local:TimeZoneSettingsControl
-            UseCustomTimeZone="{x:Bind Settings.UseCustomTimeZone, Mode=TwoWay}"
-            TimeZoneId="{x:Bind Settings.TimeZoneId, Mode=TwoWay}" />
+            UseCustomTimeZone="{x:Bind Settings.BaseValues.UseCustomTimeZone, Mode=TwoWay}"
+            TimeZoneId="{x:Bind Settings.BaseValues.TimeZoneId, Mode=TwoWay}" />
     </StackPanel>
 </local:ClockSettingsControlBase>

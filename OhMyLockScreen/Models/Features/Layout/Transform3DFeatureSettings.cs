@@ -1,29 +1,31 @@
-using CommunityToolkit.Mvvm.ComponentModel;
+using OhMyLockScreen.Core.Properties;
 using OhMyLockScreen.Shared.Attributes.Schema;
+using Windows.UI.Xaml.Data;
 
 namespace OhMyLockScreen.Models.Features.Layout;
 
+[Bindable]
 public sealed partial class Transform3DFeatureSettings : TransformSettingsBase
 {
     public const string FeatureId = "omls.features.layout.transform3d";
 
-    [ObservableProperty]
-    [property: SchemaAnnotation("沿 Z 轴平移，正值靠近观察者。", Unit = "DIP")]
-    private double _translateZ;
+    [ManagedProperty]
+    [SchemaAnnotation("沿 Z 轴平移，正值靠近观察者。", Unit = "DIP")]
+    public partial double TranslateZ { get; set; }
 
-    [ObservableProperty]
-    [property: SchemaAnnotation("绕 X 轴旋转的角度。", Unit = "deg")]
-    private double _rotationX;
+    [ManagedProperty]
+    [SchemaAnnotation("绕 X 轴旋转的角度。", Unit = "deg")]
+    public partial double RotationX { get; set; }
 
-    [ObservableProperty]
-    [property: SchemaAnnotation("绕 Y 轴旋转的角度。", Unit = "deg")]
-    private double _rotationY;
+    [ManagedProperty]
+    [SchemaAnnotation("绕 Y 轴旋转的角度。", Unit = "deg")]
+    public partial double RotationY { get; set; }
 
-    [ObservableProperty]
-    [property: SchemaAnnotation("沿局部 Z 轴缩放的倍率，变换中心位于组件平面时无影响。")]
-    private double _scaleZ = 1;
+    [ManagedProperty(DefaultValue = 1d)]
+    [SchemaAnnotation("沿局部 Z 轴缩放的倍率，变换中心位于组件平面时无影响。")]
+    public partial double ScaleZ { get; set; }
 
-    [ObservableProperty]
-    [property: SchemaAnnotation("变换中心相对组件平面的深度。", Unit = "DIP")]
-    private double _originZ;
+    [ManagedProperty]
+    [SchemaAnnotation("变换中心相对组件平面的深度。", Unit = "DIP")]
+    public partial double OriginZ { get; set; }
 }

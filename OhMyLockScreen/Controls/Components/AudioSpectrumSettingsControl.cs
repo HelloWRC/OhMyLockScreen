@@ -28,7 +28,7 @@ public sealed class AudioSpectrumSettingsControl : ControlWithSettingsBase<Audio
 
     private Binding Bind(string property) => new()
     {
-        Source = Settings,
+        Source = Settings.BaseValues,
         Path = new PropertyPath(property),
         Mode = BindingMode.TwoWay
     };

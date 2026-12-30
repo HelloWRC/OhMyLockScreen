@@ -32,6 +32,7 @@ public sealed class FeatureAttacher : ObservableObject, IDisposable
     private readonly List<(string Id, FeatureBase Feature)> _attachedFeatures = [];
     private IFeatureContainer? _featureContainer;
     private IDisposable? _subscription;
+    private CompositeDisposable? _temporaryDefaults;
     private FeatureInfo? _initializingFeature;
     private bool _isAttached;
     private bool _isUpdating;
@@ -275,6 +276,15 @@ public sealed class FeatureAttacher : ObservableObject, IDisposable
 
             if (_isAttached && !_isDisposed && !_updateRequested)
             {
+                // 覆盖期间正式启用不会改变生效值，需单独切回可持久化的设置。
+                if (settings.IsTemporarilyEnabled && !ReferenceEquals(settings.Settings, feature.SettingsInternal))
+                {
+                    (_temporaryDefaults ??= new CompositeDisposable()).Add(settings.BaseValues
+                        .WhenPropertyChanged(values => values.IsEnabled, notifyOnInitialValue: false)
+                        .Where(change => change.Value)
+                        .Subscribe(_ => RequestUpdate()));
+                }
+
                 feature.AttachTo(_host);
                 if (_isAttached && !_isDisposed && !_updateRequested)
                 {
@@ -296,6 +306,7 @@ public sealed class FeatureAttacher : ObservableObject, IDisposable
 
     private void UnloadFeatures()
     {
+        _temporaryDefaults?.Clear();
         var features = _attachedFeatures.ToArray();
         _attachedFeatures.Clear();
         for (var index = features.Length - 1; index >= 0; index--)

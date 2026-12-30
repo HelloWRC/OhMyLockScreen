@@ -8,6 +8,7 @@
 
 - `OhMyLockScreen.PluginSdk.Core`
 - `OhMyLockScreen.PluginSdk`（包括 `Tasks`）
+- `OhMyLockScreen.Generators`（插件 SDK 随附的源生成器）
 - `OhMyLockScreen.Core`
 - `OhMyLockScreen.Shared`
 - `OhMyLockScreen.VideoSurface`

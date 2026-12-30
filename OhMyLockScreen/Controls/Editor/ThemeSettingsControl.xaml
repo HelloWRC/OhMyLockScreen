@@ -7,7 +7,7 @@
         <ComboBox
             Header="颜色主题"
             HorizontalAlignment="Stretch"
-            SelectedIndex="{x:Bind Settings.RequestedTheme, Mode=TwoWay, Converter={StaticResource EnumIndexConverter}}">
+            SelectedIndex="{x:Bind Settings.BaseValues.RequestedTheme, Mode=TwoWay, Converter={StaticResource EnumIndexConverter}}">
             <ComboBoxItem Content="默认" />
             <ComboBoxItem Content="浅色" />
             <ComboBoxItem Content="深色" />

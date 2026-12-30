@@ -1,4 +1,5 @@
-using CommunityToolkit.Mvvm.ComponentModel;
+using OhMyLockScreen.Core.Properties;
+using OhMyLockScreen.Shared.Models;
 using OhMyLockScreen.Shared.Abstractions.Models.FeatureHost;
 using OhMyLockScreen.Shared.Attributes.Schema;
 using OhMyLockScreen.Core.Attributes.Serialization;
@@ -10,37 +11,31 @@ using Windows.UI.Xaml.Media;
 namespace OhMyLockScreen.Models.Features.Appearance;
 
 [AutoJsonTypeName("omls.features.appearance.stroke")]
-public partial class StrokeFeatureSettings : ObservableObject, IFeatureSettings
+public partial class StrokeFeatureSettings : ManagedObject, IFeatureSettings
 {
     public const double DefaultThickness = 2;
     public const double MaxThickness = 64;
     public const StrokePosition DefaultPosition = StrokePosition.Outside;
     public const bool DefaultIsHollow = false;
 
-    [ObservableProperty]
-    private Brush? _strokeBrush = CreateDefaultStrokeBrush();
+    [ManagedProperty(DefaultValueFactory = nameof(CreateDefaultStrokeBrush))]
+    public partial Brush? StrokeBrush { get; set; }
 
-    private double _thickness = DefaultThickness;
+    [ManagedProperty(DefaultValue = DefaultIsHollow)]
+    [SchemaAnnotation("为 true 时仅渲染描边外环并镂空节点自身原内容。")]
+    public partial bool IsHollow { get; set; }
 
-    [ObservableProperty]
-    [property: SchemaAnnotation("为 true 时仅渲染描边外环并镂空节点自身原内容。")]
-    private bool _isHollow = DefaultIsHollow;
-
-    private StrokePosition _position = DefaultPosition;
-
+    [ManagedProperty(DefaultValue = DefaultThickness, Coerce = nameof(CoerceThickness))]
     [SchemaAnnotation("描边粗细。", Minimum = 0, Maximum = MaxThickness, Unit = "DIP")]
-    public double Thickness
-    {
-        get => _thickness;
-        set => SetProperty(ref _thickness, Sanitize(value, 0, MaxThickness, DefaultThickness));
-    }
+    public partial double Thickness { get; set; }
 
+    [ManagedProperty(DefaultValue = DefaultPosition, Coerce = nameof(CoercePosition))]
     [SchemaAnnotation("描边相对于原始轮廓边缘的位置。")]
-    public StrokePosition Position
-    {
-        get => _position;
-        set => SetProperty(ref _position, Enum.IsDefined(value) ? value : DefaultPosition);
-    }
+    public partial StrokePosition Position { get; set; }
+
+    private static double CoerceThickness(double value) => Sanitize(value, 0, MaxThickness, DefaultThickness);
+
+    private static StrokePosition CoercePosition(StrokePosition value) => Enum.IsDefined(value) ? value : DefaultPosition;
 
     internal static SolidColorBrush CreateDefaultStrokeBrush()
     {

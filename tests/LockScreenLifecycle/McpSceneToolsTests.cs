@@ -289,6 +289,28 @@ internal static class McpSceneToolsTests
             Check(reloadedCopy != null && reloadedCopy.Name == "Greeting Copy", "Saved scene did not persist duplicated node.");
             Check(reloadedCopy!.GetSettings<TextComponentSettings>().Text == "Hello MCP", "Saved scene lost text component settings.");
 
+            var liveText = ((ComponentSettings)editorVm.SelectedModel!).GetSettings<TextComponentSettings>();
+            liveText.SetTemporaryValue(TextComponentSettings.TextProperty, "temporary");
+            var snapshot = await RunWithDispatcherDrainAsync(window, () =>
+                CallJsonToolAsync(client, "run_script", new Dictionary<string, object?>
+                {
+                    ["script"] = $$"""
+                        const model = omls.findNodeById("{{copyGuid}}").settings;
+                        omls.patch(model, { text: "edited" });
+                        omls.sceneService.save();
+                        return { effective: model.text, model, snapshot: JSON.parse(omls.toJson(model)) };
+                        """
+                }));
+            var result = snapshot["result"];
+            Check(result?["effective"]?.GetValue<string>() == "temporary" &&
+                result["model"]?["Text"]?.GetValue<string>() == "edited" &&
+                result["snapshot"]?["Text"]?.GetValue<string>() == "edited",
+                $"Script reads and model serialization used the wrong value: {snapshot}");
+            var saved = (ComponentSettings)scenes.Load(scenes.ActiveSceneId).FindNodeById(copyGuid)!;
+            Check(saved.GetSettings<TextComponentSettings>().Text == "edited", "Script persisted an override.");
+            liveText.ClearTemporaryValue(TextComponentSettings.TextProperty);
+            Check(liveText.Text == "edited", "Script patch did not reach the underlying setting.");
+
             // Verify expression-style script (without top-level return) works too
             var exprResult = await RunWithDispatcherDrainAsync(window, () =>
                 CallJsonToolAsync(client, "run_script", new Dictionary<string, object?>

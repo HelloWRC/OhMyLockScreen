@@ -33,6 +33,27 @@ internal static class TransformFeatureTests
 {
     internal static void Run(Action<string, Action> run)
     {
+        run("Looking up temporarily enabled transforms never initializes missing scene settings", () =>
+        {
+            var flat = new FeatureInfo { Id = SceneTransformEditing.TransformFeatureId, IsEnabled = false };
+            var projection = new FeatureInfo { Id = SceneTransformEditing.Transform3DFeatureId, IsEnabled = false };
+            var component = new ComponentSettings { Features = [flat, projection] };
+            flat.SetTemporaryValue(FeatureInfo.IsEnabledProperty, true);
+            projection.SetTemporaryValue(FeatureInfo.IsEnabledProperty, true);
+            Check(SceneTransformEditing.GetTransform(component) == null
+                && SceneTransformEditing.GetProjection(component) == null
+                && !SceneTransformEditing.CanEditTransform(component)
+                && flat.Settings == null && projection.Settings == null,
+                "Selection geometry wrote missing transform defaults into the scene.");
+
+            flat.Settings = new TransformFeatureSettings();
+            projection.Settings = new Transform3DFeatureSettings();
+            Check(SceneTransformEditing.CanEditTransform(component)
+                && ReferenceEquals(SceneTransformEditing.GetTransform(component), flat.Settings)
+                && ReferenceEquals(SceneTransformEditing.GetProjection(component), projection.Settings),
+                "Temporary activation hid existing transform settings.");
+        });
+
         run("3D translation handles preserve screen distances, including zoom and a usable depth axis", () =>
         {
             var settings = new Transform3DFeatureSettings { TranslateZ = 500 };

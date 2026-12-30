@@ -36,13 +36,13 @@ public sealed class OpacitySettingsViewModel : ObservableObject, IDisposable
         OpacityBlendMode.Division
     ];
 
-    private readonly OpacityFeatureSettings _settings;
+    private readonly OpacityFeatureSettings.BaseValueView _settings;
     private CompositeDisposable? _subscriptions;
 
     public OpacitySettingsViewModel(OpacityFeatureSettings settings)
     {
         ArgumentNullException.ThrowIfNull(settings);
-        _settings = settings;
+        _settings = settings.BaseValues;
         ResetCommand = new RelayCommand(Reset);
     }
 

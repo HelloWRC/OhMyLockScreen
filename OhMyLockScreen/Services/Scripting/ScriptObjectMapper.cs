@@ -8,6 +8,7 @@ using Jint;
 using Jint.Native;
 using Jint.Runtime.Interop;
 using OhMyLockScreen.Core.Helpers.Serialization;
+using OhMyLockScreen.Core.Properties;
 using OhMyLockScreen.Shared.Abstractions.Models.FeatureHost;
 using OhMyLockScreen.Shared.Abstractions.Models.Ruleset;
 using OhMyLockScreen.Shared.Abstractions.Models.Scene;
@@ -385,7 +386,9 @@ internal sealed class ScriptObjectMapper(
             return;
         }
 
-        if (underlying != typeof(string)
+        // 托管属性整体赋值，不能在临时对象上应用补丁或绕过基础值通知。
+        var managed = target is IManagedObject && ManagedProperty.GetRegistered(target.GetType()).ContainsKey(property.Name);
+        if (!managed && underlying != typeof(string)
             && !underlying.IsPrimitive
             && rawValue is JsonObject nestedObj
             && !HasTypeDiscriminator(nestedObj)
@@ -396,7 +399,7 @@ internal sealed class ScriptObjectMapper(
             return;
         }
 
-        if (rawValue is JsonArray incomingArray
+        if (!managed && rawValue is JsonArray incomingArray
             && typeof(IList).IsAssignableFrom(propType)
             && property.GetValue(target) is IList existingList
             && IsObservableCollection(propType))

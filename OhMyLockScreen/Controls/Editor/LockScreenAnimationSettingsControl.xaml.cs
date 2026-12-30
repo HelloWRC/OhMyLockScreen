@@ -76,7 +76,7 @@ public sealed partial class LockScreenAnimationSettingsControl : LockScreenAnima
             && EntrancePresetComboBox.SelectedIndex is >= 0 and var index
             && index < EntrancePresets.Count)
         {
-            Settings.EntrancePreset = EntrancePresets[index].Value;
+            Settings.BaseValues.EntrancePreset = EntrancePresets[index].Value;
         }
     }
 
@@ -86,7 +86,7 @@ public sealed partial class LockScreenAnimationSettingsControl : LockScreenAnima
             && ExitPresetComboBox.SelectedIndex is >= 0 and var index
             && index < ExitPresets.Count)
         {
-            Settings.ExitPreset = ExitPresets[index].Value;
+            Settings.BaseValues.ExitPreset = ExitPresets[index].Value;
         }
     }
 

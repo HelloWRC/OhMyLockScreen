@@ -16,6 +16,12 @@ async Task RunAsync(string name, Func<Task> test)
     Console.WriteLine($"PASS: {name}");
 }
 
+if (args.Length == 0 || args.Contains("--managed-only"))
+{
+    ManagedPropertyTests.Run(Run);
+    if (args.Contains("--managed-only")) return;
+}
+
 if (args.Length == 0 || args.Contains("--desktop-only"))
 {
     await DesktopLifecycleTests.RunAsync(RunAsync);

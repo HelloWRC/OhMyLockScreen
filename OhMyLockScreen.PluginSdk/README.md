@@ -22,6 +22,41 @@ SDK 使用清单 ID 生成资源映射，保留程序集名作为资源路径前
 
 编译后在输出目录中获取 `.omls-plugin`。根目录的 `icon.png` 和 `README.md` 自动打包。额外文件通过 `<OmlsPluginFile Include="data.txt" PluginPath="Data/data.txt" />` 指定。可用 `OmlsPluginOutputPath` 覆盖包路径，或设置 `CreateOmlsPlugin=false` 跳过打包。
 
+## 托管属性（可选）
+
+沿用普通设置类的插件可继续声明 `apiVersion: 1.0.0.0`，无需重新编译。使用托管属性时，在 `manifest.yml` 中声明 `apiVersion: 1.1.0.0`，让旧宿主在安装前识别版本要求。
+
+直接引用包含托管属性源生成器的 UWP SDK。生成器只参与编译。组件或特性的设置类继承 `ManagedObject`，保留 `IComponentSettings` 或 `IFeatureSettings` 接口和已有的 JSON 类型标识。
+
+```csharp
+using OhMyLockScreen.Core.Attributes.Serialization;
+using OhMyLockScreen.Core.Properties;
+using OhMyLockScreen.Shared.Abstractions.Models.Scene;
+using OhMyLockScreen.Shared.Attributes.Schema;
+using OhMyLockScreen.Shared.Controls.UI;
+using OhMyLockScreen.Shared.Models;
+
+[AutoJsonTypeName("dev.example.week.settings")]
+public sealed partial class WeekSettings : ManagedObject, IComponentSettings
+{
+    [ManagedProperty(DefaultValue = 1d, Coerce = nameof(CoerceOpacity))]
+    [SchemaAnnotation("周数标记的不透明度。", Minimum = 0, Maximum = 1)]
+    public partial double BadgeOpacity { get; set; }
+
+    private static double CoerceOpacity(double value) => OpacityEffectHelper.SanitizeOpacity(value);
+}
+```
+
+数组默认值需通过 `DefaultValueFactory` 指定静态无参工厂，让每个设置实例获得独立数组。直接向 `DefaultValue` 传入数组会触发 `OMLS003`。
+
+显示控件用 `{x:Bind Settings.BadgeOpacity, Mode=OneWay}` 读取当前生效值。编辑控件用 `{x:Bind Settings.BaseValues.BadgeOpacity, Mode=TwoWay}` 修改基础值。宿主保存场景时只写入基础值。
+
+调用 `settings.SetTemporaryValue(WeekSettings.BadgeOpacityProperty, 0.3d)` 可以临时覆盖显示值。此时给 `settings.BadgeOpacity` 赋值仍会修改基础值，调用 `settings.ClearTemporaryValue(WeekSettings.BadgeOpacityProperty)` 后立即显示最新的基础值。
+
+在仓库根目录使用 PowerShell 7 运行 `./tests/PluginSample/Verify-Sdk.ps1 -VersionSuffix managed`，可从当前源码打包两个 SDK，并用临时 NuGet 源构建示例。脚本将本次打包的版本传给 `OmlsSdkVersion`。单独编译示例时，需通过该属性和 NuGet 源指定对应的本地包，已发布的旧版 SDK 不含此生成器。
+
+## 全信任入口（可选）
+
 可选的全信任入口使用独立的项目，引用同版通用 SDK。将 `futarinoAssemblyEntrance: Week.FutariNo.dll` 添加到清单，在 UWP 项目中添加以下构建依赖。两端均可引用同一个 RPC 契约项目。
 
 ```xml

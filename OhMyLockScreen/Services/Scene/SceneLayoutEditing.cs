@@ -1,10 +1,14 @@
+using OhMyLockScreen.Core.Properties;
 using OhMyLockScreen.Models.Features.Layout;
 using OhMyLockScreen.Shared.Abstractions.Models.FeatureHost;
+using OhMyLockScreen.Shared.Abstractions.Models.Scene;
+using OhMyLockScreen.Shared.Controls.Scene;
 using OhMyLockScreen.Shared.Models.FeatureHost;
 using OhMyLockScreen.Shared.Models.Scene;
 using Windows.Foundation;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
+using Windows.UI.Xaml.Media;
 
 namespace OhMyLockScreen.Services.Scene;
 /// <summary>直接修改原生布局参数，不引入与布局分离的位置状态。</summary>
@@ -26,7 +30,9 @@ internal static class SceneLayoutEditing
         var feature = container.Features.FirstOrDefault(item => item.Id == "omls.features.layout.layout");
         if (feature != null)
         {
-            return feature.IsEnabled ? feature.GetSettingsOrCreate<LayoutFeatureSettings>() : null;
+            return create && feature.IsEnabled
+                ? feature.GetSettingsOrCreate<LayoutFeatureSettings>()
+                : feature.GetEnabledSettings<LayoutFeatureSettings>();
         }
 
         if (!create)
@@ -51,33 +57,42 @@ internal static class SceneLayoutEditing
             return;
         }
 
-        var gridSettings = component.Features.FirstOrDefault(feature => feature.Id == "omls.features.layout.grid" && feature.IsEnabled)
-            ?.TryGetSettings<GridLayoutFeatureSettings>();
-        var area = GetLayoutArea(panel, gridSettings?.Row ?? 0, gridSettings?.Column ?? 0,
-            gridSettings?.RowSpan ?? 1, gridSettings?.ColumnSpan ?? 1);
+        var area = GetLayoutArea(panel, component);
         if (GetLayout(component, create: true) is not { } layout)
         {
             return;
         }
 
-        layout.HorizontalAlignment = HorizontalAlignment.Left;
-        layout.VerticalAlignment = VerticalAlignment.Top;
-        layout.Margin = new Thickness(Round(point.X - area.X), Round(point.Y - area.Y), 0, 0);
+        var values = layout.BaseValues;
+        values.HorizontalAlignment = HorizontalAlignment.Left;
+        values.VerticalAlignment = VerticalAlignment.Top;
+        values.Margin = new Thickness(Round(point.X - area.X), Round(point.Y - area.Y), 0, 0);
     }
 
     internal static void AlignDropPosition(ComponentSettings component, Panel panel, Rect bounds)
     {
-        if (panel is not Grid || GetLayout(component, create: false) is not { IsAutoAlignment: true } layout)
+        if (panel is not Grid || GetLayout(component, create: false) is not { BaseValues.IsAutoAlignment: true } layout)
         {
             return;
         }
 
-        var gridSettings = component.Features.FirstOrDefault(feature => feature.Id == "omls.features.layout.grid" && feature.IsEnabled)
-            ?.TryGetSettings<GridLayoutFeatureSettings>();
-        var area = GetLayoutArea(panel, gridSettings?.Row ?? 0, gridSettings?.Column ?? 0,
-            gridSettings?.RowSpan ?? 1, gridSettings?.ColumnSpan ?? 1);
-        ApplyPosition(layout, bounds.X - area.X, bounds.Y - area.Y, bounds.Width, bounds.Height,
+        var area = GetLayoutArea(panel, component);
+        ApplyPosition(layout.BaseValues, bounds.X - area.X, bounds.Y - area.Y, bounds.Width, bounds.Height,
             area.Width, area.Height, resize: false, canvas: false, autoAlignment: true);
+    }
+
+    internal static Rect GetLayoutArea(Panel panel, ComponentSettings component, FrameworkElement? child = null)
+    {
+        var feature = component.Features.FirstOrDefault(feature => feature.Id == "omls.features.layout.grid");
+        if (feature == null && child != null)
+        {
+            return GetLayoutArea(panel, (int)child.GetValue(Grid.RowProperty)!, (int)child.GetValue(Grid.ColumnProperty)!,
+                (int)child.GetValue(Grid.RowSpanProperty)!, (int)child.GetValue(Grid.ColumnSpanProperty)!);
+        }
+
+        var grid = feature?.BaseValues.IsEnabled == true
+            ? feature.TryGetSettings<GridLayoutFeatureSettings>()?.BaseValues : null;
+        return GetLayoutArea(panel, grid?.Row ?? 0, grid?.Column ?? 0, grid?.RowSpan ?? 1, grid?.ColumnSpan ?? 1);
     }
 
     internal static Rect GetLayoutArea(Panel panel, int row, int column, int rowSpan, int columnSpan)
@@ -95,27 +110,106 @@ internal static class SceneLayoutEditing
     }
 
     /// <summary>计算元素在布局区域内的未变换布局边界，排除 RenderTransform 的视觉偏移与缩放影响。</summary>
-    internal static Rect GetLayoutBounds(FrameworkElement target, Panel panel, Rect layoutArea)
+    internal static Rect GetLayoutBounds(FrameworkElement target, Panel panel, Rect layoutArea,
+        LayoutFeatureSettings? layout = null)
     {
-        var width = target.ActualWidth;
-        var height = target.ActualHeight;
+        var values = layout != null && (layout.HasTemporaryValues || HasTemporaryLayoutValues(target))
+            ? layout.BaseValues : null;
+        var width = values != null && (!values.IsAutoWidth || values.Width > 0) ? values.Width : target.ActualWidth;
+        var height = values != null && (!values.IsAutoHeight || values.Height > 0) ? values.Height : target.ActualHeight;
+        var margin = values?.Margin ?? target.Margin;
         if (panel is Canvas)
         {
             var canvasLeft = Canvas.GetLeft(target);
             var canvasTop = Canvas.GetTop(target);
-            var x = (double.IsFinite(canvasLeft) ? canvasLeft : 0) + target.Margin.Left - layoutArea.X;
-            var y = (double.IsFinite(canvasTop) ? canvasTop : 0) + target.Margin.Top - layoutArea.Y;
+            var x = (double.IsFinite(canvasLeft) ? canvasLeft : 0) + margin.Left - layoutArea.X;
+            var y = (double.IsFinite(canvasTop) ? canvasTop : 0) + margin.Top - layoutArea.Y;
             return new Rect(x, y, width, height);
         }
 
         if (panel is Grid)
         {
-            var x = GetAlignedOffset(target.HorizontalAlignment, target.Margin.Left, target.Margin.Right, width, layoutArea.Width);
-            var y = GetAlignedOffset(target.VerticalAlignment, target.Margin.Top, target.Margin.Bottom, height, layoutArea.Height);
+            var x = GetAlignedOffset(values?.HorizontalAlignment ?? target.HorizontalAlignment, margin.Left, margin.Right, width, layoutArea.Width);
+            var y = GetAlignedOffset(values?.VerticalAlignment ?? target.VerticalAlignment, margin.Top, margin.Bottom, height, layoutArea.Height);
             return new Rect(x, y, width, height);
         }
 
         return new Rect(0, 0, width, height);
+    }
+
+    internal static void SynchronizeAutoSize(LayoutFeatureSettings settings, FrameworkElement target)
+    {
+        var values = settings.BaseValues;
+        var width = Round(target.ActualWidth);
+        var height = Round(target.ActualHeight);
+        var updateWidth = values.IsAutoWidth && target.ActualWidth > 0 && double.IsFinite(width) && values.Width != width;
+        var updateHeight = values.IsAutoHeight && target.ActualHeight > 0 && double.IsFinite(height) && values.Height != height;
+        // 临时文本、字号或父容器的布局也会改变实测尺寸，不能把这些结果同步回场景。
+        if ((!updateWidth && !updateHeight) || settings.HasTemporaryValues || HasTemporaryLayoutValues(target))
+        {
+            return;
+        }
+
+        if (updateWidth)
+        {
+            values.Width = width;
+        }
+
+        if (updateHeight)
+        {
+            values.Height = height;
+        }
+    }
+
+    private static bool HasTemporaryLayoutValues(FrameworkElement target)
+    {
+        INode? visitedBranch = null;
+        for (DependencyObject? element = target; element != null; element = VisualTreeHelper.GetParent(element))
+        {
+            INode? node = element switch
+            {
+                ComponentPresenter component => component.Settings,
+                LayerPresenter layer => layer.Layer,
+                ScenePresenter scene => scene.Scene,
+                _ => null
+            };
+            if (node == null)
+            {
+                continue;
+            }
+
+            if (HasOverrides(node, element == target, visitedBranch))
+            {
+                return true;
+            }
+
+            visitedBranch = node;
+        }
+
+        return false;
+
+        static bool HasOverrides(INode node, bool includeChildren, INode? visitedBranch = null)
+        {
+            if (node is IManagedObject { HasTemporaryValues: true }
+                || node is ComponentSettings { Settings: IManagedObject { HasTemporaryValues: true } }
+                || node is IFeatureContainer container && container.Features.Any(feature =>
+                    feature.HasTemporaryValues || feature.Settings is IManagedObject { HasTemporaryValues: true }))
+            {
+                return true;
+            }
+
+            var layout = node as ILayoutSettings ?? (node as ComponentSettings)?.Settings as ILayoutSettings;
+            if (layout != null && (layout.Rows.Any(row => row.HasTemporaryValues)
+                || layout.Columns.Any(column => column.HasTemporaryValues)))
+            {
+                return true;
+            }
+
+            // 共享布局中，兄弟节点的临时内容也可能改变可用空间，例如 Auto 列挤占 Star 列。
+            var sharesSpace = layout is { Kind: LayoutKind.Grid or LayoutKind.StackPanel or LayoutKind.WrapPanel };
+            return (includeChildren || sharesSpace) && node.EnumerateChildren()
+                .Any(child => !ReferenceEquals(child, visitedBranch) && HasOverrides(child, true));
+        }
     }
 
     private static double GetAlignedOffset(
@@ -178,19 +272,20 @@ internal static class SceneLayoutEditing
         bool canvas = false,
         bool autoAlignment = true)
     {
-        settings.Width = Round(resize ? width : settings.Width);
-        settings.Height = Round(resize ? height : settings.Height);
+        var values = settings.BaseValues;
+        values.Width = Round(resize ? width : values.Width);
+        values.Height = Round(resize ? height : values.Height);
         if (resize)
         {
-            settings.IsAutoWidth = false;
-            settings.IsAutoHeight = false;
+            values.IsAutoWidth = false;
+            values.IsAutoHeight = false;
         }
 
-        ApplyPosition(settings, x, y, width, height, availableWidth, availableHeight, resize, canvas, autoAlignment);
+        ApplyPosition(values, x, y, width, height, availableWidth, availableHeight, resize, canvas, autoAlignment);
     }
 
     private static void ApplyPosition(
-        LayoutFeatureSettings settings,
+        LayoutFeatureSettings.BaseValueView settings,
         double x,
         double y,
         double width,
@@ -295,12 +390,13 @@ internal static class SceneLayoutEditing
 
     internal static void ResizeInStack(LayoutFeatureSettings settings, double width, double height)
     {
-        settings.Width = Round(width);
-        settings.Height = Round(height);
-        settings.IsAutoWidth = false;
-        settings.IsAutoHeight = false;
-        var margin = settings.Margin;
-        settings.Margin = new Thickness(Round(margin.Left), Round(margin.Top), Round(margin.Right), Round(margin.Bottom));
+        var values = settings.BaseValues;
+        values.Width = Round(width);
+        values.Height = Round(height);
+        values.IsAutoWidth = false;
+        values.IsAutoHeight = false;
+        var margin = values.Margin;
+        values.Margin = new Thickness(Round(margin.Left), Round(margin.Top), Round(margin.Right), Round(margin.Bottom));
     }
 
     internal static (double X, double Y) ConstrainToDominantAxis(double startX, double startY, double currentX, double currentY)

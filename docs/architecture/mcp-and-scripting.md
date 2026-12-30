@@ -22,6 +22,7 @@
 - `ScriptService`（`IScriptService`）通过 Jint 托管执行脚本，仅暴露白名单 CLR 类型、插件注册抽象与 `omls` API。
 - `OhMyLockScreen.Shared` 不引入 Jint 依赖，通过 `IScriptHostContributor` 与 `ScriptRegistryExtensions` 提供插件注册抽象。
 - 脚本执行经 `SceneEditorSessionService` 串行调度至桌面 UI 线程。
+- 直接读取[托管属性](scene-and-storage.md#托管属性)得到生效值。向 `omls.toJson` 传入完整模型，或从脚本返回完整模型时，宿主按基础值序列化。`omls.patch` 对托管属性整体赋值，避免修改临时对象或绕过基础值通知。
 
 ## MCP 遥测
 

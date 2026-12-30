@@ -58,7 +58,7 @@ public sealed partial class InspectorPanel : EditorPanelPageBase
             return "属性";
         }
 
-        if (ViewModel.SelectedModel is ComponentSettings component && string.IsNullOrWhiteSpace(component.Name)
+        if (ViewModel.SelectedModel is ComponentSettings component && string.IsNullOrWhiteSpace(component.BaseValues.Name)
             && title.StartsWith('[') && title.EndsWith(']'))
         {
             title = title[1..^1];

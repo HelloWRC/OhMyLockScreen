@@ -30,6 +30,7 @@
     <file src="../OhMyLockScreen.VideoSurface/osu-framework.txt" target="licenses" />
     <file src="$output$OhMyLockScreen.Shared.dll" target="ref/net10.0-windows10.0.26100.0" />
     <file src="$output$OhMyLockScreen.VideoSurface.dll" target="ref/net10.0-windows10.0.26100.0" />
+    <file src="$output$OhMyLockScreen.Generators.dll" target="analyzers/dotnet/cs" />
     <file src="OhMyLockScreen.PluginSdk.targets" target="build" />
     <file src="$output$OhMyLockScreen.PluginSdk.Tasks.dll" target="tools" />
     <file src="$yaml$/lib/netstandard2.0/YamlDotNet.dll" target="tools" />

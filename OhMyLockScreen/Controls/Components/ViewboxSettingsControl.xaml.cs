@@ -17,31 +17,31 @@ public sealed partial class ViewboxSettingsControl : ViewboxSettingsControlBase
 
     public int StretchIndex
     {
-        get => (int)Settings.Stretch;
+        get => (int)Settings.BaseValues.Stretch;
         set
         {
-            if (Enum.IsDefined(typeof(Stretch), value) && (int)Settings.Stretch != value)
+            if (Enum.IsDefined(typeof(Stretch), value) && (int)Settings.BaseValues.Stretch != value)
             {
-                Settings.Stretch = (Stretch)value;
+                Settings.BaseValues.Stretch = (Stretch)value;
             }
         }
     }
 
     public int StretchDirectionIndex
     {
-        get => (int)Settings.StretchDirection;
+        get => (int)Settings.BaseValues.StretchDirection;
         set
         {
-            if (Enum.IsDefined(typeof(StretchDirection), value) && (int)Settings.StretchDirection != value)
+            if (Enum.IsDefined(typeof(StretchDirection), value) && (int)Settings.BaseValues.StretchDirection != value)
             {
-                Settings.StretchDirection = (StretchDirection)value;
+                Settings.BaseValues.StretchDirection = (StretchDirection)value;
             }
         }
     }
 
-    public int AlignmentXIndex => (int)Settings.AlignmentX;
+    public int AlignmentXIndex => (int)Settings.BaseValues.AlignmentX;
 
-    public int AlignmentYIndex => (int)Settings.AlignmentY;
+    public int AlignmentYIndex => (int)Settings.BaseValues.AlignmentY;
 
     public ViewboxSettingsControl() => InitializeComponent();
 
@@ -83,9 +83,9 @@ public sealed partial class ViewboxSettingsControl : ViewboxSettingsControlBase
         }
 
         var value = (AlignmentX)index;
-        if (Settings.AlignmentX != value)
+        if (Settings.BaseValues.AlignmentX != value)
         {
-            Settings.AlignmentX = value;
+            Settings.BaseValues.AlignmentX = value;
         }
     }
 
@@ -97,9 +97,9 @@ public sealed partial class ViewboxSettingsControl : ViewboxSettingsControlBase
         }
 
         var value = (AlignmentY)index;
-        if (Settings.AlignmentY != value)
+        if (Settings.BaseValues.AlignmentY != value)
         {
-            Settings.AlignmentY = value;
+            Settings.BaseValues.AlignmentY = value;
         }
     }
 
@@ -112,7 +112,7 @@ public sealed partial class ViewboxSettingsControl : ViewboxSettingsControlBase
 
         DetachSettings();
         _subscribedSettings = Settings;
-        _subscribedSettings.PropertyChanged += OnSettingsPropertyChanged;
+        _subscribedSettings.BaseValues.PropertyChanged += OnSettingsPropertyChanged;
     }
 
     private void DetachSettings()
@@ -122,7 +122,7 @@ public sealed partial class ViewboxSettingsControl : ViewboxSettingsControlBase
             return;
         }
 
-        _subscribedSettings.PropertyChanged -= OnSettingsPropertyChanged;
+        _subscribedSettings.BaseValues.PropertyChanged -= OnSettingsPropertyChanged;
         _subscribedSettings = null;
     }
 

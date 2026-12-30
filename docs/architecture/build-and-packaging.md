@@ -20,13 +20,23 @@ Windows SDK 10.0.26100.8249 的 UWP XAML 编译器调用 `HashForWinMD` 计算�
 - 标签格式必须为四段无前导零的十进制数字，每段范围 `0`–`65534`；无可达标签时回退为 `0.0.0.0`。
 - 程序集信息版本格式为 `版本+完整提交哈希`；关于页与启动日志通过公开 API 展示 `版本-代号-七位提交哈希(分支)`。
 
+## 托管属性源生成器与插件 API
+
+`OhMyLockScreen.Generators` 是编译期使用的 Roslyn 增量生成器。它在编译器进程中加载，目标为 `netstandard2.0` 和 `AnyCPU`，与应用的目标架构无关。生成器为标有 `[ManagedProperty]` 的 `partial` 属性生成访问器、描述符和基础值视图。
+
+直接编译[托管属性](scene-and-storage.md#托管属性)声明的项目均须加载生成器。主模块、Shared，以及链接模型源码的 `LockScreenLifecycle`、`ComponentBackgroundPreview` 通过 `OutputItemType="Analyzer"` 和 `ReferenceOutputAssembly="false"` 引用它。UWP 的 XAML 预编译和正式编译都需要生成的成员。
+
+只有 UWP 插件 SDK 在 `analyzers/dotnet/cs` 下提供生成器。插件直接引用该包即可编译 `[ManagedProperty]` 声明，运行时由宿主提供 Core 与 Shared。生成器及其编译器依赖不进入 `.omls-plugin`。见[插件声明示例](../../tests/PluginSample/Week/WeekComponent.xaml.cs)及[对应的 XAML 绑定](../../tests/PluginSample/Week/WeekComponent.xaml)。
+
+清单的 `apiVersion` 声明插件需要的宿主 API 版本，与插件自身的 `version`、SDK 的 NuGet 版本分别管理。使用托管属性的插件至少需要 `1.1.0.0`。宿主接受同一主版本且不高于自身支持版本的插件，沿用普通设置类的 `1.0.0.0` 插件无需为此迁移。
+
 ## 插件 SDK 的 NuGet 发布
 
 - `OhMyLockScreen.PluginSdk.Core` 提供 Core 编译引用。UWP 使用的 `OhMyLockScreen.PluginSdk` 精确依赖同版通用 SDK，另附 Shared、VideoSurface 编译引用和构建工具。宿主提供运行时程序集，这些库无需分包发布。
-- 两个 NuGet 包采用 `LGPL-3.0-only`。`ref/` 下的 DLL 含实现代码，许可范围覆盖三个共享库及 SDK 构建任务。SDK 包和应用均随附 GPL、LGPL 原文及[宿主独立插件链接例外](../../LICENSING.md)。插件包不含这些宿主程序集，插件作者可自行选择独立插件的许可证。
+- 两个 NuGet 包采用 `LGPL-3.0-only`。`ref/` 下的 DLL 含实现代码，许可范围覆盖三个共享库、SDK 构建任务与源生成器。SDK 包和应用均随附 GPL、LGPL 原文及[宿主独立插件链接例外](../../LICENSING.md)。插件包不含这些宿主程序集，插件作者可自行选择独立插件的许可证。
 - 分支推送以最近的版本标签为基础，附加 `-dev<提交总数>-g<七位提交哈希>`，仅发布到 [GitHub Packages](https://nuget.pkg.github.com/HelloWRC/index.json)。哈希用于区分提交总数相同的分支。工作流使用自带的 `GITHUB_TOKEN` 和 `packages: write` 权限。
 - 推送符合版本号规则的标签时，仅向 NuGet.org 发布正式包。NuGet 会省略为零的第四段，例如 `0.2.8.0` 对应 `0.2.8`。手动运行应用发布流程不会发布 SDK。
-- 发布独立于应用签名和商店草稿。CI 通过 `tests/PluginSample/Verify-Sdk.ps1` 从本次打包的本地源编译示例插件，验证双入口合包、资源映射和增量构建。验证通过后，依次发布同一份构建产物中的通用和 UWP 包。
+- 发布独立于应用签名和商店草稿。CI 通过 `tests/PluginSample/Verify-Sdk.ps1` 检查生成器仅随 UWP SDK 分发，并从本次打包的本地源编译示例插件，验证托管属性的编译诊断和 XAML 绑定、双入口合包、资源映射及增量构建。验证通过后，依次发布同一份构建产物中的通用和 UWP 包。
 
 ### NuGet.org Trusted Publishing
 

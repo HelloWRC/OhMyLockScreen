@@ -7,7 +7,9 @@ using OhMyLockScreen.Core;
 using OhMyLockScreen.Services;
 using OhMyLockScreen.Abstractions.Services.Mcp;
 using OhMyLockScreen.Shared.Abstractions.Services.Scene;
+using OhMyLockScreen.Shared.Controls.Scene;
 using OhMyLockScreen.Shared.Controls.UI;
+using OhMyLockScreen.Shared.Models.Scene;
 using OhMyLockScreen.ViewModels;
 using OhMyLockScreen.Views;
 using Windows.UI.Xaml;
@@ -45,11 +47,27 @@ public sealed partial class App
             await WaitUntilAsync(Ready, "manager entrance");
             var scenes = IAppHost.GetRequiredService<ISceneService>();
             var saved = scenes.Load(Card()!.Item!.Id);
+            var savedLayer = saved.Layers.First(item => item.IsVisible);
+            savedLayer.SetTemporaryValue(LayerSettings.IsVisibleProperty, false);
             saved.Description = Guid.NewGuid().ToString();
             scenes.QueueSave(saved);
             await Task.Run(scenes.FlushPending);
             await WaitUntilAsync(() => Ready() && Card()!.Item!.Description == saved.Description, "manager background save");
             Log("Scene manager refreshed and armed offsets");
+            if (reopenWindow == null)
+            {
+                Require(frame.Navigate(typeof(ScenePreviewPage), saved.SceneId, new SuppressNavigationTransitionInfo()),
+                    "open full-screen preview");
+                await WaitUntilAsync(() => frame.Content is ScenePreviewPage { IsLoaded: true }, "preview loaded");
+                var presenter = (ScenePresenter)((ScenePreviewPage)frame.Content).FindName("RootScenePresenter");
+                var previewLayer = presenter.Scene!.Layers.Single(item => item.NodeId == savedLayer.NodeId);
+                Require(previewLayer.IsVisible && !previewLayer.HasTemporaryValues && !savedLayer.IsVisible,
+                    "full-screen preview uses the saved layer while temporary visibility remains local");
+                frame.GoBack(new SuppressNavigationTransitionInfo());
+                await WaitUntilAsync(() => frame.Content == manager && Ready(), "return from preview");
+                Log("Scene preview loaded base visibility after an unrelated save");
+            }
+
             async Task OpenEditorAsync()
             {
                 var edit = (Button)Card()!.FindName("EditButton");
@@ -81,9 +99,17 @@ public sealed partial class App
             Require(await Task.Run(() => session.RunOnDesktopUiAsync(() => dispatcher.HasThreadAccess)),
                 "editor session dispatch from worker");
             Log("Editor background save and session dispatch");
+            var layer = scene.Layers.First(item => item.IsVisible);
+            var layerName = layer.Name;
+            layer.SetTemporaryValue(LayerSettings.NameProperty, Guid.NewGuid().ToString());
+            Require(!scenes.HasPendingChanges(scene.SceneId) && layer.BaseValues.Name == layerName,
+                "temporary edits do not dirty the scene");
             var captureHost = (Panel)editor.FindName("CaptureHost");
             var screenshot = Task.Run(() => session.CaptureScreenshotAsync(null, 320, 180));
             await WaitUntilAsync(() => captureHost.Children.Count > 0, "MCP screenshot started");
+            var snapshot = captureHost.FindDescendants().OfType<ScenePresenter>().Single().Scene!;
+            Require(snapshot.Layers.Single(item => item.NodeId == layer.NodeId).Name == layerName,
+                "MCP snapshot uses the base layer name");
             var button = editor.FindDescendants().OfType<Button>().Single(item =>
                 item.Content is StackPanel panel && panel.Children.OfType<TextBlock>().Any(label => label.Text == "16:9 截图"));
             ((IInvokeProvider)new ButtonAutomationPeer(button).GetPattern(PatternInterface.Invoke)).Invoke();
@@ -91,7 +117,10 @@ public sealed partial class App
             Require((await screenshot).PngBytes.Length > 0, "MCP screenshot returned PNG");
             await WaitUntilAsync(() => !model.IsCapturingPreview && scene.PreviewImageBlobId != null
                 && captureHost.Children.Count == 0, "manual screenshot completed");
-            Log("MCP and manual screenshots");
+            Require(layer.Name != layerName && scenes.Load(scene.SceneId).Layers.Single(item => item.NodeId == layer.NodeId).Name == layerName,
+                "saving a manual preview leaves the temporary layer name out of scene data");
+            layer.ClearTemporaryValue(LayerSettings.NameProperty);
+            Log("MCP and manual screenshots isolate temporary properties");
             Observe(viewport, FrameworkElement.MarginProperty);
             Observe(outline, Polygon.PointsProperty);
             Observe(transform, CompositeTransform.ScaleXProperty);
@@ -100,7 +129,12 @@ public sealed partial class App
             await WaitUntilAsync(() => model.ShowComponents && Panels(), "editor panel rendering");
             await WaitUntilAsync(() => !Panels() && dock.IsLoaded && viewport.Margin.Right > 48, "editor panels settled");
 
-            var layer = scene.Layers.First(item => item.IsVisible);
+            if (reopenWindow == null)
+            {
+                await VerifyManagedPropertiesPanelAsync(dock, model, layer);
+                await WaitUntilAsync(() => !Layout() && !Panels(), "debug panel closed");
+            }
+
             model.Select(layer);
             Require(Outlines(), "editor outline scheduled");
             model.Select(scene);

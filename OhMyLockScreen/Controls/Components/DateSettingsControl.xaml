@@ -12,7 +12,7 @@
             <TextBox
                 Header="日期格式"
                 PlaceholderText="yyyy年M月d日 dddd"
-                Text="{x:Bind Settings.Format, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                Text="{x:Bind Settings.BaseValues.Format, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
             <Button
                 Grid.Column="1"
                 VerticalAlignment="Bottom"
@@ -40,13 +40,13 @@
             Style="{ThemeResource CaptionTextBlockStyle}"
             Foreground="{ThemeResource SystemFillColorCriticalBrush}"
             TextWrapping="Wrap"
-            Visibility="{x:Bind InvalidFormatVisibility(Settings.Format), Mode=OneWay}" />
+            Visibility="{x:Bind InvalidFormatVisibility(Settings.BaseValues.Format), Mode=OneWay}" />
         <Rectangle
             Height="1"
             Margin="0,4"
             Fill="{ThemeResource DividerStrokeColorDefaultBrush}" />
         <local:TimeZoneSettingsControl
-            UseCustomTimeZone="{x:Bind Settings.UseCustomTimeZone, Mode=TwoWay}"
-            TimeZoneId="{x:Bind Settings.TimeZoneId, Mode=TwoWay}" />
+            UseCustomTimeZone="{x:Bind Settings.BaseValues.UseCustomTimeZone, Mode=TwoWay}"
+            TimeZoneId="{x:Bind Settings.BaseValues.TimeZoneId, Mode=TwoWay}" />
     </StackPanel>
 </local:DateSettingsControlBase>

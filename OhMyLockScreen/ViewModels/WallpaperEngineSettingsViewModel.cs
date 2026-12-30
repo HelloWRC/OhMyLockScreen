@@ -276,7 +276,7 @@ public sealed partial class WallpaperEnginePropertyItem : ObservableObject
         _onFileCommitted(this, null, null);
     }
 
-    internal void SyncValueFromSettings(WebView2ComponentSettings settings)
+    internal void SyncValueFromSettings(WebView2ComponentSettings.BaseValueView settings)
     {
         _syncing = true;
         try
@@ -414,7 +414,7 @@ public sealed partial class WallpaperEngineSettingsViewModel : ObservableObject
             var clamped = value == 1 ? 1 : 0;
             if (SetProperty(ref _lifecycleModeIndex, clamped) && !_syncing && _settings != null)
             {
-                _settings.WallpaperEngineLifecycleMode = clamped == 1
+                _settings.BaseValues.WallpaperEngineLifecycleMode = clamped == 1
                     ? WallpaperEngineLifecycleMode.Wallpaper
                     : WallpaperEngineLifecycleMode.Screensaver;
             }
@@ -435,7 +435,7 @@ public sealed partial class WallpaperEngineSettingsViewModel : ObservableObject
             var normalized = WebView2ComponentSettings.NormalizeFpsLimit((int)Math.Round(value, MidpointRounding.AwayFromZero));
             if (SetProperty(ref _fpsLimit, normalized) && !_syncing && _settings != null)
             {
-                _settings.WallpaperEngineFpsLimit = normalized;
+                _settings.BaseValues.WallpaperEngineFpsLimit = normalized;
             }
         }
     }
@@ -449,14 +449,14 @@ public sealed partial class WallpaperEngineSettingsViewModel : ObservableObject
             var next = value ?? WallpaperEngineLanguageMapper.SupportedOptions[0];
             if (SetProperty(ref _selectedLanguageOption, next) && !_syncing && _settings != null)
             {
-                _settings.WallpaperEngineLanguage = next.Code;
+                _settings.BaseValues.WallpaperEngineLanguage = next.Code;
                 RefreshLocalizations();
             }
         }
     }
 
     public string EffectiveLanguageCode =>
-        WallpaperEngineLanguageMapper.ResolveLanguageCode(_settings?.WallpaperEngineLanguage);
+        WallpaperEngineLanguageMapper.ResolveLanguageCode(_settings?.BaseValues.WallpaperEngineLanguage);
 
     public void Configure(
         WebView2ComponentSettings settings,
@@ -501,7 +501,7 @@ public sealed partial class WallpaperEngineSettingsViewModel : ObservableObject
 
     public void SyncFromSettings()
     {
-        if (_settings is not { } settings || _project is not { } project)
+        if (_settings is not { BaseValues: var settings } || _project is not { } project)
         {
             return;
         }
@@ -636,7 +636,7 @@ public sealed partial class WallpaperEngineSettingsViewModel : ObservableObject
             return;
         }
 
-        var valueMap = WallpaperEnginePropertySerializer.BuildEffectiveValueMap(project, _settings);
+        var valueMap = WallpaperEnginePropertySerializer.BuildBaseValueMap(project, _settings?.BaseValues);
         foreach (var item in Items)
         {
             var ownVisible = WallpaperEngineConditionEvaluator.Evaluate(item.Definition.Condition, valueMap);

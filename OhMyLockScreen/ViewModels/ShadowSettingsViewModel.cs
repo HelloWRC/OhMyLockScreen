@@ -17,13 +17,13 @@ public sealed class ShadowSettingsViewModel : ObservableObject, IDisposable
     private static readonly ShadowPreset CrispPreset = new(Colors.Black, 0.65, 6, 0, 2);
     private static readonly ShadowPreset GlowPreset = new(Colors.White, 0.6, 24, 0, 0);
 
-    private readonly ShadowFeatureSettings _settings;
+    private readonly ShadowFeatureSettings.BaseValueView _settings;
     private CompositeDisposable? _subscriptions;
 
     public ShadowSettingsViewModel(ShadowFeatureSettings settings)
     {
         ArgumentNullException.ThrowIfNull(settings);
-        _settings = settings;
+        _settings = settings.BaseValues;
         ResetCommand = new RelayCommand(Reset);
     }
 

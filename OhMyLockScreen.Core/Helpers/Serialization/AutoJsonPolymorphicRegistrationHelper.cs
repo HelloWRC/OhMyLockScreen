@@ -3,6 +3,7 @@ using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Text.Json.Serialization.Metadata;
 using OhMyLockScreen.Core.Attributes.Serialization;
+using OhMyLockScreen.Core.Properties;
 
 namespace OhMyLockScreen.Core.Helpers.Serialization;
 
@@ -34,8 +35,27 @@ public static class AutoJsonPolymorphicRegistrationHelper
     {
         return new DefaultJsonTypeInfoResolver()
         {
-            Modifiers = { JsonTypeInfoResolverModifier }
+            Modifiers = { JsonTypeInfoResolverModifier, UseManagedBaseValues }
         };
+    }
+
+    private static void UseManagedBaseValues(JsonTypeInfo info)
+    {
+        if (info.Kind != JsonTypeInfoKind.Object || !typeof(IManagedObject).IsAssignableFrom(info.Type))
+        {
+            return;
+        }
+
+        var descriptors = ManagedProperty.GetRegistered(info.Type);
+        foreach (var property in info.Properties)
+        {
+            // 按 CLR 成员匹配，保留 JSON 别名、忽略条件及已有转换器。
+            if (property.Get != null && property.AttributeProvider is PropertyInfo member &&
+                descriptors.TryGetValue(member.Name, out var descriptor))
+            {
+                property.Get = owner => descriptor.GetBaseValue((IManagedObject)owner);
+            }
+        }
     }
 
     public static IReadOnlyCollection<Type> GetRegisteredBaseTypes()

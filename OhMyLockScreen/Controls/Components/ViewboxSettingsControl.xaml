@@ -27,13 +27,14 @@
                 Grid.Column="1"
                 Minimum="0"
                 Style="{StaticResource EditorNumberStyle}"
-                IsEnabled="{x:Bind Settings.IsAutoBaseWidth, Mode=OneWay, Converter={StaticResource InverseBooleanConverter}}"
-                Value="{x:Bind Settings.BaseWidth, Mode=TwoWay, Converter={StaticResource FiniteNumberConverter}}" />
+                IsEnabled="{x:Bind Settings.BaseValues.IsAutoBaseWidth, Mode=OneWay, Converter={StaticResource InverseBooleanConverter}}"
+                DataContext="{x:Bind Settings.BaseValues, Mode=OneWay}"
+                Value="{Binding BaseWidth, Mode=TwoWay, Converter={StaticResource FiniteNumberConverter}}" />
             <CheckBox
                 Grid.Column="2"
                 Content="自动"
                 MinWidth="0"
-                IsChecked="{x:Bind Settings.IsAutoBaseWidth, Mode=TwoWay}" />
+                IsChecked="{x:Bind Settings.BaseValues.IsAutoBaseWidth, Mode=TwoWay}" />
         </Grid>
         <Grid
             ColumnSpacing="4">
@@ -52,13 +53,14 @@
                 Grid.Column="1"
                 Minimum="0"
                 Style="{StaticResource EditorNumberStyle}"
-                IsEnabled="{x:Bind Settings.IsAutoBaseHeight, Mode=OneWay, Converter={StaticResource InverseBooleanConverter}}"
-                Value="{x:Bind Settings.BaseHeight, Mode=TwoWay, Converter={StaticResource FiniteNumberConverter}}" />
+                IsEnabled="{x:Bind Settings.BaseValues.IsAutoBaseHeight, Mode=OneWay, Converter={StaticResource InverseBooleanConverter}}"
+                DataContext="{x:Bind Settings.BaseValues, Mode=OneWay}"
+                Value="{Binding BaseHeight, Mode=TwoWay, Converter={StaticResource FiniteNumberConverter}}" />
             <CheckBox
                 Grid.Column="2"
                 Content="自动"
                 MinWidth="0"
-                IsChecked="{x:Bind Settings.IsAutoBaseHeight, Mode=TwoWay}" />
+                IsChecked="{x:Bind Settings.BaseValues.IsAutoBaseHeight, Mode=TwoWay}" />
         </Grid>
         <ComboBox
             Header="缩放模式"

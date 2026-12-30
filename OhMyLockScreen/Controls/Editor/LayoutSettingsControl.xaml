@@ -9,7 +9,8 @@
     Loaded="OnLoaded"
     Unloaded="OnUnloaded">
     <StackPanel
-        Style="{StaticResource EditorFormStyle}">
+        Style="{StaticResource EditorFormStyle}"
+        DataContext="{x:Bind Settings.BaseValues, Mode=OneWay}">
         <Grid
             ColumnSpacing="4">
             <Grid.ColumnDefinitions>
@@ -26,13 +27,13 @@
             <muxc:NumberBox
                 Grid.Column="1"
                 Style="{StaticResource EditorNumberStyle}"
-                IsEnabled="{x:Bind Settings.IsAutoWidth, Mode=OneWay, Converter={StaticResource InverseBooleanConverter}}"
+                IsEnabled="{x:Bind Settings.BaseValues.IsAutoWidth, Mode=OneWay, Converter={StaticResource InverseBooleanConverter}}"
                 Value="{Binding Width, Mode=TwoWay, Converter={StaticResource FiniteNumberConverter}}" />
             <CheckBox
                 Grid.Column="2"
                 Content="自动"
                 MinWidth="0"
-                IsChecked="{x:Bind Settings.IsAutoWidth, Mode=TwoWay}" />
+                IsChecked="{x:Bind Settings.BaseValues.IsAutoWidth, Mode=TwoWay}" />
         </Grid>
         <Grid
             ColumnSpacing="4">
@@ -50,17 +51,17 @@
             <muxc:NumberBox
                 Grid.Column="1"
                 Style="{StaticResource EditorNumberStyle}"
-                IsEnabled="{x:Bind Settings.IsAutoHeight, Mode=OneWay, Converter={StaticResource InverseBooleanConverter}}"
+                IsEnabled="{x:Bind Settings.BaseValues.IsAutoHeight, Mode=OneWay, Converter={StaticResource InverseBooleanConverter}}"
                 Value="{Binding Height, Mode=TwoWay, Converter={StaticResource FiniteNumberConverter}}" />
             <CheckBox
                 Grid.Column="2"
                 Content="自动"
                 MinWidth="0"
-                IsChecked="{x:Bind Settings.IsAutoHeight, Mode=TwoWay}" />
+                IsChecked="{x:Bind Settings.BaseValues.IsAutoHeight, Mode=TwoWay}" />
         </Grid>
         <CheckBox
             Content="自动调整对齐"
-            IsChecked="{x:Bind Settings.IsAutoAlignment, Mode=TwoWay}"
+            IsChecked="{x:Bind Settings.BaseValues.IsAutoAlignment, Mode=TwoWay}"
             ToolTipService.ToolTip="拖动时根据组件位置自动切换两端和居中对齐" />
         <Grid
             ColumnSpacing="8">

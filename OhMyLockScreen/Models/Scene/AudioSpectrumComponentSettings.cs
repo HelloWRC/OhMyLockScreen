@@ -1,4 +1,5 @@
-using CommunityToolkit.Mvvm.ComponentModel;
+using OhMyLockScreen.Core.Properties;
+using OhMyLockScreen.Shared.Models;
 using OhMyLockScreen.Shared.Abstractions.Models.Scene;
 using OhMyLockScreen.Shared.Attributes.Schema;
 using OhMyLockScreen.Core.Attributes.Serialization;
@@ -9,20 +10,24 @@ namespace OhMyLockScreen.Models.Scene;
 
 [AutoJsonTypeName("omls.audioSpectrum")]
 [Bindable]
-public partial class AudioSpectrumComponentSettings : ObservableObject, IComponentSettings
+public partial class AudioSpectrumComponentSettings : ManagedObject, IComponentSettings
 {
-    [ObservableProperty]
-    [property: SchemaAnnotation("频谱柱贴靠并向外生长的边。")]
-    private SpectrumDock _dock = SpectrumDock.Bottom;
-    [ObservableProperty]
-    private SpectrumColorSource _colorSource = SpectrumColorSource.MediaCover;
-    [ObservableProperty]
-    [property: SchemaAnnotation("频谱柱数量。", Minimum = 8, Maximum = 256)]
-    private int _barCount = 64;
-    [ObservableProperty]
-    [property: SchemaAnnotation("相邻频谱柱间距。", Minimum = 0, Maximum = 20, Unit = "DIP")]
-    private double _gap = 2;
-    [ObservableProperty]
-    [property: SchemaAnnotation("频谱响应灵敏度乘数。", Minimum = 0.1, Maximum = 5)]
-    private double _sensitivity = 1;
+    [ManagedProperty(DefaultValue = SpectrumDock.Bottom)]
+    [SchemaAnnotation("频谱柱贴靠并向外生长的边。")]
+    public partial SpectrumDock Dock { get; set; }
+
+    [ManagedProperty(DefaultValue = SpectrumColorSource.MediaCover)]
+    public partial SpectrumColorSource ColorSource { get; set; }
+
+    [ManagedProperty(DefaultValue = 64)]
+    [SchemaAnnotation("频谱柱数量。", Minimum = 8, Maximum = 256)]
+    public partial int BarCount { get; set; }
+
+    [ManagedProperty(DefaultValue = 2d)]
+    [SchemaAnnotation("相邻频谱柱间距。", Minimum = 0, Maximum = 20, Unit = "DIP")]
+    public partial double Gap { get; set; }
+
+    [ManagedProperty(DefaultValue = 1d)]
+    [SchemaAnnotation("频谱响应灵敏度乘数。", Minimum = 0.1, Maximum = 5)]
+    public partial double Sensitivity { get; set; }
 }

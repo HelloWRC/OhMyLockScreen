@@ -36,4 +36,8 @@
         <PackageReference Include="DynamicData" Version="9.4.31" />
         <PackageReference Include="FluentIcons.Uwp" Version="2.1.339.1" />
     </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../OhMyLockScreen.Generators/OhMyLockScreen.Generators.csproj"
+                      OutputItemType="Analyzer" ReferenceOutputAssembly="false" PrivateAssets="all" />
+  </ItemGroup>
 </Project>

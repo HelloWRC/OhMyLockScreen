@@ -176,6 +176,16 @@ public sealed partial class App
             var connectorsEmphasize = (Windows.UI.Xaml.Controls.Primitives.ToggleButton)connectorsControl.FindName("EmphasizeButton");
             var eventSize = (Muxc.NumberBox)nameControl.FindName("FontSizeBox");
             var valueSize = (Muxc.NumberBox)valueControl.FindName("FontSizeBox");
+            var configuredSize = modelSettings.EffectiveCountdownFontSize;
+            modelSettings.SetTemporaryValue(CountdownComponentSettings.CountdownFontSizeProperty, 60d);
+            await WaitClockLayoutAsync(root, 100);
+            Check(valueSize.Value == configuredSize && number.FontSize == 60,
+                "Countdown's derived editor size ignores temporary font size");
+            valueSize.Value = double.NaN;
+            Check(modelSettings.BaseValues.EffectiveCountdownFontSize == configuredSize, "Empty size input preserves the base size");
+            valueSize.Value = configuredSize;
+            modelSettings.ClearTemporaryValue(CountdownComponentSettings.CountdownFontSizeProperty);
+            await WaitClockLayoutAsync(root, 100);
             Check(nameCustomize.IsChecked == true && valueCustomize.IsChecked == true && connectorsCustomize.IsChecked == false
                 && nameBold.IsChecked == true && valueBold.IsChecked == true
                 && name.FontWeight.Weight == 700 && number.FontWeight.Weight == 700, "event and countdown default to customized bold");
@@ -265,7 +275,10 @@ public sealed partial class App
                 && modelSettings.AccentBrush != null, "disabling emphasis restores inherited foreground");
             var source = Descendants(editor).OfType<ComboBox>().Single(c => c.Header as string == "倒计时来源");
             var endPicker = Descendants(editor).OfType<TimePicker>().ElementAt(1);
+            modelSettings.SetTemporaryValue(CountdownComponentSettings.EndTimeProperty, now.Date.AddDays(30));
             endPicker.Time = new TimeSpan(13, 45, 0);
+            Check(modelSettings.EndTime == now.Date.AddDays(30), "Time picker keeps the temporary date active");
+            modelSettings.ClearTemporaryValue(CountdownComponentSettings.EndTimeProperty);
             Check(modelSettings.EndTime == now.Date.AddDays(14).AddHours(13).AddMinutes(45), "time picker preserves target date");
             source.SelectedIndex = 1;
             await WaitClockLayoutAsync(root, 100);

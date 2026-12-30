@@ -29,17 +29,17 @@ internal sealed class EditorPanelSession : ObservableObject, IEditorContext, IDi
     public INode? SelectedNode { get; private set; }
     public bool IsActive => _observing && ReferenceEquals(_editor?.Scene, Scene);
 
-    public EditorPanelPageBase? TryGet(string id) => _pages.GetValueOrDefault(id);
+    public EditorPanelPageBase? TryGet(string id) => _registry.Find(id) == null ? null : _pages.GetValueOrDefault(id);
 
     public EditorPanelPageBase GetOrCreate(string id)
     {
         ObjectDisposedException.ThrowIf(_editor == null, this);
+        var registration = _registry.Find(id) ?? throw new KeyNotFoundException($"找不到编辑器面板 {id}。");
         if (_pages.TryGetValue(id, out var page))
         {
             return page;
         }
 
-        var registration = _registry.Find(id) ?? throw new KeyNotFoundException($"找不到编辑器面板 {id}。");
         page = (EditorPanelPageBase)_scope.ServiceProvider.GetRequiredService(registration.PageType);
         page.Context = this;
         _pages.Add(id, page);

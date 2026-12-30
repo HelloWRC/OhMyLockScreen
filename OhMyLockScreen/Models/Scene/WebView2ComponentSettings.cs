@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using CommunityToolkit.Mvvm.ComponentModel;
+using OhMyLockScreen.Core.Properties;
+using OhMyLockScreen.Shared.Models;
 using OhMyLockScreen.Shared.Abstractions.Models.Scene;
 using OhMyLockScreen.Shared.Attributes.Schema;
 using OhMyLockScreen.Core.Attributes.Serialization;
@@ -38,7 +39,7 @@ public sealed class WallpaperEnginePropertyChangedEventArgs(string? propertyKey,
 
 [AutoJsonTypeName("omls.webView2")]
 [Bindable]
-public partial class WebView2ComponentSettings : ObservableObject, IComponentSettings
+public partial class WebView2ComponentSettings : ManagedObject, IComponentSettings
 {
     internal const string VirtualHostSuffix = ".webview-component";
     internal const string VirtualBlobPrefix = "__omls_blob__";
@@ -47,57 +48,52 @@ public partial class WebView2ComponentSettings : ObservableObject, IComponentSet
     internal const int MinWallpaperEngineFpsLimit = 10;
     internal const int MaxWallpaperEngineFpsLimit = 240;
 
-    [ObservableProperty]
-    [property: SchemaAnnotation("网页来源模式：Website 加载远程 HTTP(S) 网址，LocalPackage 加载导入场景的本地 ZIP 网页包。")]
-    private WebView2SourceMode _sourceMode = WebView2SourceMode.Website;
+    [ManagedProperty(DefaultValue = WebView2SourceMode.Website)]
+    [SchemaAnnotation("网页来源模式：Website 加载远程 HTTP(S) 网址，LocalPackage 加载导入场景的本地 ZIP 网页包。")]
+    public partial WebView2SourceMode SourceMode { get; set; }
 
-    [ObservableProperty]
-    [property: SchemaAnnotation("目标网页地址；仅接受 http:// 或 https:// 绝对 URI。", Format = "uri")]
-    private string _uri = "";
+    [ManagedProperty(DefaultValue = "")]
+    [SchemaAnnotation("目标网页地址；仅接受 http:// 或 https:// 绝对 URI。", Format = "uri")]
+    public partial string Uri { get; set; }
 
-    [ObservableProperty]
-    [property: SchemaAnnotation("本地网页 ZIP 资源包在当前场景中的 SHA-256 Blob ID。")]
-    private string? _packageBlobId;
+    [ManagedProperty]
+    [SchemaAnnotation("本地网页 ZIP 资源包在当前场景中的 SHA-256 Blob ID。")]
+    public partial string? PackageBlobId { get; set; }
 
-    [ObservableProperty]
-    [property: SchemaAnnotation("本地网页 ZIP 资源包的原始文件名，仅用于界面展示。")]
-    private string? _packageFileName;
+    [ManagedProperty]
+    [SchemaAnnotation("本地网页 ZIP 资源包的原始文件名，仅用于界面展示。")]
+    public partial string? PackageFileName { get; set; }
 
-    [ObservableProperty]
-    [property: SchemaAnnotation("本地网页 ZIP 资源包内的入口文件相对路径（使用 / 分隔），默认为 index.html。")]
-    private string _entryFile = DefaultEntryFile;
+    [ManagedProperty(DefaultValue = DefaultEntryFile)]
+    [SchemaAnnotation("本地网页 ZIP 资源包内的入口文件相对路径（使用 / 分隔），默认为 index.html。")]
+    public partial string EntryFile { get; set; }
 
-    [ObservableProperty]
-    [property: SchemaAnnotation("默认 false 禁用指针与键盘输入以免阻挡锁屏滑动/点击解锁；开启后仅在全屏预览与锁屏运行态生效，编辑器画布始终屏蔽网页输入。")]
-    private bool _allowInteraction;
+    [ManagedProperty]
+    [SchemaAnnotation("默认 false 禁用指针与键盘输入以免阻挡锁屏滑动/点击解锁；开启后仅在全屏预览与锁屏运行态生效，编辑器画布始终屏蔽网页输入。")]
+    public partial bool AllowInteraction { get; set; }
 
-    [ObservableProperty]
-    [property: SchemaAnnotation("向 Wallpaper Engine 网页壁纸报告的运行模式（生命周期），默认为 Screensaver。")]
-    private WallpaperEngineLifecycleMode _wallpaperEngineLifecycleMode = WallpaperEngineLifecycleMode.Screensaver;
+    [ManagedProperty(DefaultValue = WallpaperEngineLifecycleMode.Screensaver)]
+    [SchemaAnnotation("向 Wallpaper Engine 网页壁纸报告的运行模式（生命周期），默认为 Screensaver。")]
+    public partial WallpaperEngineLifecycleMode WallpaperEngineLifecycleMode { get; set; }
 
-    private int _wallpaperEngineFpsLimit = DefaultWallpaperEngineFpsLimit;
-
+    [ManagedProperty(DefaultValue = DefaultWallpaperEngineFpsLimit, Coerce = nameof(NormalizeFpsLimit))]
     [SchemaAnnotation("向 Wallpaper Engine 网页壁纸报告的 FPS 限制（10–240），默认 60。")]
-    public int WallpaperEngineFpsLimit
-    {
-        get => _wallpaperEngineFpsLimit;
-        set => SetProperty(ref _wallpaperEngineFpsLimit, NormalizeFpsLimit(value));
-    }
+    public partial int WallpaperEngineFpsLimit { get; set; }
 
-    [ObservableProperty]
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    [property: SchemaAnnotation("向 Wallpaper Engine 网页壁纸报告的语言代码（如 zh-chs、en-us）；为空时跟随系统语言。")]
-    private string? _wallpaperEngineLanguage;
+    [ManagedProperty]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [SchemaAnnotation("向 Wallpaper Engine 网页壁纸报告的语言代码（如 zh-chs、en-us）；为空时跟随系统语言。")]
+    public partial string? WallpaperEngineLanguage { get; set; }
 
-    [ObservableProperty]
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    [property: SchemaAnnotation("Wallpaper Engine 网页壁纸的自定义属性覆盖值映射（键为 project.json 属性键名）。")]
-    private Dictionary<string, JsonElement>? _wallpaperEngineProperties;
+    [ManagedProperty]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [SchemaAnnotation("Wallpaper Engine 网页壁纸的自定义属性覆盖值映射（键为 project.json 属性键名）。")]
+    public partial Dictionary<string, JsonElement>? WallpaperEngineProperties { get; set; }
 
-    [ObservableProperty]
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    [property: SchemaAnnotation("Wallpaper Engine 网页壁纸的 file 类型属性对应的场景 Blob 资产映射。")]
-    private Dictionary<string, WallpaperEngineFileAsset>? _wallpaperEngineFileProperties;
+    [ManagedProperty]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [SchemaAnnotation("Wallpaper Engine 网页壁纸的 file 类型属性对应的场景 Blob 资产映射。")]
+    public partial Dictionary<string, WallpaperEngineFileAsset>? WallpaperEngineFileProperties { get; set; }
 
     internal bool IsUpdatingWallpaperEngineProperty { get; private set; }
 
@@ -109,109 +105,90 @@ public partial class WebView2ComponentSettings : ObservableObject, IComponentSet
     public void SetWallpaperEngineProperty(string key, JsonElement value)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(key);
-
-        var next = WallpaperEngineProperties != null
-            ? new Dictionary<string, JsonElement>(WallpaperEngineProperties, StringComparer.Ordinal)
-            : new Dictionary<string, JsonElement>(StringComparer.Ordinal);
+        var next = CopyOverrides(BaseValues.WallpaperEngineProperties);
         next[key] = value.Clone();
-        IsUpdatingWallpaperEngineProperty = true;
-        try
-        {
-            WallpaperEngineProperties = next;
-        }
-        finally
-        {
-            IsUpdatingWallpaperEngineProperty = false;
-        }
-
-        WallpaperEnginePropertyUpdated?.Invoke(this, new WallpaperEnginePropertyChangedEventArgs(key, isReset: false));
+        UpdateOverrides(WallpaperEnginePropertiesProperty, key, next);
     }
 
     public void RemoveWallpaperEngineProperty(string key)
     {
-        if (string.IsNullOrWhiteSpace(key)
-            || WallpaperEngineProperties == null
-            || !WallpaperEngineProperties.ContainsKey(key))
+        var current = BaseValues.WallpaperEngineProperties;
+        if (string.IsNullOrWhiteSpace(key) || current == null || !current.ContainsKey(key))
         {
             return;
         }
 
-        var next = new Dictionary<string, JsonElement>(WallpaperEngineProperties, StringComparer.Ordinal);
+        var next = CopyOverrides(current);
         next.Remove(key);
-        IsUpdatingWallpaperEngineProperty = true;
-        try
-        {
-            WallpaperEngineProperties = next.Count == 0 ? null : next;
-        }
-        finally
-        {
-            IsUpdatingWallpaperEngineProperty = false;
-        }
-
-        WallpaperEnginePropertyUpdated?.Invoke(this, new WallpaperEnginePropertyChangedEventArgs(key, isReset: false));
+        UpdateOverrides(WallpaperEnginePropertiesProperty, key, next);
     }
 
     public void SetWallpaperEngineFileProperty(string key, string? blobId, string? fileName)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(key);
 
-        var normalizedBlobId = string.IsNullOrWhiteSpace(blobId) ? null : blobId.Trim().ToLowerInvariant();
-        if (normalizedBlobId == null)
+        var current = BaseValues.WallpaperEngineFileProperties;
+        if (string.IsNullOrWhiteSpace(blobId))
         {
-            if (WallpaperEngineFileProperties == null || !WallpaperEngineFileProperties.ContainsKey(key))
+            if (current == null || !current.ContainsKey(key))
             {
                 return;
             }
 
-            var reduced = new Dictionary<string, WallpaperEngineFileAsset>(WallpaperEngineFileProperties, StringComparer.Ordinal);
+            var reduced = CopyOverrides(current);
             reduced.Remove(key);
-            IsUpdatingWallpaperEngineProperty = true;
-            try
-            {
-                WallpaperEngineFileProperties = reduced.Count == 0 ? null : reduced;
-            }
-            finally
-            {
-                IsUpdatingWallpaperEngineProperty = false;
-            }
-
-            WallpaperEnginePropertyUpdated?.Invoke(this, new WallpaperEnginePropertyChangedEventArgs(key, isReset: false));
+            UpdateOverrides(WallpaperEngineFilePropertiesProperty, key, reduced);
             return;
         }
 
-        var next = WallpaperEngineFileProperties != null
-            ? new Dictionary<string, WallpaperEngineFileAsset>(WallpaperEngineFileProperties, StringComparer.Ordinal)
-            : new Dictionary<string, WallpaperEngineFileAsset>(StringComparer.Ordinal);
-        next[key] = new WallpaperEngineFileAsset(normalizedBlobId, string.IsNullOrWhiteSpace(fileName) ? null : fileName.Trim());
+        var next = CopyOverrides(current);
+        next[key] = new WallpaperEngineFileAsset(
+            blobId.Trim().ToLowerInvariant(),
+            string.IsNullOrWhiteSpace(fileName) ? null : fileName.Trim());
+        UpdateOverrides(WallpaperEngineFilePropertiesProperty, key, next);
+    }
+
+    private static Dictionary<string, T> CopyOverrides<T>(Dictionary<string, T>? source) =>
+        source == null ? new(StringComparer.Ordinal) : new(source, StringComparer.Ordinal);
+
+    private void UpdateOverrides<T>(
+        ManagedProperty<Dictionary<string, T>?> property,
+        string key,
+        Dictionary<string, T> next)
+    {
         IsUpdatingWallpaperEngineProperty = true;
         try
         {
-            WallpaperEngineFileProperties = next;
+            SetBaseValue(property, next.Count == 0 ? null : next);
         }
         finally
         {
             IsUpdatingWallpaperEngineProperty = false;
         }
 
-        WallpaperEnginePropertyUpdated?.Invoke(this, new WallpaperEnginePropertyChangedEventArgs(key, isReset: false));
+        // 渲染端按键推送增量，覆盖期间的编辑只应更新面板和持久化配置。
+        if (!HasTemporaryValue(property))
+        {
+            WallpaperEnginePropertyUpdated?.Invoke(this, new WallpaperEnginePropertyChangedEventArgs(key, isReset: false));
+        }
     }
 
     public void ClearWallpaperEngineProperties()
     {
-        var hadAny = WallpaperEngineProperties is { Count: > 0 }
-            || WallpaperEngineFileProperties is { Count: > 0 };
+        var refresh = (!HasTemporaryValue(WallpaperEnginePropertiesProperty) && BaseValues.WallpaperEngineProperties is { Count: > 0 })
+            || (!HasTemporaryValue(WallpaperEngineFilePropertiesProperty) && BaseValues.WallpaperEngineFileProperties is { Count: > 0 });
         IsUpdatingWallpaperEngineProperty = true;
         try
         {
-            WallpaperEngineProperties = null;
-            WallpaperEngineFileProperties = null;
+            BaseValues.WallpaperEngineProperties = null;
+            BaseValues.WallpaperEngineFileProperties = null;
         }
         finally
         {
             IsUpdatingWallpaperEngineProperty = false;
         }
 
-        if (hadAny)
+        if (refresh)
         {
             WallpaperEnginePropertyUpdated?.Invoke(this, new WallpaperEnginePropertyChangedEventArgs(null, isReset: true));
         }

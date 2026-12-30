@@ -117,7 +117,7 @@ internal readonly record struct TransformHandleLayout(
 
 internal sealed class TransformAxisDrag
 {
-    private readonly Transform3DFeatureSettings _settings;
+    private readonly Transform3DFeatureSettings.BaseValueView _settings;
     private readonly TransformAxis _axis;
     private readonly AxisGuide _guide;
     private readonly Vector2 _start;
@@ -136,14 +136,17 @@ internal sealed class TransformAxisDrag
     internal TransformAxisDrag(Transform3DFeatureSettings settings, TransformHandleLayout layout,
         TransformAxis axis, Point pointer)
     {
-        _settings = settings;
+        _settings = settings.BaseValues;
         _axis = axis;
         _guide = layout[axis];
         Mode = layout.Mode;
         _center = new Vector2((float)layout.Origin.X, (float)layout.Origin.Y);
         _start = new Vector2((float)pointer.X, (float)pointer.Y);
-        _rotation = SceneProjection.FromSettings(settings, 0, 0).Rotation;
-        _translation = new Vector3((float)settings.TranslateX, (float)settings.TranslateY, (float)settings.TranslateZ);
+        // 平移沿按下时可见的局部轴进行，旋转增量则叠加到基础姿态。
+        _rotation = Mode == TransformHandleMode.Translate
+            ? SceneProjection.FromSettings(settings, 0, 0).Rotation
+            : SceneProjection.BaseLinearPose(_settings).Rotation;
+        _translation = new Vector3((float)_settings.TranslateX, (float)_settings.TranslateY, (float)_settings.TranslateZ);
         _localAxis = axis switch
         {
             TransformAxis.X => Vector3.UnitX,
@@ -152,11 +155,11 @@ internal sealed class TransformAxisDrag
         };
         _initialScale = axis switch
         {
-            TransformAxis.X => settings.ScaleX,
-            TransformAxis.Y => settings.ScaleY,
-            _ => settings.ScaleZ
+            TransformAxis.X => _settings.ScaleX,
+            TransformAxis.Y => _settings.ScaleY,
+            _ => _settings.ScaleZ
         };
-        _otherScale = axis == TransformAxis.X ? settings.ScaleY : settings.ScaleX;
+        _otherScale = axis == TransformAxis.X ? _settings.ScaleY : _settings.ScaleX;
         _edgeOn = Mode == TransformHandleMode.Rotate && !_guide.TryAngle(_start - _center, out _previousAngle);
     }
 

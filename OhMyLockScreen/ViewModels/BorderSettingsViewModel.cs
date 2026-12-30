@@ -9,77 +9,78 @@ namespace OhMyLockScreen.ViewModels;
 
 public sealed class BorderSettingsViewModel(BorderFeatureSettings settings) : ObservableObject, IDisposable
 {
+    private readonly BorderFeatureSettings.BaseValueView _settings = settings.BaseValues;
     private CompositeDisposable? _subscriptions;
 
     public double ThicknessLeft
     {
-        get => settings.BorderThickness.Left;
+        get => _settings.BorderThickness.Left;
         set => SetThickness(value, ThicknessTop, ThicknessRight, ThicknessBottom);
     }
 
     public double ThicknessTop
     {
-        get => settings.BorderThickness.Top;
+        get => _settings.BorderThickness.Top;
         set => SetThickness(ThicknessLeft, value, ThicknessRight, ThicknessBottom);
     }
 
     public double ThicknessRight
     {
-        get => settings.BorderThickness.Right;
+        get => _settings.BorderThickness.Right;
         set => SetThickness(ThicknessLeft, ThicknessTop, value, ThicknessBottom);
     }
 
     public double ThicknessBottom
     {
-        get => settings.BorderThickness.Bottom;
+        get => _settings.BorderThickness.Bottom;
         set => SetThickness(ThicknessLeft, ThicknessTop, ThicknessRight, value);
     }
 
     public double RadiusTopLeft
     {
-        get => settings.CornerRadius.TopLeft;
+        get => _settings.CornerRadius.TopLeft;
         set => SetRadius(value, RadiusTopRight, RadiusBottomRight, RadiusBottomLeft);
     }
 
     public double RadiusTopRight
     {
-        get => settings.CornerRadius.TopRight;
+        get => _settings.CornerRadius.TopRight;
         set => SetRadius(RadiusTopLeft, value, RadiusBottomRight, RadiusBottomLeft);
     }
 
     public double RadiusBottomRight
     {
-        get => settings.CornerRadius.BottomRight;
+        get => _settings.CornerRadius.BottomRight;
         set => SetRadius(RadiusTopLeft, RadiusTopRight, value, RadiusBottomLeft);
     }
 
     public double RadiusBottomLeft
     {
-        get => settings.CornerRadius.BottomLeft;
+        get => _settings.CornerRadius.BottomLeft;
         set => SetRadius(RadiusTopLeft, RadiusTopRight, RadiusBottomRight, value);
     }
 
     public double PaddingLeft
     {
-        get => settings.Padding.Left;
+        get => _settings.Padding.Left;
         set => SetPadding(value, PaddingTop, PaddingRight, PaddingBottom);
     }
 
     public double PaddingTop
     {
-        get => settings.Padding.Top;
+        get => _settings.Padding.Top;
         set => SetPadding(PaddingLeft, value, PaddingRight, PaddingBottom);
     }
 
     public double PaddingRight
     {
-        get => settings.Padding.Right;
+        get => _settings.Padding.Right;
         set => SetPadding(PaddingLeft, PaddingTop, value, PaddingBottom);
     }
 
     public double PaddingBottom
     {
-        get => settings.Padding.Bottom;
+        get => _settings.Padding.Bottom;
         set => SetPadding(PaddingLeft, PaddingTop, PaddingRight, value);
     }
 
@@ -92,7 +93,7 @@ public sealed class BorderSettingsViewModel(BorderFeatureSettings settings) : Ob
     {
         if (IsValid(left, top, right, bottom))
         {
-            settings.BorderThickness = new Thickness(left, top, right, bottom);
+            _settings.BorderThickness = new Thickness(left, top, right, bottom);
         }
     }
 
@@ -100,7 +101,7 @@ public sealed class BorderSettingsViewModel(BorderFeatureSettings settings) : Ob
     {
         if (IsValid(topLeft, topRight, bottomRight, bottomLeft))
         {
-            settings.CornerRadius = new CornerRadius(topLeft, topRight, bottomRight, bottomLeft);
+            _settings.CornerRadius = new CornerRadius(topLeft, topRight, bottomRight, bottomLeft);
         }
     }
 
@@ -108,7 +109,7 @@ public sealed class BorderSettingsViewModel(BorderFeatureSettings settings) : Ob
     {
         if (IsValid(left, top, right, bottom))
         {
-            settings.Padding = new Thickness(left, top, right, bottom);
+            _settings.Padding = new Thickness(left, top, right, bottom);
         }
     }
 
@@ -120,21 +121,21 @@ public sealed class BorderSettingsViewModel(BorderFeatureSettings settings) : Ob
         }
 
         _subscriptions = new CompositeDisposable();
-        _subscriptions.Add(settings.WhenValueChanged(source => source.BorderThickness).Subscribe(_ =>
+        _subscriptions.Add(_settings.WhenValueChanged(source => source.BorderThickness).Subscribe(_ =>
         {
             OnPropertyChanged(nameof(ThicknessLeft));
             OnPropertyChanged(nameof(ThicknessTop));
             OnPropertyChanged(nameof(ThicknessRight));
             OnPropertyChanged(nameof(ThicknessBottom));
         }));
-        _subscriptions.Add(settings.WhenValueChanged(source => source.CornerRadius).Subscribe(_ =>
+        _subscriptions.Add(_settings.WhenValueChanged(source => source.CornerRadius).Subscribe(_ =>
         {
             OnPropertyChanged(nameof(RadiusTopLeft));
             OnPropertyChanged(nameof(RadiusTopRight));
             OnPropertyChanged(nameof(RadiusBottomRight));
             OnPropertyChanged(nameof(RadiusBottomLeft));
         }));
-        _subscriptions.Add(settings.WhenValueChanged(source => source.Padding).Subscribe(_ =>
+        _subscriptions.Add(_settings.WhenValueChanged(source => source.Padding).Subscribe(_ =>
         {
             OnPropertyChanged(nameof(PaddingLeft));
             OnPropertyChanged(nameof(PaddingTop));

@@ -1,10 +1,12 @@
 // Adapted from ClassIsland's CountDownComponentSettings, GPL-3.0.
 using System.Text.Json.Serialization;
-using CommunityToolkit.Mvvm.ComponentModel;
+using OhMyLockScreen.Core.Properties;
+using OhMyLockScreen.Shared.Models;
 using OhMyLockScreen.Shared.Abstractions.Models.Scene;
 using OhMyLockScreen.Shared.Attributes.Schema;
 using OhMyLockScreen.Core.Attributes.Serialization;
 using Windows.UI.Xaml.Media;
+using Windows.UI.Xaml.Data;
 
 namespace OhMyLockScreen.Models.Scene;
 
@@ -24,132 +26,149 @@ public enum CountdownProgressMode
 }
 
 [AutoJsonTypeName("omls.countdown")]
-public partial class CountdownComponentSettings : ObservableObject, IComponentSettings
+[Bindable]
+public partial class CountdownComponentSettings : ManagedObject, IComponentSettings
 {
-    [ObservableProperty]
-    private string _eventName = "倒计时";
+    [ManagedProperty(DefaultValue = "倒计时")]
+    public partial string EventName { get; set; }
 
-    [ObservableProperty]
-    private CountdownSource _source;
+    [ManagedProperty]
+    public partial CountdownSource Source { get; set; }
 
-    [ObservableProperty]
-    [property: SchemaAnnotation("本地开始日期和时间。")]
-    private DateTime _startTime = DateTimeOffset.Now.Date;
+    [ManagedProperty(DefaultValueFactory = nameof(CreateDefaultDate))]
+    [SchemaAnnotation("本地开始日期和时间。")]
+    public partial DateTime StartTime { get; set; }
 
-    [ObservableProperty]
-    [property: SchemaAnnotation("本地结束日期和时间。")]
-    private DateTime _endTime = DateTimeOffset.Now.Date.AddDays(14);
+    [ManagedProperty(DefaultValueFactory = nameof(CreateDefaultEndTime))]
+    [SchemaAnnotation("本地结束日期和时间。")]
+    public partial DateTime EndTime { get; set; }
 
-    [ObservableProperty]
-    private DateTime _cycleStartTime = DateTimeOffset.Now.Date;
+    [ManagedProperty(DefaultValueFactory = nameof(CreateDefaultDate))]
+    public partial DateTime CycleStartTime { get; set; }
 
-    [ObservableProperty]
-    private TimeSpan _cycleDuration = TimeSpan.FromDays(1);
+    [ManagedProperty(DefaultValueFactory = nameof(CreateDefaultCycleDuration))]
+    public partial TimeSpan CycleDuration { get; set; }
 
-    [ObservableProperty]
-    private bool _advancedCycleTiming;
+    [ManagedProperty]
+    public partial bool AdvancedCycleTiming { get; set; }
 
-    [ObservableProperty]
-    private TimeSpan _cycleBeforeDuration;
+    [ManagedProperty]
+    public partial TimeSpan CycleBeforeDuration { get; set; }
 
-    [ObservableProperty]
-    private TimeSpan _cycleAfterDuration;
+    [ManagedProperty]
+    public partial TimeSpan CycleAfterDuration { get; set; }
 
-    [ObservableProperty]
-    private bool _limitCycles;
+    [ManagedProperty]
+    public partial bool LimitCycles { get; set; }
 
-    [ObservableProperty]
-    [property: SchemaAnnotation("计时周期总数，包含第一轮。", Minimum = 1)]
-    private int _cycleCount = 2;
+    [ManagedProperty(DefaultValue = 2)]
+    [SchemaAnnotation("计时周期总数，包含第一轮。", Minimum = 1)]
+    public partial int CycleCount { get; set; }
 
-    [ObservableProperty]
-    private DayOfWeek _weekStart = DayOfWeek.Monday;
+    [ManagedProperty(DefaultValue = DayOfWeek.Monday)]
+    public partial DayOfWeek WeekStart { get; set; }
 
-    [ObservableProperty]
-    private string _connector = "还剩";
+    [ManagedProperty(DefaultValue = "还剩")]
+    public partial string Connector { get; set; }
 
-    [ObservableProperty]
-    [property: SchemaAnnotation("总量 %D %H %M %S %X，分量 %d %h %m %s %x，已过百分比 %P %p，剩余百分比 %L。")]
-    private string _format = "%D天";
+    [ManagedProperty(DefaultValue = "%D天")]
+    [SchemaAnnotation("总量 %D %H %M %S %X，分量 %d %h %m %s %x，已过百分比 %P %p，剩余百分比 %L。")]
+    public partial string Format { get; set; }
 
-    [ObservableProperty]
-    private bool _compact;
+    [ManagedProperty]
+    public partial bool Compact { get; set; }
 
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(EffectiveCountdownFontSize))]
-    private bool _multiline;
+    [ManagedProperty(Notify = new[] { nameof(EffectiveCountdownFontSize) })]
+    public partial bool Multiline { get; set; }
 
-    [ObservableProperty]
-    private CountdownProgressMode _progressMode;
+    [ManagedProperty]
+    public partial CountdownProgressMode ProgressMode { get; set; }
 
-    [ObservableProperty]
-    private bool _invertProgress;
+    [ManagedProperty]
+    public partial bool InvertProgress { get; set; }
 
-    [ObservableProperty]
-    [property: SchemaAnnotation("自定义事件名文本样式（字号与加粗），关闭时继承上级文本样式。")]
-    private bool _customizeEventNameText = true;
+    [ManagedProperty(DefaultValue = true)]
+    [SchemaAnnotation("自定义事件名文本样式（字号与加粗），关闭时继承上级文本样式。")]
+    public partial bool CustomizeEventNameText { get; set; }
 
-    [ObservableProperty]
-    [property: SchemaAnnotation("事件名字号。", Minimum = 1, Maximum = 512, Unit = "DIP")]
-    private double _eventNameFontSize = 16;
+    [ManagedProperty(DefaultValue = 16d)]
+    [SchemaAnnotation("事件名字号。", Minimum = 1, Maximum = 512, Unit = "DIP")]
+    public partial double EventNameFontSize { get; set; }
 
-    [ObservableProperty]
-    [property: SchemaAnnotation("事件名加粗。")]
-    private bool _isEventNameBold = true;
+    [ManagedProperty(DefaultValue = true)]
+    [SchemaAnnotation("事件名加粗。")]
+    public partial bool IsEventNameBold { get; set; }
 
-    [ObservableProperty]
-    [property: SchemaAnnotation("事件名使用强调色。")]
-    private bool _emphasizeEventName;
+    [ManagedProperty]
+    [SchemaAnnotation("事件名使用强调色。")]
+    public partial bool EmphasizeEventName { get; set; }
 
-    [ObservableProperty]
-    [property: SchemaAnnotation("自定义倒计时文本样式（字号与加粗），关闭时继承上级文本样式。")]
-    private bool _customizeCountdownText = true;
+    [ManagedProperty(DefaultValue = true)]
+    [SchemaAnnotation("自定义倒计时文本样式（字号与加粗），关闭时继承上级文本样式。")]
+    public partial bool CustomizeCountdownText { get; set; }
 
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(EffectiveCountdownFontSize))]
-    [property: SchemaAnnotation("倒计时字号，留空时单行 16、多行 32。", Minimum = 1, Maximum = 512, Unit = "DIP")]
-    private double? _countdownFontSize;
+    [ManagedProperty(Notify = new[] { nameof(EffectiveCountdownFontSize) })]
+    [SchemaAnnotation("倒计时字号，留空时单行 16、多行 32。", Minimum = 1, Maximum = 512, Unit = "DIP")]
+    public partial double? CountdownFontSize { get; set; }
 
     [JsonIgnore]
     public double EffectiveCountdownFontSize
     {
-        get => CountdownFontSize is >= 1 and <= 512 ? CountdownFontSize.Value : Multiline ? 32 : 16;
-        set
+        get => ResolveFontSize(CountdownFontSize, Multiline);
+        set => BaseValues.EffectiveCountdownFontSize = value;
+    }
+
+    public partial class BaseValueView
+    {
+        public double EffectiveCountdownFontSize
         {
-            if (value is >= 1 and <= 512 && value != EffectiveCountdownFontSize)
+            get => ResolveFontSize(CountdownFontSize, Multiline);
+            set
             {
-                CountdownFontSize = value;
+                if (value is >= 1 and <= 512 && value != EffectiveCountdownFontSize)
+                {
+                    CountdownFontSize = value;
+                }
             }
         }
     }
 
-    [ObservableProperty]
-    [property: SchemaAnnotation("倒计时文本加粗。")]
-    private bool _isCountdownBold = true;
+    [ManagedProperty(DefaultValue = true)]
+    [SchemaAnnotation("倒计时文本加粗。")]
+    public partial bool IsCountdownBold { get; set; }
 
-    [ObservableProperty]
-    [property: SchemaAnnotation("倒计时文本使用强调色。")]
-    private bool _emphasizeCountdown;
+    [ManagedProperty]
+    [SchemaAnnotation("倒计时文本使用强调色。")]
+    public partial bool EmphasizeCountdown { get; set; }
 
-    [ObservableProperty]
-    [property: SchemaAnnotation("自定义连接词文本样式（字号与加粗），关闭时继承上级文本样式。")]
-    private bool _customizeConnectorsText;
+    [ManagedProperty]
+    [SchemaAnnotation("自定义连接词文本样式（字号与加粗），关闭时继承上级文本样式。")]
+    public partial bool CustomizeConnectorsText { get; set; }
 
-    [ObservableProperty]
-    [property: SchemaAnnotation("连接词字号。", Minimum = 1, Maximum = 512, Unit = "DIP")]
-    private double _connectorsFontSize = 16;
+    [ManagedProperty(DefaultValue = 16d)]
+    [SchemaAnnotation("连接词字号。", Minimum = 1, Maximum = 512, Unit = "DIP")]
+    public partial double ConnectorsFontSize { get; set; }
 
-    [ObservableProperty]
-    [property: SchemaAnnotation("连接词加粗。")]
-    private bool _isConnectorsBold;
+    [ManagedProperty]
+    [SchemaAnnotation("连接词加粗。")]
+    public partial bool IsConnectorsBold { get; set; }
 
-    [ObservableProperty]
-    [property: SchemaAnnotation("连接词使用强调色。")]
-    private bool _emphasizeConnectors;
+    [ManagedProperty]
+    [SchemaAnnotation("连接词使用强调色。")]
+    public partial bool EmphasizeConnectors { get; set; }
 
-    [ObservableProperty]
-    private Brush? _accentBrush;
+    [ManagedProperty]
+    public partial Brush? AccentBrush { get; set; }
 
-    [ObservableProperty]
-    private bool _emphasizeProgress = true;
+    [ManagedProperty(DefaultValue = true)]
+    public partial bool EmphasizeProgress { get; set; }
+
+    private static double ResolveFontSize(double? size, bool multiline) =>
+        size is >= 1 and <= 512 ? size.Value : multiline ? 32 : 16;
+
+    private static DateTime CreateDefaultDate() => DateTimeOffset.Now.Date;
+
+    private static DateTime CreateDefaultEndTime() => DateTimeOffset.Now.Date.AddDays(14);
+
+    private static TimeSpan CreateDefaultCycleDuration() => TimeSpan.FromDays(1);
 }

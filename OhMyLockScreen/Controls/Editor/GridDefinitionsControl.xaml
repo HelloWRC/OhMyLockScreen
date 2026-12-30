@@ -39,7 +39,7 @@
                         </Grid.ColumnDefinitions>
                         <ComboBox
                             HorizontalAlignment="Stretch"
-                            SelectedIndex="{x:Bind Mode, Mode=OneWay, Converter={StaticResource EnumIndexConverter}}"
+                            SelectedIndex="{x:Bind BaseValues.Mode, Mode=OneWay, Converter={StaticResource EnumIndexConverter}}"
                             SelectionChanged="OnModeSelectionChanged">
                             <ComboBoxItem
                                 Content="比例" />
@@ -51,6 +51,7 @@
                         <muxc:NumberBox
                             Grid.Column="1"
                             Style="{StaticResource EditorNumberStyle}"
+                            DataContext="{x:Bind BaseValues, Mode=OneWay}"
                             Value="{Binding Value, Mode=TwoWay, Converter={StaticResource FiniteNumberConverter}}" />
                         <Button
                             Grid.Column="2"

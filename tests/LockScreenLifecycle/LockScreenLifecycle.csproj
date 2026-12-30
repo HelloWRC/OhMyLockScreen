@@ -123,4 +123,8 @@
     <PackageReference Include="ReactiveUI" Version="26.0.1" />
     <PackageReference Include="DynamicData" Version="9.4.31" />
   </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../OhMyLockScreen.Generators/OhMyLockScreen.Generators.csproj"
+                      OutputItemType="Analyzer" ReferenceOutputAssembly="false" PrivateAssets="all" />
+  </ItemGroup>
 </Project>

@@ -22,7 +22,7 @@ public abstract class MediaSettingsControl<TSettings> : ControlWithSettingsBase<
 
     private static DependencyProperty ToggleButtonIsChecked => Windows.UI.Xaml.Controls.Primitives.ToggleButton.IsCheckedProperty;
     protected virtual void AddOptions(StackPanel panel) { }
-    protected Binding Bind(string path) => new() { Source = Settings, Path = new PropertyPath(path), Mode = BindingMode.TwoWay };
+    protected Binding Bind(string path) => new() { Source = Settings.BaseValues, Path = new PropertyPath(path), Mode = BindingMode.TwoWay };
 
     protected void AddChoice<T>(StackPanel panel, string header, string property, params (string Name, T Value)[] options)
     {

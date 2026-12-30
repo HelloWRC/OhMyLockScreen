@@ -42,7 +42,7 @@ public sealed partial class FontSettingsControl : FontSettingsControlBase
 
     protected override void OnSettingsChanged()
     {
-        var name = Settings.FontFamilyName;
+        var name = Settings.BaseValues.FontFamilyName;
         if (!string.IsNullOrEmpty(name) && FontFamilies.All(choice => choice.Name != name))
         {
             FontFamilies.Add(new FontFamilyChoice(name));

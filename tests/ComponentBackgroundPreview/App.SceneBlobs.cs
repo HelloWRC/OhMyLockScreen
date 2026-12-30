@@ -276,7 +276,12 @@ public sealed partial class App
                 Check(bitmap.PixelWidth == 1280 && bitmap.PixelHeight == 720, "XAML can decode the local preview URI");
             }
 
-            using var stream = new MemoryStream(result.PngBytes);
+            return await ReadPixelsAsync(result.PngBytes);
+        }
+
+        async Task<byte[]> ReadPixelsAsync(byte[] bytes)
+        {
+            using var stream = new MemoryStream(bytes);
             using var input = stream.AsRandomAccessStream();
             var decoder = await BitmapDecoder.CreateAsync(input);
             Check(decoder.PixelWidth == 1280 && decoder.PixelHeight == 720 && host.Children.Count == 0,
@@ -320,6 +325,15 @@ public sealed partial class App
             Id = Transform3DFeatureSettings.FeatureId,
             Settings = new Transform3DFeatureSettings { TranslateZ = -1200 }
         });
+        var layer = scene.Layers[0];
+        var background = layer.Features[0].GetSettings<BackgroundFeatureSettings>();
+        layer.SetTemporaryValue(LayerSettings.IsVisibleProperty, false);
+        background.SetTemporaryValue(BackgroundFeatureSettings.BackgroundProperty, null);
+        var copy = ConfigureFileHelper.CopyObject(layer);
+        Check(copy.IsVisible && !copy.HasTemporaryValues && copy.NodeId == layer.NodeId
+            && copy.Features[0].GetSettings<BackgroundFeatureSettings>().Background is SolidColorBrush
+            && !layer.IsVisible && background.Background == null,
+            "Snapshot preserves the base brush and visibility while live overrides include an explicit null");
         foreach (var forMcp in new[] { false, true })
         {
             var projected = await CaptureAsync(forMcp: forMcp);
@@ -329,14 +343,21 @@ public sealed partial class App
             var white = (360 * 1280 + edge + 4) * 4;
             Check(projected[red] < 15 && projected[red + 2] > 240
                 && projected[white] > 240 && projected[white + 1] > 240 && projected[white + 2] > 240,
-                $"{(forMcp ? "MCP" : "Automatic preview")} preserves the camera projection");
+                $"{(forMcp ? "MCP" : "Automatic preview")} preserves the camera projection and ignores temporary layer overrides");
         }
 
         var liveFrame = (Border)((DataTemplate)Resources["SceneCaptureTemplate"]).LoadContent();
         var manualId = await SceneScreenshotCapture.Capture16By9Async(scene, (ScenePresenter)liveFrame.Child, host, storage);
-        var manual = await DecodeBitmapFromBytesAsync(File.ReadAllBytes(storage.GetBlobFilePath(scene.SceneId, manualId)!));
+        var manualBytes = File.ReadAllBytes(storage.GetBlobFilePath(scene.SceneId, manualId)!);
+        var manual = await DecodeBitmapFromBytesAsync(manualBytes);
         Check(manual.PixelWidth == 1280 && manual.PixelHeight == 720 && host.Children.Count == 0,
             "Manual 16:9 capture saves a scene with a camera and releases the presenter");
+        var manualPixels = await ReadPixelsAsync(manualBytes);
+        Check(manualPixels[center] > 240 && manualPixels[center + 1] > 240 && manualPixels[center + 2] > 240
+            && !layer.IsVisible && background.Background == null,
+            "Manual 16:9 captures the white base layer without mutating the live object");
+        background.ClearTemporaryValue(BackgroundFeatureSettings.BackgroundProperty);
+        layer.ClearTemporaryValue(LayerSettings.IsVisibleProperty);
         scene.Layers[0].Features.Clear();
         scene.Features.Clear();
 

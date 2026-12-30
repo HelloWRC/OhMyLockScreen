@@ -1,6 +1,12 @@
 using System.Reflection;
+using CommunityToolkit.WinUI;
 using OhMyLockScreen.Controls.Components;
+using OhMyLockScreen.Core;
+using OhMyLockScreen.Models.Features.Layout;
 using OhMyLockScreen.Models.Scene;
+using OhMyLockScreen.Services.Scene;
+using OhMyLockScreen.Shared.Abstractions.Models.Scene;
+using OhMyLockScreen.Shared.Abstractions.Services.Scene;
 using OhMyLockScreen.Shared.Controls.Scene;
 using OhMyLockScreen.Shared.Controls.UI;
 using OhMyLockScreen.Shared.Models.Scene;
@@ -39,6 +45,20 @@ public sealed partial class App
             window.Content = root;
             await WaitUntilAsync(() => scene.IsLoaded && scene.ActualWidth > 0 && presenter.Content is TextComponent { IsLoaded: true },
                 "presenters loaded");
+            var text = presenter.Settings!.GetSettings<TextComponentSettings>();
+            var layout = new LayoutFeatureSettings();
+            presenter.HorizontalAlignment = HorizontalAlignment.Left;
+            await WaitUntilAsync(() => presenter.ActualWidth is > 0 and < 400, "text presenter measured");
+            SceneLayoutEditing.SynchronizeAutoSize(layout, presenter);
+            var originalWidth = layout.Width;
+            text.SetTemporaryValue(TextComponentSettings.TextProperty, "X");
+            await WaitUntilAsync(() => presenter.ActualWidth < originalWidth, "temporary text changes measured width");
+            SceneLayoutEditing.SynchronizeAutoSize(layout, presenter);
+            Require(layout.Width == originalWidth, "temporary text measurement does not update auto-size configuration");
+            text.ClearTemporaryValue(TextComponentSettings.TextProperty);
+            presenter.ClearValue(FrameworkElement.HorizontalAlignmentProperty);
+            Log("Temporary text layout isolated from auto-size configuration");
+            await VerifySiblingAutoSizeAsync(scene);
             using var layer = ((ISceneParallax3DHost)scene).RegisterRotation(presenter, rotation, 100, 0);
             var mask = presenter.Decorators.Elements.OfType<StripeMaskDecorator>().Single();
             var content = (TextComponent)presenter.Content;
@@ -88,10 +108,115 @@ public sealed partial class App
                 mask.UnregisterPropertyChangedCallback(StripeMaskDecorator.IsMaskActiveProperty, maskToken);
                 rotation.UnregisterPropertyChangedCallback(CompositeTransform3D.RotationYProperty, angleToken);
             }
+
+            await VerifyDynamicBindingsAsync(window);
         }
         finally
         {
             window.Content = previous;
         }
+    }
+
+    private static async Task VerifySiblingAutoSizeAsync(ScenePresenter scene)
+    {
+        var text = new TextComponentSettings { Text = "A" };
+        var second = new ComponentSettings
+        {
+            Id = TextComponent.Id,
+            Settings = new TextComponentSettings { Text = "B" },
+            Features =
+            [
+                new() { Id = "omls.features.layout.grid", Settings = new GridLayoutFeatureSettings { Column = 1 } }
+            ]
+        };
+        var layout = SceneLayoutEditing.GetLayout(second, create: true)!;
+        layout.HorizontalAlignment = HorizontalAlignment.Stretch;
+        var grid = new LayerSettings
+        {
+            Kind = LayoutKind.Grid,
+            Columns = [new GridElement { Mode = GridElementMode.Auto }, new GridElement()],
+            Children = [new ComponentSettings { Id = TextComponent.Id, Settings = text }, second]
+        };
+        scene.Scene!.Layers.Add(grid);
+        try
+        {
+            ComponentPresenter? FindSecond() => scene.FindDescendants().OfType<ComponentPresenter>()
+                .FirstOrDefault(item => ReferenceEquals(item.Settings, second));
+            await WaitUntilAsync(() => FindSecond() is { IsLoaded: true, ActualWidth: > 100 }, "Star column measured");
+            var target = FindSecond()!;
+            SceneLayoutEditing.SynchronizeAutoSize(layout, target);
+            var originalWidth = layout.BaseValues.Width;
+            text.SetTemporaryValue(TextComponentSettings.TextProperty, "Wider Auto column");
+            await WaitUntilAsync(() => target.ActualWidth > 0 && target.ActualWidth < originalWidth - 10,
+                "temporary text in the Auto column shrinks the Star column");
+            SceneLayoutEditing.SynchronizeAutoSize(layout, target);
+            Require(layout.BaseValues.Width == originalWidth, "a sibling's temporary text changed the saved width");
+            text.ClearTemporaryValue(TextComponentSettings.TextProperty);
+            await WaitUntilAsync(() => SceneLayoutEditing.Round(target.ActualWidth) == originalWidth, "Star width restored");
+            Log("Grid sibling override isolated from auto-size configuration");
+        }
+        finally
+        {
+            scene.Scene.Layers.Remove(grid);
+        }
+    }
+
+    private static async Task VerifyDynamicBindingsAsync(Window window)
+    {
+        var components = IAppHost.GetRequiredService<IComponentsService>();
+        var spectrum = new AudioSpectrumComponentSettings();
+        spectrum.SetTemporaryValue(AudioSpectrumComponentSettings.BarCountProperty, 128);
+        var spectrumPanel = components.CreateSettingsControl(new ComponentSettings
+        {
+            Id = AudioSpectrumComponent.Id,
+            Settings = spectrum
+        })!;
+        window.Content = spectrumPanel;
+        await WaitUntilAsync(() => spectrumPanel.IsLoaded, "spectrum editor loaded");
+        var count = spectrumPanel.FindDescendants().OfType<Microsoft.UI.Xaml.Controls.NumberBox>().First();
+        Require(count.Value == 64 && ReferenceEquals(spectrumPanel.DataContext, spectrum), "spectrum base value binding");
+        count.Value = 96;
+        await WaitUntilAsync(() => spectrum.BaseValues.BarCount == 96, "spectrum editor writes base value");
+        Require(spectrum.BarCount == 128, "spectrum override retained");
+
+        var viewbox = new ViewboxComponentSettings { BaseWidth = 300 };
+        viewbox.SetTemporaryValue(ViewboxComponentSettings.BaseWidthProperty, 500);
+        var viewboxPanel = components.CreateSettingsControl(new ComponentSettings
+        {
+            Id = ViewboxComponent.Id,
+            Settings = viewbox
+        })!;
+        window.Content = viewboxPanel;
+        await WaitUntilAsync(() => viewboxPanel.IsLoaded, "viewbox editor loaded");
+        var width = viewboxPanel.FindDescendants().OfType<Microsoft.UI.Xaml.Controls.NumberBox>().First();
+        Require(width.Value == 300, "viewbox editor reads the base width");
+        width.Value = double.NaN;
+        Require(viewbox.BaseValues.BaseWidth == 300, "empty width input preserves its base value");
+        width.Value = 320;
+        await WaitUntilAsync(() => viewbox.BaseValues.BaseWidth == 320, "viewbox editor writes the base width");
+        Require(viewbox.BaseWidth == 500, "viewbox override retained");
+
+        var media = new MediaCoverComponentSettings();
+        media.SetTemporaryValue(MediaCoverComponentSettings.ShowSideDimProperty, false);
+        media.SetTemporaryValue(MediaSettingsBase.HideWhenNoMediaProperty, false);
+        var mediaPanel = components.CreateSettingsControl(new ComponentSettings
+        {
+            Id = MediaCoverComponent.Id,
+            Settings = media
+        })!;
+        window.Content = mediaPanel;
+        await WaitUntilAsync(() => mediaPanel.IsLoaded, "media editor loaded");
+        var toggles = mediaPanel.FindDescendants().OfType<CheckBox>().ToArray();
+        Require(toggles.Length == 2 && toggles.All(toggle => toggle.IsChecked == true), "inherited and derived base value bindings");
+        foreach (var toggle in toggles)
+        {
+            toggle.IsChecked = false;
+        }
+        await WaitUntilAsync(() => !media.BaseValues.ShowSideDim && !media.BaseValues.HideWhenNoMedia, "media panel writes base values");
+        media.BaseValues.ShowSideDim = true;
+        media.BaseValues.HideWhenNoMedia = true;
+        await WaitUntilAsync(() => toggles.All(toggle => toggle.IsChecked == true), "media panel receives hidden base changes");
+        Require(!media.ShowSideDim && !media.HideWhenNoMedia, "media overrides retained");
+        Log("Spectrum, viewbox and media dynamic bindings edit independent base values");
     }
 }

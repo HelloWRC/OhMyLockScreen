@@ -577,12 +577,21 @@ internal static class SceneTests
             var sourceIds = GetIds(source).ToArray();
             var usedIds = sourceIds.ToHashSet();
 
+            var layer = source.Layers[0];
+            layer.SetTemporaryValue(LayerSettings.SpacingProperty, 64d);
+            layer.BaseValues.Spacing = 12;
+            fixture.Service.QueueSave(source);
+
             var fromTemplate = fixture.Service.Create("从模板新建");
             var duplicate = fixture.Service.Duplicate(source.SceneId);
             using var package = new MemoryStream();
             await fixture.Service.ExportAsync(source.SceneId, package);
             package.Position = 0;
             var imported = await fixture.Service.ImportAsync(package);
+
+            Check(layer.Spacing == 64 && duplicate.Layers[0] is { Spacing: 12, HasTemporaryValues: false }
+                && imported.Layers[0] is { Spacing: 12, HasTemporaryValues: false },
+                "A duplicate or exported package retained the temporary layer spacing.");
 
             foreach (var copy in new[] { fromTemplate, duplicate, imported })
             {

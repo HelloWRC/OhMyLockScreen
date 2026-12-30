@@ -145,4 +145,8 @@
     <Page Include="../../OhMyLockScreen/Controls/SceneManager/ScenePreviewCard.xaml" Link="Controls/SceneManager/ScenePreviewCard.xaml" />
   </ItemGroup>
   <Import Project="../../OhMyLockScreen.FutariNo/PackageFutariNo.targets" />
+  <ItemGroup>
+    <ProjectReference Include="../../OhMyLockScreen.Generators/OhMyLockScreen.Generators.csproj"
+                      OutputItemType="Analyzer" ReferenceOutputAssembly="false" PrivateAssets="all" />
+  </ItemGroup>
 </Project>

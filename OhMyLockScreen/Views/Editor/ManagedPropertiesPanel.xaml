@@ -1,0 +1,216 @@
+<controls:EditorPanelPageBase
+    x:Class="OhMyLockScreen.Views.Editor.ManagedPropertiesPanel"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:OhMyLockScreen.Shared.Abstractions.Controls"
+    xmlns:vm="using:OhMyLockScreen.ViewModels"
+    Loaded="OnLoaded"
+    Unloaded="OnUnloaded">
+    <controls:EditorPanelPageBase.Resources>
+        <Style x:Key="ColumnHeading" TargetType="TextBlock" BasedOn="{StaticResource CaptionTextBlockStyle}">
+            <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
+        </Style>
+        <Style x:Key="PropertyCell" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="MaxLines" Value="1" />
+            <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+        <Style x:Key="DetailValue" TargetType="TextBlock">
+            <Setter Property="TextWrapping" Value="Wrap" />
+            <Setter Property="IsTextSelectionEnabled" Value="True" />
+        </Style>
+        <DataTemplate x:Key="RegistrationTemplate" x:DataType="vm:ManagedPropertyRow">
+            <StackPanel Width="264" Spacing="12">
+                <StackPanel Spacing="4">
+                    <TextBlock Text="{x:Bind Name}" Style="{StaticResource BodyStrongTextBlockStyle}" TextWrapping="Wrap" />
+                    <TextBlock
+                        Text="{x:Bind Description}"
+                        Visibility="{x:Bind HasDescription, Converter={StaticResource BooleanVisibilityConverter}}"
+                        TextWrapping="Wrap"
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                </StackPanel>
+                <Grid RowSpacing="8" ColumnSpacing="12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <TextBlock Text="设置值" Style="{StaticResource ColumnHeading}" />
+                    <TextBlock Grid.Column="1" Text="{x:Bind BaseValue, Mode=OneWay}" Style="{StaticResource DetailValue}" />
+                    <TextBlock Grid.Row="1" Text="实际值" Style="{StaticResource ColumnHeading}" />
+                    <TextBlock Grid.Row="1" Grid.Column="1" Text="{x:Bind EffectiveValue, Mode=OneWay}" Style="{StaticResource DetailValue}" />
+                </Grid>
+                <StackPanel Spacing="8">
+                    <Grid>
+                        <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                            <TextBlock Text="临时值" Style="{ThemeResource BodyStrongTextBlockStyle}" />
+                            <TextBlock
+                                Text="覆盖中"
+                                Style="{StaticResource ColumnHeading}"
+                                VerticalAlignment="Center"
+                                Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
+                                Visibility="{x:Bind HasTemporaryValue, Mode=OneWay, Converter={StaticResource BooleanVisibilityConverter}}" />
+                        </StackPanel>
+                        <CheckBox
+                            x:Name="TemporaryNull"
+                            MinWidth="0"
+                            HorizontalAlignment="Right"
+                            Content="设为 null"
+                            IsChecked="{x:Bind UseNull, Mode=TwoWay}"
+                            Visibility="{x:Bind CanUseNull, Converter={StaticResource BooleanVisibilityConverter}}" />
+                    </Grid>
+                    <Grid>
+                        <TextBox
+                            x:Name="TemporaryInputBox"
+                            AutomationProperties.Name="临时值"
+                            MaxHeight="100"
+                            AcceptsReturn="{x:Bind IsMultiline}"
+                            TextWrapping="Wrap"
+                            Text="{x:Bind TemporaryInput, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                            PlaceholderText="{x:Bind Placeholder}"
+                            IsEnabled="{x:Bind UseNull, Mode=OneWay, Converter={StaticResource InverseBooleanConverter}}"
+                            Visibility="{x:Bind HasTextInput, Converter={StaticResource BooleanVisibilityConverter}}" />
+                        <ComboBox
+                            x:Name="TemporaryChoice"
+                            HorizontalAlignment="Stretch"
+                            AutomationProperties.Name="临时值"
+                            ItemsSource="{x:Bind Choices}"
+                            SelectedIndex="{x:Bind ChoiceIndex, Mode=TwoWay}"
+                            IsEnabled="{x:Bind UseNull, Mode=OneWay, Converter={StaticResource InverseBooleanConverter}}"
+                            Visibility="{x:Bind HasChoices, Converter={StaticResource BooleanVisibilityConverter}}" />
+                    </Grid>
+                    <TextBlock
+                        x:Name="TemporaryErrorText"
+                        Text="{x:Bind TemporaryError, Mode=OneWay}"
+                        Style="{ThemeResource CaptionTextBlockStyle}"
+                        TextWrapping="Wrap"
+                        AutomationProperties.LiveSetting="Polite"
+                        Foreground="{ThemeResource SystemFillColorCriticalBrush}"
+                        Visibility="{x:Bind HasError, Mode=OneWay, Converter={StaticResource BooleanVisibilityConverter}}" />
+                    <Grid ColumnSpacing="8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <Button
+                            x:Name="ApplyTemporaryButton"
+                            Content="设置临时值"
+                            HorizontalAlignment="Stretch"
+                            Style="{StaticResource AccentButtonStyle}"
+                            Click="{x:Bind ApplyTemporary}" />
+                        <Button
+                            x:Name="ClearTemporaryButton"
+                            Grid.Column="1"
+                            Content="清除"
+                            AutomationProperties.Name="清除临时值"
+                            IsEnabled="{x:Bind HasTemporaryValue, Mode=OneWay}"
+                            Click="{x:Bind ClearTemporary}" />
+                    </Grid>
+                </StackPanel>
+                <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}" />
+                <Grid RowSpacing="8" ColumnSpacing="12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <TextBlock Text="声明类型" Style="{StaticResource ColumnHeading}" />
+                    <TextBlock Grid.Column="1" Text="{x:Bind OwnerType}" ToolTipService.ToolTip="{x:Bind Identifier}" Style="{StaticResource DetailValue}" />
+                    <TextBlock Grid.Row="1" Text="值类型" Style="{StaticResource ColumnHeading}" />
+                    <TextBlock Grid.Row="1" Grid.Column="1" Text="{x:Bind ValueType}" Style="{StaticResource DetailValue}" />
+                    <TextBlock Grid.Row="2" Text="默认值" Style="{StaticResource ColumnHeading}" />
+                    <TextBlock Grid.Row="2" Grid.Column="1" Text="{x:Bind DefaultValue}" Style="{StaticResource DetailValue}" />
+                    <TextBlock Grid.Row="3" Text="值校正" Style="{StaticResource ColumnHeading}" />
+                    <TextBlock Grid.Row="3" Grid.Column="1" Text="{x:Bind Coerce}" Style="{StaticResource DetailValue}" />
+                    <TextBlock Grid.Row="4" Text="联动属性" Style="{StaticResource ColumnHeading}" />
+                    <TextBlock Grid.Row="4" Grid.Column="1" Text="{x:Bind Dependencies}" Style="{StaticResource DetailValue}" />
+                </Grid>
+            </StackPanel>
+        </DataTemplate>
+        <Flyout x:Key="RegistrationFlyout" Placement="Left" Opening="OnDetailsOpening" Closed="OnDetailsClosed">
+            <ContentControl ContentTemplate="{StaticResource RegistrationTemplate}" IsTabStop="False" />
+        </Flyout>
+        <DataTemplate x:Key="PropertyTemplate" x:DataType="vm:ManagedPropertyRow">
+            <Button
+                Style="{StaticResource TransparentButton}"
+                Margin="4,0"
+                Padding="10,6"
+                HorizontalAlignment="Stretch"
+                HorizontalContentAlignment="Stretch"
+                Flyout="{StaticResource RegistrationFlyout}"
+                AutomationProperties.Name="{x:Bind Name}"
+                ToolTipService.ToolTip="{x:Bind Identifier}">
+                <Grid ColumnSpacing="8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="1.6*" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="{x:Bind Name}" Style="{StaticResource PropertyCell}" />
+                    <TextBlock Grid.Column="1" Text="{x:Bind BaseValue, Mode=OneWay}" Style="{StaticResource PropertyCell}" TextAlignment="Right" />
+                    <TextBlock Grid.Column="2" Text="{x:Bind EffectiveValue, Mode=OneWay}" Style="{StaticResource PropertyCell}" TextAlignment="Right" />
+                    <Border
+                        Grid.Column="2"
+                        Width="3"
+                        Height="14"
+                        Margin="0,0,-7,0"
+                        HorizontalAlignment="Right"
+                        Background="{ThemeResource AccentFillColorDefaultBrush}"
+                        CornerRadius="2"
+                        Visibility="{x:Bind HasTemporaryValue, Mode=OneWay, Converter={StaticResource BooleanVisibilityConverter}}" />
+                </Grid>
+            </Button>
+        </DataTemplate>
+    </controls:EditorPanelPageBase.Resources>
+
+    <Grid>
+        <Grid x:Name="Table" Visibility="Collapsed">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+            <Grid Margin="14,0,14,6" ColumnSpacing="8">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="1.6*" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <TextBlock Text="属性" Style="{StaticResource ColumnHeading}" />
+                <TextBlock Grid.Column="1" Text="设置值" Style="{StaticResource ColumnHeading}" TextAlignment="Right" />
+                <TextBlock Grid.Column="2" Text="实际值" Style="{StaticResource ColumnHeading}" TextAlignment="Right" />
+            </Grid>
+            <ScrollViewer x:Name="Scroller" Grid.Row="1" HorizontalScrollBarVisibility="Disabled" HorizontalContentAlignment="Stretch">
+                <ItemsControl x:Name="GroupList" Padding="0,0,0,12">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:ManagedPropertyGroup">
+                            <StackPanel>
+                                <Border BorderThickness="0,1,0,0" BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" Padding="14,8,14,4">
+                                    <TextBlock Text="{x:Bind Title}" Style="{StaticResource BodyStrongTextBlockStyle}" TextTrimming="CharacterEllipsis" />
+                                </Border>
+                                <ItemsControl ItemsSource="{x:Bind Rows}" ItemTemplate="{StaticResource PropertyTemplate}" />
+                            </StackPanel>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </ScrollViewer>
+        </Grid>
+        <TextBlock
+            x:Name="EmptyState"
+            Margin="16"
+            Text="请选择场景、图层或组件"
+            HorizontalAlignment="Center"
+            VerticalAlignment="Center"
+            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+            TextWrapping="Wrap" />
+    </Grid>
+</controls:EditorPanelPageBase>

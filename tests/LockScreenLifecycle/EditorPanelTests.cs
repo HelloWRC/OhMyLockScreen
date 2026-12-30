@@ -1,14 +1,26 @@
 using FluentIcons.Common;
 using Microsoft.Extensions.DependencyInjection;
+using OhMyLockScreen;
 using OhMyLockScreen.Controls.Components;
+using OhMyLockScreen.Core.Helpers;
 using OhMyLockScreen.Models.Editor;
+using OhMyLockScreen.Models.Features.Appearance;
+using OhMyLockScreen.Models.Scene;
 using OhMyLockScreen.Services.Editor;
+using OhMyLockScreen.Services.Features.Appearance;
 using OhMyLockScreen.Shared.Abstractions.Controls;
+using OhMyLockScreen.Shared.Abstractions.Models.Scene;
 using OhMyLockScreen.Shared.Attributes;
+using OhMyLockScreen.Shared.Extensions.FeatureHost;
 using OhMyLockScreen.Shared.Extensions.Registry;
+using OhMyLockScreen.Shared.Models.FeatureHost;
 using OhMyLockScreen.Shared.Models.Scene;
+using OhMyLockScreen.Shared.Services.FeatureHost;
 using OhMyLockScreen.Shared.Services.Registry;
+using OhMyLockScreen.ViewModels;
 using OhMyLockScreen.Views.Editor;
+using Windows.UI;
+using Windows.UI.Xaml.Media;
 
 public static class EditorPanelTests
 {
@@ -80,6 +92,224 @@ public static class EditorPanelTests
                 }
                 throw new InvalidOperationException($"Unexpectedly registered {typeof(T)}.");
             }
+        });
+
+        run("Debug options gate the managed properties registry entry and cached page in the same session", () =>
+        {
+            const string id = "omls.managedProperties";
+            using var fixture = new SceneTests.Fixture();
+            var services = new ServiceCollection();
+            App.ConfigureServices(services, desktop: null, screenSaver: false);
+            services.AddSingleton(fixture.Settings);
+            using var host = services.BuildServiceProvider();
+            var registry = host.GetRequiredService<EditorPanelRegistry>();
+            using var editor = fixture.Editor();
+            editor.Open(fixture.Service.ActiveSceneId);
+            using var session = new EditorPanelSession(host, editor);
+            var tree = session.GetOrCreate("omls.tree");
+            CheckHidden();
+            fixture.Settings.Settings.IsDebugOptionsEnabled = true;
+            Check(registry.Find(id)?.PageType == typeof(ManagedPropertiesPanel)
+                && registry.Panels.Count(panel => panel.Info.Id == id) == 1 && session.TryGet(id) == null,
+                "Enabling debug options did not expose one lazy panel.");
+            var page = session.GetOrCreate(id);
+            Check(page is ManagedPropertiesPanel && page.Context == tree.Context, "Debug panel lost the editor context.");
+            session.Pause();
+            fixture.Settings.Settings.IsDebugOptionsEnabled = false;
+            session.Resume();
+            CheckHidden();
+            fixture.Settings.Settings.IsDebugOptionsEnabled = true;
+            Check(session.GetOrCreate(id) == page && session.GetOrCreate("omls.tree") == tree,
+                "Toggling debug options recreated cached pages.");
+
+            void CheckHidden()
+            {
+                Check(registry.Find(id) == null && registry.Panels.All(panel => panel.Info.Id != id)
+                    && session.TryGet(id) == null, "Disabled debug panel was discoverable.");
+                try
+                {
+                    session.GetOrCreate(id);
+                    throw new InvalidOperationException("Disabled debug page was resolved.");
+                }
+                catch (KeyNotFoundException)
+                {
+                }
+            }
+        });
+
+        run("Managed properties follow replacement settings and distinguish names shared by two features", () =>
+        {
+            using var fixture = new SceneTests.Fixture(services =>
+                services.AddFeature<OpacityFeature>().AddFeature<ShadowFeature>());
+            using var view = new ManagedPropertiesViewModel(fixture.Registry, fixture.Services.GetRequiredService<FeatureRegistryService>());
+            var original = new TextComponentSettings { Text = "original" };
+            var component = new ComponentSettings { Id = TextComponent.Id, Settings = original };
+            view.Select(component);
+            var oldText = view.Groups.SelectMany(group => group.Rows).Single(row => row.Name == nameof(original.Text));
+            var text = new TextComponentSettings { Text = "replacement" };
+            component.Settings = text;
+            original.Text = "stale";
+            Check(oldText.BaseValue == "original" && view.Groups.SelectMany(group => group.Rows)
+                .Single(row => row.Name == nameof(text.Text)).BaseValue == "replacement",
+                "Replacing component settings kept the previous text subscription.");
+
+            var opacity = new OpacityFeatureSettings { Opacity = 0.8 };
+            var feature = new FeatureInfo { Id = OpacityFeature.Id, Settings = opacity };
+            component.Features.Add(feature);
+            component.Features.Add(new FeatureInfo { Id = ShadowFeature.Id, Settings = new ShadowFeatureSettings() });
+            var groups = view.Groups.Where(group => group.Rows.Any(row => row.Name == nameof(opacity.Opacity))).ToArray();
+            Check(groups.Length == 2 && groups[0].Title != groups[1].Title, "Feature groups with matching property names were merged.");
+            var rows = groups.SelectMany(group => group.Rows).Where(row => row.Name == nameof(opacity.Opacity)).ToArray();
+            var alpha = rows.Single(row => row.OwnerType == nameof(OpacityFeatureSettings));
+            var shadow = rows.Single(row => row.OwnerType == nameof(ShadowFeatureSettings));
+            Check(alpha.ValueType == "double" && alpha.DefaultValue == "1" && shadow.DefaultValue == "0.5",
+                "The registration details came from the wrong property.");
+            opacity.SetTemporaryValue(OpacityFeatureSettings.OpacityProperty, 0.3);
+            opacity.Opacity = 0.6;
+            Check(alpha.BaseValue == "0.6" && alpha.EffectiveValue == "0.3" && alpha.IsDifferent
+                && shadow.EffectiveValue == "0.5" && !shadow.IsDifferent, "A masked edit changed the wrong row.");
+            opacity.ClearTemporaryValue(OpacityFeatureSettings.OpacityProperty);
+            Check(alpha.EffectiveValue == "0.6" && !alpha.IsDifferent, "Clearing the override did not update the row.");
+            feature.Settings = new OpacityFeatureSettings { Opacity = 0.2 };
+            opacity.Opacity = 0.9;
+            Check(alpha.BaseValue == "0.6" && view.Groups.SelectMany(group => group.Rows)
+                .Any(row => row.Name == nameof(opacity.Opacity) && row.BaseValue == "0.2"),
+                "Replacing feature settings kept the old subscription.");
+            var duplicate = new FeatureInfo { Id = OpacityFeature.Id, Settings = new OpacityFeatureSettings() };
+            component.Features.Add(duplicate);
+            var titles = view.Groups.Where(group => group.Rows.Any(row => row.OwnerType == nameof(OpacityFeatureSettings)))
+                .Select(group => group.Title).ToArray();
+            Check(titles.Length == 2 && titles[0] != titles[1], "Repeated feature instances had indistinguishable titles.");
+            component.Features.Remove(duplicate);
+            component.Features.Remove(feature);
+            Check(view.Groups.SelectMany(group => group.Rows).Single(row => row.Name == nameof(opacity.Opacity))
+                .BaseValue == "0.5", "Removing one feature dropped the other feature's property.");
+        });
+
+        run("Manual overrides survive reopening, validation errors and masked edits without triggering saves", () =>
+        {
+            var opacity = new OpacityFeatureSettings { Opacity = 0.8 };
+            var layer = new LayerSettings { Features = [new FeatureInfo { Id = OpacityFeature.Id, Settings = opacity }] };
+            var saves = 0;
+            using var graph = new ObservableSettingsGraph(layer, (_, _, _) => saves++);
+            using var view = new ManagedPropertiesViewModel(new([]), new([]));
+            view.Select(layer);
+            var row = view.Groups.SelectMany(group => group.Rows).Single(item => item.Name == nameof(opacity.Opacity));
+            row.BeginEdit();
+            Check(!row.CanUseNull && !row.HasTemporaryValue && row.TemporaryInput == "0.8", "Incorrect initial input.");
+            row.ApplyTemporary();
+            Check(row.HasTemporaryValue && !row.IsDifferent, "An equal override was treated as a clear.");
+            row.ClearTemporary();
+            Check(!row.HasTemporaryValue && !opacity.HasTemporaryValues, "Equal override could not be cleared.");
+
+            row.TemporaryInput = "0.3";
+            row.ApplyTemporary();
+            Check(row.TemporaryError == "" && opacity.Opacity == 0.3 && opacity.BaseValues.Opacity == 0.8,
+                "Applying the input modified the base value or did not update the renderer.");
+            row.TemporaryInput = "invalid";
+            row.ApplyTemporary();
+            Check(row.TemporaryError.Length > 0 && opacity.Opacity == 0.3 && saves == 0,
+                "Invalid input discarded the override or marked the layer dirty.");
+            row.BeginEdit();
+            Check(row.TemporaryError == "" && row.TemporaryInput == "0.3", "Reopening reused a rejected draft.");
+            opacity.BaseValues.Opacity = 0.6;
+            Check(row.BaseValue == "0.6" && row.EffectiveValue == "0.3" && saves == 1, "Masked edit was lost.");
+            row.ClearTemporary();
+            Check(!row.HasTemporaryValue && !row.IsDifferent && opacity.Opacity == 0.6 && saves == 1,
+                "Clear failed to restore the latest base value or requested an extra save.");
+        });
+
+        run("Manual input distinguishes empty strings, literal null, explicit null and clearing across selections", () =>
+        {
+            using var view = new ManagedPropertiesViewModel(new([]), new([]));
+            ManagedPropertyRow Edit(string name)
+            {
+                var row = view.Groups.SelectMany(group => group.Rows).Single(item => item.Name == name);
+                row.BeginEdit();
+                return row;
+            }
+
+            var layer = new LayerSettings { Name = "original" };
+            view.Select(layer);
+            var name = Edit(nameof(layer.Name));
+            foreach (var text in new[] { "", "null" })
+            {
+                name.TemporaryInput = text;
+                name.ApplyTemporary();
+                name.BeginEdit();
+                Check(name.TemporaryInput == text && layer.Name == text && layer.BaseValues.Name == "original",
+                    "String input was interpreted as a null or a clear.");
+            }
+            view.Select(new LayerSettings { Name = "other" });
+            var other = Edit(nameof(layer.Name));
+            Check(other.TemporaryInput == "other" && !other.HasTemporaryValue && layer.Name == "null",
+                "Changing selection transferred or cleared the previous instance's override.");
+
+            var brush = new SolidColorBrush(Colors.White);
+            var countdown = new CountdownComponentSettings { CountdownFontSize = 30, AccentBrush = brush };
+            view.Select(new ComponentSettings { Id = CountdownComponent.Id, Settings = countdown });
+            var size = Edit(nameof(countdown.CountdownFontSize));
+            var accent = Edit(nameof(countdown.AccentBrush));
+            foreach (var row in new[] { size, accent })
+            {
+                Check(row.CanUseNull, "Nullable property did not offer an explicit null.");
+                row.UseNull = true;
+                row.ApplyTemporary();
+                row.BeginEdit();
+                Check(row.UseNull && row.HasTemporaryValue && row.IsDifferent, "A temporary null was lost on reopen.");
+            }
+            Check(countdown.CountdownFontSize == null && countdown.AccentBrush == null, "Nullable overrides were ignored.");
+            size.ClearTemporary();
+            accent.ClearTemporary();
+            Check(countdown.CountdownFontSize == 30 && ReferenceEquals(countdown.AccentBrush, brush),
+                "Clearing null did not restore the original number and brush.");
+            var source = Edit(nameof(countdown.Source));
+            source.TemporaryInput = nameof(CountdownSource.Cycle);
+            source.ApplyTemporary();
+            var compact = Edit(nameof(countdown.Compact));
+            compact.TemporaryInput = "true";
+            compact.ApplyTemporary();
+            Check(countdown.Source == CountdownSource.Cycle && countdown.Compact
+                && countdown.BaseValues.Source == CountdownSource.Fixed && !countdown.BaseValues.Compact,
+                "Enum or Boolean input changed the underlying configuration.");
+        });
+
+        run("Managed property grid rows and columns detach on selection changes and disposal", () =>
+        {
+            using var fixture = new SceneTests.Fixture();
+            using var view = new ManagedPropertiesViewModel(fixture.Registry, new FeatureRegistryService([]));
+            var row = new GridElement { Value = 2 };
+            var column = new GridElement { Value = 3 };
+            var layer = new LayerSettings { Kind = LayoutKind.Grid, Rows = [row] };
+            view.Select(layer);
+            layer.Columns.Add(column);
+            var tracks = view.Groups.SelectMany(group => group.Rows).Where(item => item.Name == nameof(row.Value)).ToArray();
+            Check(tracks.Length == 2, "A grid track was missing.");
+            var rowValue = tracks.Single(item => item.BaseValue == "2");
+            row.Value = 4;
+            Check(rowValue.EffectiveValue == "4", "A nested row did not update.");
+            layer.Rows.Clear();
+            row.Value = 5;
+            var columnValue = view.Groups.SelectMany(group => group.Rows).Single(item => item.Name == nameof(column.Value));
+            Check(rowValue.BaseValue == "4" && columnValue.BaseValue == "3", "Removed row was still observed.");
+
+            var nested = new GridElement { Value = 7 };
+            var container = new ContainerComponentSettings { Kind = LayoutKind.Grid, Columns = [nested] };
+            view.Select(new ComponentSettings { Id = ContainerComponent.Id, Settings = container });
+            var current = view.Groups;
+            column.Value = 8;
+            layer.Rows.Add(row);
+            var nestedValue = view.Groups.SelectMany(group => group.Rows).Single(item => item.Name == nameof(nested.Value));
+            Check(ReferenceEquals(current, view.Groups) && columnValue.BaseValue == "3" && nestedValue.BaseValue == "7",
+                "Previous selection affected the new grid.");
+            view.Select(null);
+            Check(view.Groups.Count == 0, "Clearing the selection left property groups visible.");
+            view.Select(layer);
+            var name = view.Groups.SelectMany(group => group.Rows).Single(item => item.Name == nameof(layer.Name));
+            var before = name.BaseValue;
+            view.Dispose();
+            layer.Name = "after disposal";
+            Check(name.BaseValue == before, "A closed debug panel still received updates.");
         });
 
         run("Editor panels share live selection, preserve a paused session and release the old scope once", () =>

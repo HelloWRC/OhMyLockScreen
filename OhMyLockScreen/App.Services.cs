@@ -58,6 +58,8 @@ using OhMyLockScreen.Core.Abstractions.Services.WallpaperEngine;
 using OhMyLockScreen.Core.Extensions.Rpc;
 using OhMyLockScreen.Shared.Abstractions.Services.Scripting;
 using OhMyLockScreen.Shared.Extensions.Registry;
+using OhMyLockScreen.Shared.Models.Editor;
+using OhMyLockScreen.Shared.Services.Registry;
 using OhMyLockScreen.Shared.Abstractions.Services.Weather;
 using OhMyLockScreen.Shared.Models.Weather;
 using OhMyLockScreen.Views.SettingsPages;
@@ -179,9 +181,18 @@ public sealed partial class App
             .WithTools<SceneScreenshotMcpTools>());
         services.AddTransient<SceneManagerViewModel>();
         services.AddTransient<SceneEditorViewModel>();
+        services.AddSingleton(provider =>
+        {
+            var settings = provider.GetRequiredService<SettingsService>();
+            return new EditorPanelRegistry(provider.GetServices<EditorPanelRegistration>())
+            {
+                IsAvailable = panel => panel.PageType != typeof(ManagedPropertiesPanel) || settings.Settings.IsDebugOptionsEnabled
+            };
+        });
         services.AddEditorPanel<SceneTreePanel>();
         services.AddEditorPanel<ComponentLibraryPanel>();
         services.AddEditorPanel<InspectorPanel>();
+        services.AddEditorPanel<ManagedPropertiesPanel>();
         services.AddSettingsPage<GeneralSettingsPage>();
         services.AddSettingsPage<WeatherSettingsPage>();
         services.AddSettingsPage<AboutSettingsPage>();

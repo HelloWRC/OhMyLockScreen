@@ -12,6 +12,9 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <!-- 将生成器保留在 SDK 构建输出中，供 Pack 和 Pack -NoBuild 使用。 -->
+    <ProjectReference Include="../OhMyLockScreen.Generators/OhMyLockScreen.Generators.csproj"
+                      OutputItemType="ReferenceCopyLocalPaths" ReferenceOutputAssembly="false" PrivateAssets="all" />
     <ProjectReference Include="../OhMyLockScreen.PluginSdk.Core/OhMyLockScreen.PluginSdk.Core.csproj" />
     <ProjectReference Include="../OhMyLockScreen.Shared/OhMyLockScreen.Shared.csproj" PrivateAssets="all" />
     <ProjectReference Include="../OhMyLockScreen.VideoSurface/OhMyLockScreen.VideoSurface.csproj" PrivateAssets="all" />

@@ -9,13 +9,13 @@ namespace OhMyLockScreen.ViewModels;
 
 public sealed class StrokeSettingsViewModel : ObservableObject, IDisposable
 {
-    private readonly StrokeFeatureSettings _settings;
+    private readonly StrokeFeatureSettings.BaseValueView _settings;
     private CompositeDisposable? _subscriptions;
 
     public StrokeSettingsViewModel(StrokeFeatureSettings settings)
     {
         ArgumentNullException.ThrowIfNull(settings);
-        _settings = settings;
+        _settings = settings.BaseValues;
         ResetCommand = new RelayCommand(Reset);
     }
 

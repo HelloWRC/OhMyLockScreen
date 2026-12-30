@@ -263,7 +263,8 @@
                         Style="{StaticResource TransformNumberStyle}"
                         ToolTipService.ToolTip="深度平移（正值靠近观察者）"
                         AutomationProperties.Name="深度平移（正值靠近观察者）"
-                        Value="{Binding Projection.TranslateZ, Mode=TwoWay, Converter={StaticResource FiniteNumberConverter}}" />
+                        DataContext="{x:Bind Values.ProjectionValues, Mode=OneWay}"
+                        Value="{Binding TranslateZ, Mode=TwoWay, Converter={StaticResource FiniteNumberConverter}}" />
                 </Grid>
             </Grid>
         </StackPanel>
@@ -288,7 +289,8 @@
                         Style="{StaticResource TransformDegreeStyle}"
                         ToolTipService.ToolTip="绕 X 轴旋转"
                         AutomationProperties.Name="绕 X 轴旋转"
-                        Value="{Binding Projection.RotationX, Mode=TwoWay, Converter={StaticResource FiniteNumberConverter}}" />
+                        DataContext="{x:Bind Values.ProjectionValues, Mode=OneWay}"
+                        Value="{Binding RotationX, Mode=TwoWay, Converter={StaticResource FiniteNumberConverter}}" />
                 </Grid>
                 <Grid Grid.Column="1" ColumnSpacing="4">
                     <Grid.ColumnDefinitions>
@@ -302,7 +304,8 @@
                         Style="{StaticResource TransformDegreeStyle}"
                         ToolTipService.ToolTip="绕 Y 轴旋转"
                         AutomationProperties.Name="绕 Y 轴旋转"
-                        Value="{Binding Projection.RotationY, Mode=TwoWay, Converter={StaticResource FiniteNumberConverter}}" />
+                        DataContext="{x:Bind Values.ProjectionValues, Mode=OneWay}"
+                        Value="{Binding RotationY, Mode=TwoWay, Converter={StaticResource FiniteNumberConverter}}" />
                 </Grid>
             </Grid>
             <Grid ColumnSpacing="8">
@@ -466,7 +469,8 @@
                         Style="{StaticResource TransformPercentStyle}"
                         ToolTipService.ToolTip="深度缩放（变换中心 Z 为 0 时无影响）"
                         AutomationProperties.Name="深度缩放（变换中心 Z 为 0 时无影响）"
-                        Value="{Binding Projection.ScaleZ, Mode=TwoWay, Converter={StaticResource FiniteNumberConverter}}" />
+                        DataContext="{x:Bind Values.ProjectionValues, Mode=OneWay}"
+                        Value="{Binding ScaleZ, Mode=TwoWay, Converter={StaticResource FiniteNumberConverter}}" />
                 </Grid>
             </Grid>
         </StackPanel>
@@ -678,7 +682,8 @@
                             Style="{StaticResource TransformNumberStyle}"
                             ToolTipService.ToolTip="变换中心深度（DIP）"
                             AutomationProperties.Name="变换中心深度（DIP）"
-                            Value="{Binding Projection.OriginZ, Mode=TwoWay, Converter={StaticResource FiniteNumberConverter}}" />
+                            DataContext="{x:Bind Values.ProjectionValues, Mode=OneWay}"
+                            Value="{Binding OriginZ, Mode=TwoWay, Converter={StaticResource FiniteNumberConverter}}" />
                     </Grid>
                 </StackPanel>
             </Grid>

@@ -13,13 +13,14 @@
             HorizontalAlignment="Stretch"
             ItemsSource="{x:Bind EntrancePresets}"
             DisplayMemberPath="Name"
-            SelectedIndex="{x:Bind GetEntrancePresetIndex(Settings.EntrancePreset), Mode=OneWay}"
+            SelectedIndex="{x:Bind GetEntrancePresetIndex(Settings.BaseValues.EntrancePreset), Mode=OneWay}"
             SelectionChanged="OnEntrancePresetSelectionChanged"
             AutomationProperties.Name="进场动画" />
 
         <Grid
             ColumnSpacing="8"
-            Visibility="{x:Bind IsEntranceTimingVisible(Settings.EntrancePreset), Mode=OneWay}">
+            DataContext="{x:Bind Settings.BaseValues, Mode=OneWay}"
+            Visibility="{x:Bind IsEntranceTimingVisible(Settings.BaseValues.EntrancePreset), Mode=OneWay}">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="*" />
@@ -32,7 +33,7 @@
                 Maximum="1500"
                 SmallChange="50"
                 LargeChange="100"
-                Value="{x:Bind Settings.EntranceDurationMs, Mode=TwoWay, Converter={StaticResource FiniteNumberConverter}}"
+                Value="{Binding EntranceDurationMs, Mode=TwoWay, Converter={StaticResource FiniteNumberConverter}}"
                 AutomationProperties.Name="进场时长" />
             <muxc:NumberBox
                 x:Name="EntranceDelayInput"
@@ -43,7 +44,7 @@
                 Maximum="1000"
                 SmallChange="50"
                 LargeChange="100"
-                Value="{x:Bind Settings.EntranceDelayMs, Mode=TwoWay, Converter={StaticResource FiniteNumberConverter}}"
+                Value="{Binding EntranceDelayMs, Mode=TwoWay, Converter={StaticResource FiniteNumberConverter}}"
                 AutomationProperties.Name="进场延迟" />
         </Grid>
 
@@ -53,17 +54,17 @@
             HorizontalAlignment="Stretch"
             ItemsSource="{x:Bind ExitPresets}"
             DisplayMemberPath="Name"
-            SelectedIndex="{x:Bind GetExitPresetIndex(Settings.ExitPreset), Mode=OneWay}"
+            SelectedIndex="{x:Bind GetExitPresetIndex(Settings.BaseValues.ExitPreset), Mode=OneWay}"
             SelectionChanged="OnExitPresetSelectionChanged"
             AutomationProperties.Name="退场动画" />
 
         <Slider
             x:Name="IntensitySlider"
-            Header="{x:Bind FormatIntensity(Settings.Intensity), Mode=OneWay}"
+            Header="{x:Bind FormatIntensity(Settings.BaseValues.Intensity), Mode=OneWay}"
             Minimum="0"
             Maximum="200"
             StepFrequency="5"
-            Value="{x:Bind Settings.Intensity, Mode=TwoWay}"
+            Value="{x:Bind Settings.BaseValues.Intensity, Mode=TwoWay}"
             AutomationProperties.Name="动效幅度" />
     </StackPanel>
 </local:LockScreenAnimationSettingsControlBase>

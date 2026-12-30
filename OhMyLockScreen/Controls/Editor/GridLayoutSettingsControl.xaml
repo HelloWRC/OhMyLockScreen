@@ -5,7 +5,8 @@
     xmlns:muxc="using:Microsoft.UI.Xaml.Controls"
     xmlns:local="using:OhMyLockScreen.Controls.Editor">
     <StackPanel
-        Style="{StaticResource EditorFormStyle}">
+        Style="{StaticResource EditorFormStyle}"
+        DataContext="{x:Bind Settings.BaseValues, Mode=OneWay}">
         <muxc:NumberBox
             Header="行"
             Maximum="10000"

@@ -78,13 +78,13 @@ public sealed partial class WebView2SettingsControl : WebView2SettingsControlBas
     {
         if (_observedSettings != null)
         {
-            _observedSettings.PropertyChanged -= OnObservedSettingsPropertyChanged;
+            _observedSettings.BaseValues.PropertyChanged -= OnObservedSettingsPropertyChanged;
         }
 
         _observedSettings = settings;
         if (settings != null)
         {
-            settings.PropertyChanged += OnObservedSettingsPropertyChanged;
+            settings.BaseValues.PropertyChanged += OnObservedSettingsPropertyChanged;
         }
     }
 
@@ -110,11 +110,12 @@ public sealed partial class WebView2SettingsControl : WebView2SettingsControlBas
 
     private void SyncFromSettings()
     {
-        if (SettingsInternal is not WebView2ComponentSettings settings)
+        if (SettingsInternal is not WebView2ComponentSettings model)
         {
             return;
         }
 
+        var settings = model.BaseValues;
         _syncingUi = true;
         try
         {
@@ -151,11 +152,12 @@ public sealed partial class WebView2SettingsControl : WebView2SettingsControlBas
 
     private void RefreshLocalPackageState()
     {
-        if (SettingsInternal is not WebView2ComponentSettings settings)
+        if (SettingsInternal is not WebView2ComponentSettings model)
         {
             return;
         }
 
+        var settings = model.BaseValues;
         _currentInspection = null;
         WallpaperEngineHintPanel.Visibility = Visibility.Collapsed;
         LocalPackageErrorText.Visibility = Visibility.Collapsed;
@@ -213,7 +215,7 @@ public sealed partial class WebView2SettingsControl : WebView2SettingsControlBas
                 WallpaperEngineHintPanel.Visibility = Visibility.Visible;
                 if (settings.SourceMode == WebView2SourceMode.LocalPackage)
                 {
-                    WallpaperEngine.Configure(settings, wp, BlobUriConverter);
+                    WallpaperEngine.Configure(model, wp, BlobUriConverter);
                 }
                 else
                 {
@@ -257,7 +259,7 @@ public sealed partial class WebView2SettingsControl : WebView2SettingsControlBas
 
     private void OnSourceModeSelectionChanged(object sender, SelectionChangedEventArgs args)
     {
-        if (_syncingUi || SettingsInternal is not WebView2ComponentSettings settings)
+        if (_syncingUi || SettingsInternal is not WebView2ComponentSettings { BaseValues: var settings })
         {
             return;
         }
@@ -278,7 +280,7 @@ public sealed partial class WebView2SettingsControl : WebView2SettingsControlBas
 
     private void OnAddressLostFocus(object sender, RoutedEventArgs args)
     {
-        if (!_syncingUi && SettingsInternal is WebView2ComponentSettings settings)
+        if (!_syncingUi && SettingsInternal is WebView2ComponentSettings { BaseValues: var settings })
         {
             settings.Uri = AddressTextBox.Text;
         }
@@ -286,7 +288,7 @@ public sealed partial class WebView2SettingsControl : WebView2SettingsControlBas
 
     private void OnAllowInteractionToggled(object sender, RoutedEventArgs args)
     {
-        if (!_syncingUi && SettingsInternal is WebView2ComponentSettings settings)
+        if (!_syncingUi && SettingsInternal is WebView2ComponentSettings { BaseValues: var settings })
         {
             settings.AllowInteraction = AllowInteractionCheckBox.IsChecked == true;
         }
@@ -294,11 +296,12 @@ public sealed partial class WebView2SettingsControl : WebView2SettingsControlBas
 
     private void OnPackageBlobPicked(object? sender, string fileName)
     {
-        if (SettingsInternal is not WebView2ComponentSettings settings)
+        if (SettingsInternal is not WebView2ComponentSettings model)
         {
             return;
         }
 
+        var settings = model.BaseValues;
         var blobId = PackagePicker.BlobId;
         if (string.IsNullOrWhiteSpace(blobId))
         {
@@ -331,7 +334,7 @@ public sealed partial class WebView2SettingsControl : WebView2SettingsControlBas
             settings.EntryFile = resolvedEntry;
             if (isDifferentPackage)
             {
-                settings.ClearWallpaperEngineProperties();
+                model.ClearWallpaperEngineProperties();
             }
         }
         finally
@@ -349,7 +352,7 @@ public sealed partial class WebView2SettingsControl : WebView2SettingsControlBas
 
     private void OnSelectEntryFileClick(object sender, RoutedEventArgs args)
     {
-        if (SettingsInternal is not WebView2ComponentSettings settings || _currentInspection is not { } inspection)
+        if (SettingsInternal is not WebView2ComponentSettings { BaseValues: var settings } || _currentInspection is not { } inspection)
         {
             return;
         }

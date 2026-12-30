@@ -1,22 +1,28 @@
 using System.Text.Json.Serialization;
-using CommunityToolkit.Mvvm.ComponentModel;
+using OhMyLockScreen.Core.Properties;
 using OhMyLockScreen.Shared.Attributes.Schema;
+using Windows.UI.Xaml.Data;
 
 namespace OhMyLockScreen.Shared.Models.Scene;
 
-public partial class GridElement : ObservableObject
+[Bindable]
+public partial class GridElement : ManagedObject
 {
-    [ObservableProperty] private GridElementMode _mode;
-    [ObservableProperty]
-    [property: SchemaAnnotation("轨道尺寸值：Star 模式为比例权重，Fixed 模式为 DIP 像素值，Auto 模式忽略该值。", Minimum = 0)]
-    private double _value = 1;
-    [ObservableProperty]
-    [property: SchemaAnnotation("轨道最小限制尺寸。", Minimum = 0, Unit = "DIP")]
-    private double _minValue;
-    [ObservableProperty]
-    [property: JsonNumberHandling(JsonNumberHandling.AllowNamedFloatingPointLiterals)]
-    [property: SchemaAnnotation("轨道最大限制尺寸，默认 Infinity 表示无上限。", Minimum = 0, Unit = "DIP")]
-    private double _maxValue = double.PositiveInfinity;
+    [ManagedProperty]
+    public partial GridElementMode Mode { get; set; }
+
+    [ManagedProperty(DefaultValue = 1d)]
+    [SchemaAnnotation("轨道尺寸值：Star 模式为比例权重，Fixed 模式为 DIP 像素值，Auto 模式忽略该值。", Minimum = 0)]
+    public partial double Value { get; set; }
+
+    [ManagedProperty]
+    [SchemaAnnotation("轨道最小限制尺寸。", Minimum = 0, Unit = "DIP")]
+    public partial double MinValue { get; set; }
+
+    [ManagedProperty(DefaultValue = double.PositiveInfinity)]
+    [JsonNumberHandling(JsonNumberHandling.AllowNamedFloatingPointLiterals)]
+    [SchemaAnnotation("轨道最大限制尺寸，默认 Infinity 表示无上限。", Minimum = 0, Unit = "DIP")]
+    public partial double MaxValue { get; set; }
 }
 
 public enum GridElementMode

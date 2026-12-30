@@ -2,6 +2,7 @@ using System.Net.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
+using OhMyLockScreen.Core.Helpers;
 using OhMyLockScreen.Core.Helpers.Serialization;
 using OhMyLockScreen.Controls.Components;
 using OhMyLockScreen.Controls.Editor;
@@ -480,6 +481,48 @@ public sealed partial class App
             Check(edited.Opacity == 1.0 && edited.BlendMode == OpacityBlendMode.Normal
                 && blendCombo.SelectedIndex == 0 && opacitySlider.Value == 100 && opacityInput.Value == 1.0,
                 $"OpacitySettingsControl reset button restores defaults and UI controls (opacity={edited.Opacity}, mode={edited.BlendMode}, combo={blendCombo.SelectedIndex}, slider={opacitySlider.Value})");
+
+            sceneModel.Features.Add(editorInfo);
+            opacityInput.Value = 0.8;
+            edited.SetTemporaryValue(OpacityFeatureSettings.OpacityProperty, 0.3);
+            await Task.Delay(200);
+            var temporary = SampleDip(await CaptureComposedPixelsAsync(captureRoot), captureRoot, 120, 85);
+            Check(NearColor(temporary, 121, 166, 211, 10) && opacityInput.Value == 0.8 && opacitySlider.Value == 80,
+                $"Temporary 30% affects the white box while the panel displays 80% (center={temporary})");
+
+            opacitySlider.Value = 60;
+            await Task.Delay(100);
+            var copy = ConfigureFileHelper.CopyObject(editorInfo).GetSettings<OpacityFeatureSettings>();
+            Check(edited.Opacity == 0.3 && edited.BaseValues.Opacity == 0.6 && opacityInput.Value == 0.6
+                && copy.Opacity == 0.6 && !copy.HasTemporaryValues,
+                "A slider edit during an override updates the input and the copied feature, leaving the override active");
+
+            edited.ClearTemporaryValue(OpacityFeatureSettings.OpacityProperty);
+            await Task.Delay(200);
+            var restored = SampleDip(await CaptureComposedPixelsAsync(captureRoot), captureRoot, 120, 85);
+            Check(NearColor(restored, 179, 204, 230, 10) && edited.Opacity == 0.6 && opacitySlider.Value == 60,
+                $"Clearing the override renders the latest 60% base value (center={restored})");
+            windowRoot.Children.Remove(control);
+
+            var textSettings = new TextFeatureSettings { FontSize = 24 };
+            textSettings.SetTemporaryValue(TextFeatureSettings.FontSizeProperty, 48);
+            boxLayout.SetTemporaryValue(LayoutFeatureSettings.WidthProperty, 96);
+            var features = IAppHost.GetRequiredService<IFeatureService>();
+            var textPanel = features.CreateSettingsControl(new FeatureInfo { Id = TextFeature.Id, Settings = textSettings })!;
+            var layoutPanel = features.CreateSettingsControl(boxModel.Features.First(info => info.Settings == boxLayout))!;
+            windowRoot.Children.Add(textPanel);
+            windowRoot.Children.Add(layoutPanel);
+            await Task.Delay(100);
+            var sizeInput = FindDropVisual<Microsoft.UI.Xaml.Controls.NumberBox>(textPanel)!;
+            var widthInput = FindDropVisual<Microsoft.UI.Xaml.Controls.NumberBox>(layoutPanel)!;
+            Check(sizeInput.Value == 24 && widthInput.Value == 120,
+                $"Text and layout panels read base values (size={sizeInput.Value}, width={widthInput.Value})");
+            sizeInput.Value = 28;
+            widthInput.Value = 180;
+            await Task.Delay(80);
+            Check(textSettings.BaseValues.FontSize == 28 && textSettings.FontSize == 48
+                && boxLayout.BaseValues.Width == 180 && boxLayout.Width == 96,
+                "Text and layout input edits do not clear overrides");
         }
         catch (Exception exception)
         {

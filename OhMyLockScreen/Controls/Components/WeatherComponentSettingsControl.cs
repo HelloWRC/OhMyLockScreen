@@ -79,7 +79,7 @@ public sealed class WeatherComponentSettingsControl : ControlWithSettingsBase<We
 
     private Binding Bind(string property, BindingMode mode) => new()
     {
-        Source = Settings,
+        Source = Settings.BaseValues,
         Path = new PropertyPath(property),
         Mode = mode
     };

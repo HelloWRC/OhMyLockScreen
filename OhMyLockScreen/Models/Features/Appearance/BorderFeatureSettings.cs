@@ -1,5 +1,6 @@
 using System.Text.Json.Serialization;
-using CommunityToolkit.Mvvm.ComponentModel;
+using OhMyLockScreen.Core.Properties;
+using OhMyLockScreen.Shared.Models;
 using OhMyLockScreen.Shared.Abstractions.Models.FeatureHost;
 using OhMyLockScreen.Shared.Helpers.Serialization;
 using Windows.UI;
@@ -8,22 +9,24 @@ using Windows.UI.Xaml.Media;
 
 namespace OhMyLockScreen.Models.Features.Appearance;
 
-public partial class BorderFeatureSettings : ObservableObject, IFeatureSettings
+public partial class BorderFeatureSettings : ManagedObject, IFeatureSettings
 {
-    [ObservableProperty]
-    private Brush? _borderBrush = CreateDefaultBorderBrush();
+    [ManagedProperty(DefaultValueFactory = nameof(CreateDefaultBorderBrush))]
+    public partial Brush? BorderBrush { get; set; }
 
-    [ObservableProperty]
-    [property: JsonConverter(typeof(ThicknessJsonConverter))]
-    private Thickness _borderThickness = new(1);
+    [ManagedProperty(DefaultValueFactory = nameof(CreateDefaultBorderThickness))]
+    [JsonConverter(typeof(ThicknessJsonConverter))]
+    public partial Thickness BorderThickness { get; set; }
 
-    [ObservableProperty]
-    [property: JsonConverter(typeof(CornerRadiusJsonConverter))]
-    private CornerRadius _cornerRadius;
+    [ManagedProperty]
+    [JsonConverter(typeof(CornerRadiusJsonConverter))]
+    public partial CornerRadius CornerRadius { get; set; }
 
-    [ObservableProperty]
-    [property: JsonConverter(typeof(ThicknessJsonConverter))]
-    private Thickness _padding;
+    [ManagedProperty]
+    [JsonConverter(typeof(ThicknessJsonConverter))]
+    public partial Thickness Padding { get; set; }
+
+    private static Thickness CreateDefaultBorderThickness() => new(1);
 
     private static SolidColorBrush CreateDefaultBorderBrush()
     {

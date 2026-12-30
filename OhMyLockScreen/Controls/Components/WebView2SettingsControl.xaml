@@ -434,7 +434,7 @@
                 Maximum="240"
                 SmallChange="5"
                 LargeChange="15"
-                Value="{x:Bind WallpaperEngine.FpsLimit, Mode=TwoWay, Converter={StaticResource FiniteNumberConverter}}"
+                Value="{x:Bind WallpaperEngine.FpsLimit, Mode=TwoWay}"
                 AutomationProperties.Name="FPS 限制" />
 
             <ComboBox

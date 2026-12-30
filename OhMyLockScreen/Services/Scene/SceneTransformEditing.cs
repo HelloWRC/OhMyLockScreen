@@ -35,22 +35,19 @@ internal static class SceneTransformEditing
     private static readonly double[] OriginSnapAnchors = [0, 0.5, 1];
 
     internal static bool CanEditTransform(IFeatureContainer? container) =>
-        container?.Features.Any(item => item.IsEnabled && item.Id is TransformFeatureId or Transform3DFeatureId) == true;
+        container?.Features.Any(item => item.IsEnabled && item.Id is TransformFeatureId or Transform3DFeatureId
+            && (!item.IsTemporarilyEnabled || item.Settings is TransformSettingsBase)) == true;
 
     internal static Transform3DFeatureSettings? GetProjection(IFeatureContainer? container)
     {
         var feature = container?.Features.FirstOrDefault(item => item.Id == Transform3DFeatureId);
-        return feature is { IsEnabled: true }
-            ? feature.GetSettingsOrCreate<Transform3DFeatureSettings>()
-            : null;
+        return feature?.GetEnabledSettings<Transform3DFeatureSettings>();
     }
 
     internal static TransformSettingsBase? GetTransform(IFeatureContainer? container)
     {
         var feature = container?.Features.FirstOrDefault(item => item.Id == TransformFeatureId);
-        return feature is { IsEnabled: true }
-            ? feature.GetSettingsOrCreate<TransformFeatureSettings>()
-            : null;
+        return feature?.GetEnabledSettings<TransformFeatureSettings>();
     }
 
     internal static BrushEditorMatrix FromGeneralTransform(GeneralTransform? transform)
@@ -89,9 +86,14 @@ internal static class SceneTransformEditing
     internal static BrushEditorMatrix BuildPostScaleLinear(TransformSettingsBase settings)
     {
         var flat = settings as TransformFeatureSettings;
-        var skewX = Math.Clamp(Sanitize(flat?.SkewX ?? 0, 0), MinSkew, MaxSkew) * Math.PI / 180;
-        var skewY = Math.Clamp(Sanitize(flat?.SkewY ?? 0, 0), MinSkew, MaxSkew) * Math.PI / 180;
-        var rotation = Sanitize(settings.Rotation, 0) * Math.PI / 180;
+        return BuildPostScaleLinear(flat?.SkewX ?? 0, flat?.SkewY ?? 0, settings.Rotation);
+    }
+
+    private static BrushEditorMatrix BuildPostScaleLinear(double x, double y, double angle)
+    {
+        var skewX = Math.Clamp(Sanitize(x, 0), MinSkew, MaxSkew) * Math.PI / 180;
+        var skewY = Math.Clamp(Sanitize(y, 0), MinSkew, MaxSkew) * Math.PI / 180;
+        var rotation = Sanitize(angle, 0) * Math.PI / 180;
         var skew = new BrushEditorMatrix(1, Math.Tan(skewY), Math.Tan(skewX), 1, 0, 0);
         var cos = Math.Cos(rotation);
         var sin = Math.Sin(rotation);
@@ -104,6 +106,15 @@ internal static class SceneTransformEditing
         var scaleX = ApplyFlip(Sanitize(settings.ScaleX, 1), settings.FlipHorizontal);
         var scaleY = ApplyFlip(Sanitize(settings.ScaleY, 1), settings.FlipVertical);
         return new BrushEditorMatrix(scaleX, 0, 0, scaleY, 0, 0).Then(BuildPostScaleLinear(settings));
+    }
+
+    internal static BrushEditorMatrix BuildBaseLinear(TransformSettingsBase.BaseValueView values)
+    {
+        var flat = values as TransformFeatureSettings.BaseValueView;
+        var scaleX = ApplyFlip(Sanitize(values.ScaleX, 1), values.FlipHorizontal);
+        var scaleY = ApplyFlip(Sanitize(values.ScaleY, 1), values.FlipVertical);
+        return new BrushEditorMatrix(scaleX, 0, 0, scaleY, 0, 0)
+            .Then(BuildPostScaleLinear(flat?.SkewX ?? 0, flat?.SkewY ?? 0, values.Rotation));
     }
 
     internal static BrushEditorMatrix BuildSelfMatrix(TransformSettingsBase settings, double width, double height)
@@ -211,10 +222,11 @@ internal static class SceneTransformEditing
             return false;
         }
 
-        var startOriginX = Sanitize(settings.OriginX, 0.5);
-        var startOriginY = Sanitize(settings.OriginY, 0.5);
-        var startTranslateX = Sanitize(settings.TranslateX, 0);
-        var startTranslateY = Sanitize(settings.TranslateY, 0);
+        var values = settings.BaseValues;
+        var startOriginX = Sanitize(values.OriginX, 0.5);
+        var startOriginY = Sanitize(values.OriginY, 0.5);
+        var startTranslateX = Sanitize(values.TranslateX, 0);
+        var startTranslateY = Sanitize(values.TranslateY, 0);
         var hasViewportToLocal = targetToViewport.TryInverse(out var viewportToLocal);
         var startPivotViewport = targetToViewport.Map(new Point(startOriginX * width, startOriginY * height));
         var grabOffset = new Point(startPivotViewport.X - dragStartViewport.X, startPivotViewport.Y - dragStartViewport.Y);
@@ -226,7 +238,7 @@ internal static class SceneTransformEditing
             startOriginY,
             startTranslateX,
             startTranslateY,
-            BuildLinear(settings),
+            BuildBaseLinear(values),
             targetToViewport,
             LinearOnly(panelToViewport),
             hasViewportToLocal,
@@ -289,15 +301,8 @@ internal static class SceneTransformEditing
             }
             else
             {
-                if (settings.TranslateX != current.StartTranslateX)
-                {
-                    settings.TranslateX = current.StartTranslateX;
-                }
-
-                if (settings.TranslateY != current.StartTranslateY)
-                {
-                    settings.TranslateY = current.StartTranslateY;
-                }
+                settings.BaseValues.TranslateX = current.StartTranslateX;
+                settings.BaseValues.TranslateY = current.StartTranslateY;
             }
         }
         else
@@ -358,7 +363,7 @@ internal static class SceneTransformEditing
         var previousAngle = hasPreviousAngle ? Math.Atan2(dy, dx) : 0;
 
         state = new RotateDragState(
-            Sanitize(settings.Rotation, 0),
+            Sanitize(settings.BaseValues.Rotation, 0),
             viewportToPanel,
             pivotPanel,
             hasPreviousAngle,
@@ -457,22 +462,28 @@ internal static class SceneTransformEditing
             return false;
         }
 
-        var originX = Sanitize(settings.OriginX, 0.5);
-        var originY = Sanitize(settings.OriginY, 0.5);
+        var values = settings.BaseValues;
+        var originX = Sanitize(values.OriginX, 0.5);
+        var originY = Sanitize(values.OriginY, 0.5);
+        var scaleX = Sanitize(values.ScaleX, 1);
+        var scaleY = Sanitize(values.ScaleY, 1);
         var cornerLocalX = corner is ResizeCorner.TopLeft or ResizeCorner.BottomLeft ? 0 : width;
         var cornerLocalY = corner is ResizeCorner.TopLeft or ResizeCorner.TopRight ? 0 : height;
         var leverX = cornerLocalX - originX * width;
         var leverY = cornerLocalY - originY * height;
 
-        var startPivotViewport = targetToViewport.Map(new Point(originX * width, originY * height));
+        // 角点命中使用实际画面，拖拽增量叠加到基础缩放，避免按下时把临时倍率写回。
         var startCornerViewport = targetToViewport.Map(new Point(cornerLocalX, cornerLocalY));
+        var (offsetX, offsetY) = MapVector(postScaleToViewport,
+            ApplyFlip(scaleX, values.FlipHorizontal) * leverX, ApplyFlip(scaleY, values.FlipVertical) * leverY);
+        var startPivotViewport = new Point(startCornerViewport.X - offsetX, startCornerViewport.Y - offsetY);
         var grabOffset = new Point(startCornerViewport.X - dragStartViewport.X, startCornerViewport.Y - dragStartViewport.Y);
 
         state = new ScaleDragState(
-            Sanitize(settings.ScaleX, 1),
-            Sanitize(settings.ScaleY, 1),
-            settings.FlipHorizontal,
-            settings.FlipVertical,
+            scaleX,
+            scaleY,
+            values.FlipHorizontal,
+            values.FlipVertical,
             leverX,
             leverY,
             startPivotViewport,
@@ -510,7 +521,7 @@ internal static class SceneTransformEditing
             return;
         }
 
-        var proportional = settings.IsScaleLocked ^ toggleLock;
+        var proportional = settings.BaseValues.IsScaleLocked ^ toggleLock;
         if (!proportional)
         {
             var nextX = Math.Abs(state.LeverX) > 1e-3

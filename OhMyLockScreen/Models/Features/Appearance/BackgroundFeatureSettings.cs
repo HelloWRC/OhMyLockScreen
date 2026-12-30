@@ -1,11 +1,12 @@
-using CommunityToolkit.Mvvm.ComponentModel;
+using OhMyLockScreen.Core.Properties;
+using OhMyLockScreen.Shared.Models;
 using OhMyLockScreen.Shared.Abstractions.Models.FeatureHost;
 using Windows.UI.Xaml.Media;
 
 namespace OhMyLockScreen.Models.Features.Appearance;
 
-public partial class BackgroundFeatureSettings : ObservableObject, IFeatureSettings
+public partial class BackgroundFeatureSettings : ManagedObject, IFeatureSettings
 {
-    [ObservableProperty]
-    private Brush? _background;
+    [ManagedProperty]
+    public partial Brush? Background { get; set; }
 }

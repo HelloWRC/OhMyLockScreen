@@ -22,6 +22,12 @@ public sealed class FeatureService(
             return null;
         }
 
+        // 临时启用复用已有配置，但缺失或不匹配时只为此次挂载创建默认设置。
+        if (settings.IsTemporarilyEnabled)
+        {
+            settings = new FeatureInfo { Id = settings.Id, Settings = settings.Settings };
+        }
+
         var clientSettings = info.ClientSettingsType != null ? settings.GetSettingsOrCreate(info.ClientSettingsType) : null;
         var feature = (FeatureBase)services.GetRequiredService(info.FeatureType);
         feature.SetSettings(clientSettings);

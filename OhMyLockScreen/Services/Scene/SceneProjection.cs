@@ -44,11 +44,19 @@ internal static class SceneProjection
     internal static Pose FromSettings(Transform3DFeatureSettings settings, double width, double height) => new(
         new Vector3(Value(settings.OriginX, 0.5, 10) * (float)width,
             Value(settings.OriginY, 0.5, 10) * (float)height, Value(settings.OriginZ)),
-        new Vector3(Value(settings.ScaleX, 1, 100) * (settings.FlipHorizontal ? -1 : 1),
-            Value(settings.ScaleY, 1, 100) * (settings.FlipVertical ? -1 : 1), Value(settings.ScaleZ, 1, 100)),
-        new Vector3(Value(settings.RotationX, 0, 36000), Value(settings.RotationY, 0, 36000),
-            Value(settings.Rotation, 0, 36000)),
+        Scale(settings.ScaleX, settings.ScaleY, settings.ScaleZ, settings.FlipHorizontal, settings.FlipVertical),
+        Angles(settings.RotationX, settings.RotationY, settings.Rotation),
         new Vector3(Value(settings.TranslateX), Value(settings.TranslateY), Value(settings.TranslateZ)));
+
+    internal static Pose BaseLinearPose(Transform3DFeatureSettings.BaseValueView values) => new(
+        default, Scale(values.ScaleX, values.ScaleY, values.ScaleZ, values.FlipHorizontal, values.FlipVertical),
+        Angles(values.RotationX, values.RotationY, values.Rotation), default);
+
+    private static Vector3 Scale(double x, double y, double z, bool flipX, bool flipY) => new(
+        Value(x, 1, 100) * (flipX ? -1 : 1), Value(y, 1, 100) * (flipY ? -1 : 1), Value(z, 1, 100));
+
+    private static Vector3 Angles(double x, double y, double z) => new(
+        Value(x, 0, 36000), Value(y, 0, 36000), Value(z, 0, 36000));
 
     internal static Matrix4x4 Create(Transform3DFeatureSettings settings, double width, double height)
         => FromSettings(settings, width, height).Matrix;

@@ -56,6 +56,10 @@ foreach ($package in $core.FullName, $sdk) {
         if ($metadata.license.type -ne 'expression' -or $metadata.license.InnerText -cne 'LGPL-3.0-only') {
             throw "SDK 包的许可证声明不正确。$package"
         }
+        $generator = $archive.GetEntry('analyzers/dotnet/cs/OhMyLockScreen.Generators.dll')
+        if (($generator.Length -gt 0) -ne ($package -eq $sdk)) {
+            throw "只有 UWP SDK 应包含托管属性源生成器。$package"
+        }
         $notices = 'LICENSE', 'COPYING.LESSER', 'LICENSING.md'
         if ($package -eq $sdk) {
             $notices += 'YamlDotNet.LICENSE.txt', 'osu-framework.txt'
@@ -122,7 +126,84 @@ function Test-PluginPackage([string] $Id) {
             throw "$page 资源映射未更新为 $Id。"
         }
     }
+    $bindings = Get-Content -LiteralPath (Join-Path $obj 'WeekComponent.g.cs') -Raw
+    if (!$bindings.Contains('BadgeOpacity')) {
+        throw '示例组件未生成对托管属性 BadgeOpacity 的 XAML 绑定。'
+    }
 }
+
+function Test-ManagedPropertyDiagnostics {
+    $invalidSource = Join-Path $work 'Week/InvalidManagedProperties.cs'
+    try {
+        @'
+using OhMyLockScreen.Core.Properties;
+using OhMyLockScreen.Shared.Models;
+
+public partial class InvalidManagedProperties : ManagedObject
+{
+    [ManagedProperty]
+    public double MissingPartial { get; set; }
+
+    public const int ConflictProperty = 0;
+
+    [ManagedProperty]
+    public partial double Conflict { get; set; }
+
+    [ManagedProperty(DefaultValue = "invalid")]
+    public partial double WrongDefault { get; set; }
+
+    [ManagedProperty(DefaultValue = new string[] { "x", "y" })]
+    public partial string[] ArrayDefault { get; set; }
+}
+'@ | Set-Content -LiteralPath $invalidSource
+
+        $PSNativeCommandUseErrorActionPreference = $false
+        $output = & $msbuild $project @common @build /t:Compile 2>&1
+        if ($LASTEXITCODE -eq 0) { throw '非法托管属性通过了编译。' }
+        $expected = @{
+            OMLS001 = 'MissingPartial'
+            OMLS002 = 'Conflict'
+            OMLS003 = 'WrongDefault'
+        }
+        foreach ($code in $expected.Keys) {
+            if (!($output -match "InvalidManagedProperties\.cs\(\d+,\d+\).*\b$code\b.*\b$($expected[$code])\b")) {
+                throw "未检出托管属性诊断 $code。`n$($output -join [Environment]::NewLine)"
+            }
+        }
+        if (!($output -match '\bOMLS003\b.*\bArrayDefault\b.*\bDefaultValueFactory\b')) {
+            throw "数组默认值未提示改用 DefaultValueFactory。`n$($output -join [Environment]::NewLine)"
+        }
+        if ($output -match '\bCS8785\b|ValidManagedDefaults\.cs\(\d+,\d+\).*\bCS9248\b') {
+            throw "非法默认值导致其他托管属性无法生成。`n$($output -join [Environment]::NewLine)"
+        }
+        Write-Output '已验证托管属性诊断 OMLS001、OMLS002、OMLS003。'
+    }
+    finally {
+        if (Test-Path -LiteralPath $invalidSource) {
+            Remove-Item -LiteralPath $invalidSource
+        }
+    }
+}
+
+# 在临时插件内编译小数默认值和数组工厂，随后检查错误声明不会影响这个模型。
+@'
+using OhMyLockScreen.Core.Properties;
+using OhMyLockScreen.Shared.Models;
+
+public sealed partial class ValidManagedDefaults : ManagedObject
+{
+    [ManagedProperty(DefaultValue = 0.1f)]
+    public partial float Fraction { get; set; }
+
+    [ManagedProperty(DefaultValue = -0.12345679f)]
+    public partial float? NullableFraction { get; set; }
+
+    [ManagedProperty(DefaultValueFactory = nameof(CreateNames))]
+    public partial string[] Names { get; set; }
+
+    private static string[] CreateNames() => ["x", "y"];
+}
+'@ | Set-Content -LiteralPath (Join-Path $work 'Week/ValidManagedDefaults.cs')
 
 Invoke-PluginBuild $project ($build + '/restore')
 Test-PluginPackage 'dev.example.week'
@@ -130,6 +211,8 @@ Test-PluginPackage 'dev.example.week'
     Set-Content -LiteralPath $manifest
 Invoke-PluginBuild $project $build
 Test-PluginPackage 'dev.example.updated'
+# 移除错误声明后再次增量构建，确保生成器和 XAML 编译能恢复。
+Test-ManagedPropertyDiagnostics
 (Get-Content -LiteralPath $manifest -Raw).Replace('dev.example.updated', 'dEv.Example.UpDated') |
     Set-Content -LiteralPath $manifest
 Invoke-PluginBuild $project $build

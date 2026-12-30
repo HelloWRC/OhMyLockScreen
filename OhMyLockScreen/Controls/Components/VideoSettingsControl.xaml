@@ -36,7 +36,7 @@
                 TextTrimming="CharacterEllipsis" />
             <ui:BlobPicker
                 x:Name="VideoPicker"
-                BlobId="{x:Bind Settings.BlobId, Mode=TwoWay}"
+                BlobId="{x:Bind Settings.BaseValues.BlobId, Mode=TwoWay}"
                 BlobUriConverter="{x:Bind BlobUriConverter, Mode=OneWay}"
                 SuggestedStartLocation="VideosLibrary"
                 BlobPicked="OnVideoBlobPicked"
@@ -60,16 +60,16 @@
 
         <CheckBox
             Content="启用声音"
-            IsChecked="{x:Bind Settings.EnableSound, Mode=TwoWay}" />
+            IsChecked="{x:Bind Settings.BaseValues.EnableSound, Mode=TwoWay}" />
 
         <CheckBox
             Content="仅播放一次"
             ToolTipService.ToolTip="视频播完后停在最后一帧。"
-            IsChecked="{x:Bind Settings.PlayOnce, Mode=TwoWay}" />
+            IsChecked="{x:Bind Settings.BaseValues.PlayOnce, Mode=TwoWay}" />
 
         <CheckBox
             Content="与背景同步时钟"
             ToolTipService.ToolTip="开启后与动态视频背景同步播放进度和播放/暂停状态；背景非视频时自动独立播放。"
-            IsChecked="{x:Bind Settings.SyncWithBackgroundClock, Mode=TwoWay}" />
+            IsChecked="{x:Bind Settings.BaseValues.SyncWithBackgroundClock, Mode=TwoWay}" />
     </StackPanel>
 </local:VideoSettingsControlBase>

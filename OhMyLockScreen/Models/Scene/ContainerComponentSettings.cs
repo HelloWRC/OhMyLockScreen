@@ -1,5 +1,7 @@
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
+using OhMyLockScreen.Core.Properties;
+using OhMyLockScreen.Shared.Models;
 using OhMyLockScreen.Shared.Abstractions.Models.Scene;
 using OhMyLockScreen.Shared.Attributes.Schema;
 using OhMyLockScreen.Core.Attributes.Serialization;
@@ -9,21 +11,26 @@ using Windows.UI.Xaml.Controls;
 namespace OhMyLockScreen.Models.Scene;
 
 [AutoJsonTypeName("omls.container")]
-public partial class ContainerComponentSettings : ObservableObject, IComponentContainerSettings, ILayoutSettings
+public partial class ContainerComponentSettings : ManagedObject, IComponentContainerSettings, ILayoutSettings
 {
     [ObservableProperty]
     private ObservableCollection<ComponentSettings> _children = [];
-    [ObservableProperty]
-    private LayoutKind _kind = LayoutKind.StackPanel;
-    [ObservableProperty]
-    [property: SchemaAnnotation("子组件间距（仅 StackPanel、WrapPanel、Grid 布局生效；Canvas 忽略）。", Minimum = 0, Unit = "DIP")]
-    private double _spacing = 10;
-    [ObservableProperty]
-    [property: SchemaAnnotation("仅 Kind=StackPanel 或 WrapPanel 时生效的排布方向。")]
-    private Orientation _orientation = Orientation.Vertical;
+
+    [ManagedProperty(DefaultValue = LayoutKind.StackPanel)]
+    public partial LayoutKind Kind { get; set; }
+
+    [ManagedProperty(DefaultValue = 10d)]
+    [SchemaAnnotation("子组件间距（仅 StackPanel、WrapPanel、Grid 布局生效；Canvas 忽略）。", Minimum = 0, Unit = "DIP")]
+    public partial double Spacing { get; set; }
+
+    [ManagedProperty(DefaultValue = Orientation.Vertical)]
+    [SchemaAnnotation("仅 Kind=StackPanel 或 WrapPanel 时生效的排布方向。")]
+    public partial Orientation Orientation { get; set; }
+
     [ObservableProperty]
     [property: SchemaAnnotation("仅 Kind=Grid 时生效的行定义集合。")]
     private ObservableCollection<GridElement> _rows = [];
+
     [ObservableProperty]
     [property: SchemaAnnotation("仅 Kind=Grid 时生效的列定义集合。")]
     private ObservableCollection<GridElement> _columns = [];

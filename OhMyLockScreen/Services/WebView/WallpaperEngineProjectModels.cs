@@ -114,7 +114,7 @@ public static class WallpaperEnginePropertySerializer
                 continue;
             }
 
-            var valueNode = ResolveEffectiveValueNode(definition, settings);
+            var valueNode = ResolveEffectiveValueNode(definition, settings?.WallpaperEngineProperties, settings?.WallpaperEngineFileProperties);
             if (valueNode == null && definition.Kind is not (WallpaperEnginePropertyKind.File or WallpaperEnginePropertyKind.Directory))
             {
                 continue;
@@ -130,7 +130,18 @@ public static class WallpaperEnginePropertySerializer
 
     public static Dictionary<string, JsonElement> BuildEffectiveValueMap(
         WallpaperEngineProjectInfo project,
-        WebView2ComponentSettings? settings)
+        WebView2ComponentSettings? settings) =>
+        BuildValueMap(project, settings?.WallpaperEngineProperties, settings?.WallpaperEngineFileProperties);
+
+    internal static Dictionary<string, JsonElement> BuildBaseValueMap(
+        WallpaperEngineProjectInfo project,
+        WebView2ComponentSettings.BaseValueView? settings) =>
+        BuildValueMap(project, settings?.WallpaperEngineProperties, settings?.WallpaperEngineFileProperties);
+
+    private static Dictionary<string, JsonElement> BuildValueMap(
+        WallpaperEngineProjectInfo project,
+        IReadOnlyDictionary<string, JsonElement>? properties,
+        IReadOnlyDictionary<string, WallpaperEngineFileAsset>? files)
     {
         ArgumentNullException.ThrowIfNull(project);
 
@@ -142,7 +153,7 @@ public static class WallpaperEnginePropertySerializer
                 continue;
             }
 
-            var node = ResolveEffectiveValueNode(definition, settings);
+            var node = ResolveEffectiveValueNode(definition, properties, files);
             if (node != null)
             {
                 using var doc = JsonDocument.Parse(node.ToJsonString());
@@ -160,12 +171,12 @@ public static class WallpaperEnginePropertySerializer
 
     private static JsonNode? ResolveEffectiveValueNode(
         WallpaperEnginePropertyDefinition definition,
-        WebView2ComponentSettings? settings)
+        IReadOnlyDictionary<string, JsonElement>? properties,
+        IReadOnlyDictionary<string, WallpaperEngineFileAsset>? files)
     {
         if (definition.Kind == WallpaperEnginePropertyKind.File)
         {
-            if (settings?.WallpaperEngineFileProperties != null
-                && settings.WallpaperEngineFileProperties.TryGetValue(definition.Key, out var fileAsset)
+            if (files != null && files.TryGetValue(definition.Key, out var fileAsset)
                 && !string.IsNullOrWhiteSpace(fileAsset.BlobId))
             {
                 var virtualValue = WebView2ComponentSettings.BuildVirtualBlobPropertyValue(fileAsset.BlobId, fileAsset.FileName);
@@ -180,8 +191,7 @@ public static class WallpaperEnginePropertySerializer
             return JsonValue.Create(string.Empty);
         }
 
-        if (settings?.WallpaperEngineProperties != null
-            && settings.WallpaperEngineProperties.TryGetValue(definition.Key, out var overrideElement))
+        if (properties != null && properties.TryGetValue(definition.Key, out var overrideElement))
         {
             return JsonNode.Parse(overrideElement.GetRawText());
         }

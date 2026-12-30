@@ -9,7 +9,7 @@
             HorizontalAlignment="Stretch"
             ItemsSource="{x:Bind FontFamilies}"
             SelectedValuePath="Name"
-            SelectedValue="{x:Bind Settings.FontFamilyName, Mode=TwoWay}">
+            SelectedValue="{x:Bind Settings.BaseValues.FontFamilyName, Mode=TwoWay}">
             <ComboBox.ItemTemplate>
                 <DataTemplate x:DataType="local:FontFamilyChoice">
                     <TextBlock
@@ -27,6 +27,6 @@
             ItemsSource="{x:Bind FontWeights}"
             DisplayMemberPath="Name"
             SelectedValuePath="Value"
-            SelectedValue="{x:Bind Settings.FontWeight, Mode=TwoWay}" />
+            SelectedValue="{x:Bind Settings.BaseValues.FontWeight, Mode=TwoWay}" />
     </StackPanel>
 </local:FontSettingsControlBase>

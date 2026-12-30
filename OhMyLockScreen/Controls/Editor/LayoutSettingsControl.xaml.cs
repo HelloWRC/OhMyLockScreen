@@ -21,10 +21,10 @@ public sealed partial class LayoutSettingsControl : LayoutSettingsControlBase
     }
     public int HorizontalAlignmentIndex => _settings == null
         ? -1
-        : GetEnumIndex(_settings.HorizontalAlignment);
+        : GetEnumIndex(_settings.BaseValues.HorizontalAlignment);
     public int VerticalAlignmentIndex => _settings == null
         ? -1
-        : GetEnumIndex(_settings.VerticalAlignment);
+        : GetEnumIndex(_settings.BaseValues.VerticalAlignment);
 
     public LayoutSettingsControl()
     {
@@ -74,7 +74,7 @@ public sealed partial class LayoutSettingsControl : LayoutSettingsControlBase
             return;
         }
 
-        _settings.PropertyChanged += OnSettingsPropertyChanged;
+        _settings.BaseValues.PropertyChanged += OnSettingsPropertyChanged;
         _settingsAttached = true;
     }
 
@@ -85,7 +85,7 @@ public sealed partial class LayoutSettingsControl : LayoutSettingsControlBase
             return;
         }
 
-        _settings.PropertyChanged -= OnSettingsPropertyChanged;
+        _settings.BaseValues.PropertyChanged -= OnSettingsPropertyChanged;
         _settingsAttached = false;
     }
 
@@ -141,15 +141,7 @@ public sealed partial class LayoutSettingsControl : LayoutSettingsControlBase
             return;
         }
 
-        if (_settings.IsAutoWidth && double.IsFinite(target.ActualWidth) && target.ActualWidth > 0)
-        {
-            _settings.Width = SceneLayoutEditing.Round(target.ActualWidth);
-        }
-
-        if (_settings.IsAutoHeight && double.IsFinite(target.ActualHeight) && target.ActualHeight > 0)
-        {
-            _settings.Height = SceneLayoutEditing.Round(target.ActualHeight);
-        }
+        SceneLayoutEditing.SynchronizeAutoSize(_settings, target);
     }
 
     private void RefreshAlignmentControls()
@@ -179,7 +171,7 @@ public sealed partial class LayoutSettingsControl : LayoutSettingsControlBase
             && DataContext is LayoutFeatureSettings settings
             && TryGetEnumValue<HorizontalAlignment>(index, out var alignment))
         {
-            settings.HorizontalAlignment = alignment;
+            settings.BaseValues.HorizontalAlignment = alignment;
         }
     }
 
@@ -190,7 +182,7 @@ public sealed partial class LayoutSettingsControl : LayoutSettingsControlBase
             && DataContext is LayoutFeatureSettings settings
             && TryGetEnumValue<VerticalAlignment>(index, out var alignment))
         {
-            settings.VerticalAlignment = alignment;
+            settings.BaseValues.VerticalAlignment = alignment;
         }
     }
 

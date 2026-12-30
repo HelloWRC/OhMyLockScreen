@@ -48,7 +48,7 @@ public sealed class SystemStatusSettingsControl : ControlWithSettingsBase<System
 
     private Binding Bind(string property) => new()
     {
-        Source = Settings,
+        Source = Settings.BaseValues,
         Path = new PropertyPath(property),
         Mode = BindingMode.TwoWay
     };

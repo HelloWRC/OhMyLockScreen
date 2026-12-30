@@ -9,6 +9,6 @@
             Header="文本"
             AcceptsReturn="True"
             TextWrapping="Wrap"
-            Text="{x:Bind Settings.Text, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+            Text="{x:Bind Settings.BaseValues.Text, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
     </StackPanel>
 </local:TextSettingsControlBase>

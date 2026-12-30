@@ -26,7 +26,7 @@
         DataContext="{x:Bind Values, Mode=OneWay}">
         <ui:BrushEditControl
             BlobUriConverter="{x:Bind BlobUriConverter, Mode=OneWay}"
-            Brush="{x:Bind Settings.StrokeBrush, Mode=TwoWay}"
+            Brush="{x:Bind Settings.BaseValues.StrokeBrush, Mode=TwoWay}"
             TargetElement="{x:Bind TargetElement, Mode=OneWay}" />
         <!-- 描边粗细与重置 -->
             <StackPanel Spacing="4">

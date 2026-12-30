@@ -3,5 +3,7 @@
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:local="using:Week">
-    <local:WeekBadge Content="{x:Bind Caption}" />
+    <local:WeekBadge
+        Content="{x:Bind Caption}"
+        Opacity="{x:Bind Settings.BadgeOpacity, Mode=OneWay}" />
 </local:WeekComponentBase>

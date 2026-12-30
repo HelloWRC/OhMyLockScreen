@@ -29,18 +29,20 @@ public sealed partial class CountdownSettingsControl : CountdownSettingsControlB
     private DateTimeOffset? DatePart(DateTime value) => new DateTimeOffset(value.Date);
     private TimeSpan TimePart(DateTime value) => value.TimeOfDay;
 
+    private CountdownComponentSettings.BaseValueView Values => Settings.BaseValues;
+
     private void SetStartDate(DateTimeOffset? date) =>
-        Settings.StartTime = (date?.Date ?? Settings.StartTime.Date) + Settings.StartTime.TimeOfDay;
+        Values.StartTime = (date?.Date ?? Values.StartTime.Date) + Values.StartTime.TimeOfDay;
 
     private void SetEndDate(DateTimeOffset? date) =>
-        Settings.EndTime = (date?.Date ?? Settings.EndTime.Date) + Settings.EndTime.TimeOfDay;
+        Values.EndTime = (date?.Date ?? Values.EndTime.Date) + Values.EndTime.TimeOfDay;
 
     private void SetCycleDate(DateTimeOffset? date) =>
-        Settings.CycleStartTime = (date?.Date ?? Settings.CycleStartTime.Date) + Settings.CycleStartTime.TimeOfDay;
+        Values.CycleStartTime = (date?.Date ?? Values.CycleStartTime.Date) + Values.CycleStartTime.TimeOfDay;
 
-    private void SetStartTime(TimeSpan time) => Settings.StartTime = Settings.StartTime.Date + time;
-    private void SetEndTime(TimeSpan time) => Settings.EndTime = Settings.EndTime.Date + time;
-    private void SetCycleTime(TimeSpan time) => Settings.CycleStartTime = Settings.CycleStartTime.Date + time;
+    private void SetStartTime(TimeSpan time) => Values.StartTime = Values.StartTime.Date + time;
+    private void SetEndTime(TimeSpan time) => Values.EndTime = Values.EndTime.Date + time;
+    private void SetCycleTime(TimeSpan time) => Values.CycleStartTime = Values.CycleStartTime.Date + time;
 
     private string DurationText(TimeSpan value) => value.ToString("c", CultureInfo.InvariantCulture);
 
@@ -52,19 +54,19 @@ public sealed partial class CountdownSettingsControl : CountdownSettingsControlB
         {
             if (box == Duration)
             {
-                Settings.CycleDuration = duration;
+                Values.CycleDuration = duration;
             }
             else if (box == BeforeDuration)
             {
-                Settings.CycleBeforeDuration = duration;
+                Values.CycleBeforeDuration = duration;
             }
             else
             {
-                Settings.CycleAfterDuration = duration;
+                Values.CycleAfterDuration = duration;
             }
         }
 
-        box.Text = DurationText(box == Duration ? Settings.CycleDuration :
-            box == BeforeDuration ? Settings.CycleBeforeDuration : Settings.CycleAfterDuration);
+        box.Text = DurationText(box == Duration ? Values.CycleDuration :
+            box == BeforeDuration ? Values.CycleBeforeDuration : Values.CycleAfterDuration);
     }
 }

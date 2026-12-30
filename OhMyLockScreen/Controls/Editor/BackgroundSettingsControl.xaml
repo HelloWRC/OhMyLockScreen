@@ -7,6 +7,6 @@
     <ui:BrushEditControl
         Margin="12,2,12,8"
         BlobUriConverter="{x:Bind BlobUriConverter, Mode=OneWay}"
-        Brush="{x:Bind Settings.Background, Mode=TwoWay}"
+        Brush="{x:Bind Settings.BaseValues.Background, Mode=TwoWay}"
         TargetElement="{x:Bind TargetElement, Mode=OneWay}" />
 </local:BackgroundSettingsControlBase>
