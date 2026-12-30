@@ -10,7 +10,6 @@
     xmlns:componentControls="using:OhMyLockScreen.Controls.Components"
     xmlns:editor="using:OhMyLockScreen.Controls.Editor"
     xmlns:ui="using:OhMyLockScreen.Shared.Controls.UI"
-    xmlns:icons="using:FluentIcons.Uwp"
     Foreground="{ThemeResource SystemControlForegroundBaseHighBrush}"
     FontFamily="Microsoft YaHei UI">
     <Page.Resources>
@@ -159,6 +158,7 @@
                 VerticalAlignment="Center" />
             <Pivot
                 x:Name="EditorNavigation"
+                ui:SecondaryViewShutdown.Track="True"
                 Grid.Column="1"
                 SelectionChanged="OnNavigationChanged"
                 SelectedIndex="{x:Bind ViewModel.ActiveTab, Mode=OneWay, Converter={StaticResource EnumIndexConverter}}"
@@ -195,7 +195,7 @@
                         ToolTipService.ToolTip="逻辑分辨率"
                         AutomationProperties.Name="逻辑分辨率">
                         <StackPanel Orientation="Horizontal" Spacing="8">
-                            <icons:FluentIcon
+                            <ui:ViewFluentIcon
                                 Icon="ResizeImage"
                                 FontSize="16"
                                 VerticalAlignment="Center" />
@@ -251,7 +251,7 @@
                         ToolTipService.ToolTip="缩放"
                         AutomationProperties.Name="缩放">
                         <StackPanel Orientation="Horizontal" Spacing="8">
-                            <icons:FluentIcon
+                            <ui:ViewFluentIcon
                                 Icon="ZoomIn"
                                 FontSize="16"
                                 VerticalAlignment="Center" />
@@ -298,7 +298,7 @@
                     ToolTipService.ToolTip="全屏预览"
                     AutomationProperties.Name="全屏预览"
                     Click="OnPreviewClick">
-                    <icons:FluentIcon
+                    <ui:ViewFluentIcon
                         Icon="Play"
                         FontSize="16" />
                 </Button>
@@ -308,7 +308,7 @@
                     ToolTipService.ToolTip="设置"
                     AutomationProperties.Name="设置"
                     Click="OnSettingsClick">
-                    <icons:FluentIcon
+                    <ui:ViewFluentIcon
                         Icon="Settings"
                         FontSize="16" />
                 </Button>
@@ -677,7 +677,7 @@
                                         Click="OnCapturePreviewClick"
                                         ToolTipService.ToolTip="按 16:9 截取当前场景画面作为预览图">
                                         <StackPanel Orientation="Horizontal" Spacing="6">
-                                            <icons:FluentIcon Icon="Camera" FontSize="16" />
+                                            <ui:ViewFluentIcon Icon="Camera" FontSize="16" />
                                             <TextBlock Text="16:9 截图" />
                                         </StackPanel>
                                     </Button>

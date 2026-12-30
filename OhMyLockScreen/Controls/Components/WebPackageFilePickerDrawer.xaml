@@ -2,7 +2,6 @@
     x:Class="OhMyLockScreen.Controls.Components.WebPackageFilePickerDrawer"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    xmlns:icons="using:FluentIcons.Uwp"
     xmlns:muxc="using:Microsoft.UI.Xaml.Controls"
     xmlns:ui="using:OhMyLockScreen.Shared.Controls.UI"
     xmlns:webview="using:OhMyLockScreen.Services.WebView"
@@ -28,7 +27,7 @@
                 Orientation="Horizontal"
                 Spacing="6"
                 Visibility="Collapsed">
-                <icons:FluentIcon
+                <ui:ViewFluentIcon
                     Icon="Window"
                     FontSize="14"
                     VerticalAlignment="Center"
@@ -61,7 +60,7 @@
                                 Orientation="Horizontal"
                                 Spacing="8"
                                 Padding="0,4">
-                                <icons:FluentIcon
+                                <ui:ViewFluentIcon
                                     Icon="{x:Bind Icon}"
                                     FontSize="16"
                                     VerticalAlignment="Center" />

@@ -1,11 +1,12 @@
 using Windows.UI.Xaml.Controls;
 using FluentIcons.Common;
+using OhMyLockScreen.Shared.Controls.UI;
 
 namespace OhMyLockScreen.Shared.Helpers.Scene;
 
 internal static class ComponentIconHelper
 {
-    internal static FontIconSource CreateIconSource(Icon icon) => new FluentIcons.Uwp.FluentIconSource
+    internal static FontIconSource CreateIconSource(Icon icon) => new ViewFluentIconSource
     {
         Icon = icon,
         IconSize = IconSize.Resizable,
@@ -23,7 +24,7 @@ internal static class ComponentIconHelper
         return new FontIconSource
         {
             Glyph = glyph,
-            FontFamily = new FluentIcons.Uwp.FluentIconSource().FontFamily
+            FontFamily = new ViewFluentIconSource().FontFamily
         };
     }
 }

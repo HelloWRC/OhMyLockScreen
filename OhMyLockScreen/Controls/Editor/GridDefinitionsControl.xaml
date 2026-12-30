@@ -4,7 +4,7 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:muxc="using:Microsoft.UI.Xaml.Controls"
     xmlns:scene="using:OhMyLockScreen.Shared.Models.Scene"
-    xmlns:icons="using:FluentIcons.Uwp">
+    xmlns:ui="using:OhMyLockScreen.Shared.Controls.UI">
     <StackPanel
         Spacing="4">
         <Grid>
@@ -16,7 +16,7 @@
                 HorizontalAlignment="Right"
                 Click="OnAddClick"
                 AutomationProperties.Name="添加网格定义">
-                <icons:FluentIcon
+                <ui:ViewFluentIcon
                     Icon="Add"
                     FontSize="16" />
             </Button>
@@ -57,7 +57,7 @@
                             Style="{StaticResource EditorTransparentIconButtonStyle}"
                             Click="OnRemoveClick"
                             AutomationProperties.Name="移除网格定义">
-                            <icons:FluentIcon
+                            <ui:ViewFluentIcon
                                 Icon="Subtract"
                                 FontSize="12" />
                         </Button>

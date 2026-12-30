@@ -5,7 +5,6 @@
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     xmlns:muxc="using:Microsoft.UI.Xaml.Controls"
-    xmlns:icons="using:FluentIcons.Uwp"
     xmlns:ui="using:OhMyLockScreen.Shared.Controls.UI"
     xmlns:vm="using:OhMyLockScreen.ViewModels"
     xmlns:manager="using:OhMyLockScreen.Controls.SceneManager"
@@ -136,6 +135,7 @@
 
             <Pivot
                 x:Name="LibraryNavigation"
+                ui:SecondaryViewShutdown.Track="True"
                 Grid.Column="0"
                 HorizontalAlignment="Left"
                 Height="48"
@@ -147,7 +147,7 @@
                             Orientation="Horizontal"
                             Spacing="8"
                             VerticalAlignment="Center">
-                            <icons:FluentIcon
+                            <ui:ViewFluentIcon
                                 Icon="Library"
                                 FontSize="16" />
                             <TextBlock
@@ -171,7 +171,7 @@
                     PlaceholderText="筛选…"
                     AutomationProperties.Name="筛选场景"
                     Text="{x:Bind ViewModel.FilterText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
-                <icons:FluentIcon
+                <ui:ViewFluentIcon
                     Icon="Search"
                     FontSize="14"
                     Margin="11,0,0,0"
@@ -198,11 +198,11 @@
                     AutomationProperties.Name="选择显示器"
                     Click="OnMonitorSelectorButtonClick">
                     <StackPanel Orientation="Horizontal" Spacing="5">
-                        <icons:FluentIcon Icon="Desktop" FontSize="16" />
+                        <ui:ViewFluentIcon Icon="Desktop" FontSize="16" />
                         <TextBlock
                             Text="{x:Bind ViewModel.SelectedMonitorButtonText, Mode=OneWay}"
                             VerticalAlignment="Center" />
-                        <icons:FluentIcon Icon="ChevronDown" FontSize="12" />
+                        <ui:ViewFluentIcon Icon="ChevronDown" FontSize="12" />
                     </StackPanel>
                 </Button>
                 <Button
@@ -214,7 +214,7 @@
                     AutomationProperties.Name="{x:Bind ViewModel.PreviewButtonTooltip, Mode=OneWay}"
                     Click="OnPreviewActiveSceneClick">
                     <StackPanel Orientation="Horizontal" Spacing="8">
-                        <icons:FluentIcon Icon="Play" FontSize="20" />
+                        <ui:ViewFluentIcon Icon="Play" FontSize="20" />
                         <TextBlock Text="预览" VerticalAlignment="Center" />
                     </StackPanel>
                 </Button>
@@ -223,7 +223,7 @@
                     ToolTipService.ToolTip="新建场景…"
                     AutomationProperties.Name="新建场景"
                     Click="OnCreateSceneClick">
-                    <icons:FluentIcon
+                    <ui:ViewFluentIcon
                         Icon="Add"
                         FontSize="16" />
                 </Button>
@@ -232,18 +232,18 @@
                     ToolTipService.ToolTip="导入"
                     AutomationProperties.Name="导入"
                     IsEnabled="{x:Bind ViewModel.IsBusy, Mode=OneWay, Converter={StaticResource InverseBooleanConverter}}">
-                    <icons:FluentIcon Icon="ArrowImport" FontSize="16" />
+                    <ui:ViewFluentIcon Icon="ArrowImport" FontSize="16" />
                     <Button.Flyout>
                         <MenuFlyout Placement="Bottom">
                             <MenuFlyoutItem Text="场景文件 (.omls)…" Click="OnImportSceneClick">
                                 <MenuFlyoutItem.Icon>
-                                    <icons:FluentIcon Icon="DocumentArrowDown" />
+                                    <ui:ViewFluentIcon Icon="DocumentArrowDown" />
                                 </MenuFlyoutItem.Icon>
                             </MenuFlyoutItem>
                             <MenuFlyoutSeparator />
                             <MenuFlyoutItem Text="从 Wallpaper Engine 导入" Click="OnWallpaperEngineImportClick">
                                 <MenuFlyoutItem.Icon>
-                                    <icons:FluentIcon Icon="VideoClip" />
+                                    <ui:ViewFluentIcon Icon="VideoClip" />
                                 </MenuFlyoutItem.Icon>
                             </MenuFlyoutItem>
                         </MenuFlyout>
@@ -254,7 +254,7 @@
                     ToolTipService.ToolTip="打开场景文件夹…"
                     AutomationProperties.Name="打开场景文件夹"
                     Click="OnOpenScenesFolderClick">
-                    <icons:FluentIcon
+                    <ui:ViewFluentIcon
                         Icon="FolderOpen"
                         FontSize="16" />
                 </Button>
@@ -269,7 +269,7 @@
                     ToolTipService.ToolTip="支持开发者…"
                     AutomationProperties.Name="支持开发者"
                     Click="OnSponsorClick">
-                    <icons:FluentIcon
+                    <ui:ViewFluentIcon
                         Icon="Heart"
                         FontSize="16" />
                 </Button>
@@ -277,7 +277,7 @@
                     Style="{StaticResource EditorToolbarIconButtonStyle}"
                     ToolTipService.ToolTip="问题反馈…"
                     AutomationProperties.Name="问题反馈">
-                    <icons:FluentIcon
+                    <ui:ViewFluentIcon
                         Icon="PersonFeedback"
                         FontSize="16" />
                     <Button.Flyout>
@@ -286,21 +286,21 @@
                                 Text="反馈 Bug"
                                 Click="OnReportBugClick">
                                 <MenuFlyoutItem.Icon>
-                                    <icons:FluentIcon Icon="Bug" />
+                                    <ui:ViewFluentIcon Icon="Bug" />
                                 </MenuFlyoutItem.Icon>
                             </MenuFlyoutItem>
                             <MenuFlyoutItem
                                 Text="功能请求"
                                 Click="OnFeatureRequestClick">
                                 <MenuFlyoutItem.Icon>
-                                    <icons:FluentIcon Icon="Lightbulb" />
+                                    <ui:ViewFluentIcon Icon="Lightbulb" />
                                 </MenuFlyoutItem.Icon>
                             </MenuFlyoutItem>
                             <MenuFlyoutItem
                                 Text="其它问题"
                                 Click="OnOtherIssuesClick">
                                 <MenuFlyoutItem.Icon>
-                                    <icons:FluentIcon Icon="Chat" />
+                                    <ui:ViewFluentIcon Icon="Chat" />
                                 </MenuFlyoutItem.Icon>
                             </MenuFlyoutItem>
                             <MenuFlyoutSeparator />
@@ -308,7 +308,7 @@
                                 Text="QQ 群"
                                 Click="OnQqGroupClick">
                                 <MenuFlyoutItem.Icon>
-                                    <icons:FluentIcon Icon="PeopleCommunity" />
+                                    <ui:ViewFluentIcon Icon="PeopleCommunity" />
                                 </MenuFlyoutItem.Icon>
                             </MenuFlyoutItem>
                         </MenuFlyout>
@@ -319,7 +319,7 @@
                     ToolTipService.ToolTip="应用设置"
                     AutomationProperties.Name="应用设置"
                     Click="OnSettingsClick">
-                    <icons:FluentIcon
+                    <ui:ViewFluentIcon
                         Icon="Settings"
                         FontSize="16" />
                 </Button>
@@ -359,6 +359,7 @@
                 <Grid>
                     <muxc:ItemsRepeater
                         x:Name="EnumerationSkeletonRepeater"
+                        ui:SecondaryViewShutdown.Track="True"
                         Margin="10,10,10,16"
                         ItemsSource="{x:Bind ViewModel.SkeletonPlaceholders}"
                         Visibility="{x:Bind ViewModel.IsEnumerating, Mode=OneWay, Converter={StaticResource BooleanVisibilityConverter}}">
@@ -380,6 +381,7 @@
 
                     <muxc:ItemsRepeater
                         x:Name="ScenesRepeater"
+                        ui:SecondaryViewShutdown.Track="True"
                         Margin="10,10,10,16"
                         ItemsSource="{x:Bind ViewModel.FilteredScenes}"
                         Visibility="{x:Bind ViewModel.IsNotEnumerating, Mode=OneWay, Converter={StaticResource BooleanVisibilityConverter}}">

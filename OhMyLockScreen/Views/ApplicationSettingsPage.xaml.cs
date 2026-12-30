@@ -1,6 +1,5 @@
 using System.ComponentModel;
 using FluentIcons.Common;
-using FluentIcons.Uwp;
 using OhMyLockScreen.Models;
 using OhMyLockScreen.Services;
 using OhMyLockScreen.Core;
@@ -72,7 +71,7 @@ public sealed partial class ApplicationSettingsPage : Page
                 {
                     Content = page.Info.Name,
                     Tag = page.Info.Id,
-                    Icon = new FluentIcon
+                    Icon = new ViewFluentIcon
                     {
                         Style = iconStyle,
                         IconSize = IconSize.Resizable,

@@ -1019,7 +1019,12 @@ public sealed partial class BrushEditControl : UserControl
             Picker.Visibility = Visible(kind is BrushEditorKind.Solid or BrushEditorKind.Acrylic || gradient);
             GradientPanel.Visibility = Visible(gradient);
             ImagePanel.Visibility = Visible(kind == BrushEditorKind.Image);
-            AcrylicColorSelector.Visibility = FallbackCheckBox.Visibility = TintOpacityRow.Visibility = Visible(kind == BrushEditorKind.Acrylic);
+            if (kind == BrushEditorKind.Acrylic && AcrylicColorSelector == null)
+            {
+                FindName(nameof(AcrylicColorSelector));
+            }
+            FallbackCheckBox.Visibility = TintOpacityRow.Visibility = Visible(kind == BrushEditorKind.Acrylic);
+            if (AcrylicColorSelector != null) AcrylicColorSelector.Visibility = FallbackCheckBox.Visibility;
             OpacityRow.Visibility = Visible(supported);
             ErrorText.Visibility = Visible(kind == BrushEditorKind.Unsupported);
             ErrorText.Text = kind == BrushEditorKind.Unsupported ? $"不支持编辑 {Brush!.GetType().Name}，请选择其他笔刷类型。" : "";
@@ -1032,7 +1037,7 @@ public sealed partial class BrushEditControl : UserControl
             Picker.Color = Brush switch
             {
                 SolidColorBrush solid => solid.Color,
-                AcrylicBrush acrylic => AcrylicColorSelector.SelectedIndex == 1 ? acrylic.FallbackColor : acrylic.TintColor,
+                AcrylicBrush acrylic => AcrylicColorSelector?.SelectedIndex == 1 ? acrylic.FallbackColor : acrylic.TintColor,
                 _ => _selectedStop >= 0 ? stops![_selectedStop].Color : BrushEditorOperations.White
             };
             if (Brush is AcrylicBrush value)
@@ -1134,7 +1139,7 @@ public sealed partial class BrushEditControl : UserControl
             case SolidColorBrush solid:
                 solid.Color = args.NewColor;
                 break;
-            case AcrylicBrush acrylic when AcrylicColorSelector.SelectedIndex == 1:
+            case AcrylicBrush acrylic when AcrylicColorSelector?.SelectedIndex == 1:
                 acrylic.FallbackColor = args.NewColor;
                 break;
             case AcrylicBrush acrylic:

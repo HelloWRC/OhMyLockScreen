@@ -94,6 +94,8 @@ public sealed partial class SceneManagerPage : Page
         var trackColdStart = StartupTelemetry.TryMarkPageLoaded(nameof(SceneManagerPage));
         _window = Window.Current;
         _dispatcher = _window.CoreWindow.Dispatcher;
+        var lifetime = new CancellationTokenSource();
+        _refreshCancellation = lifetime;
         _lastLockScreenEnabled = null;
         _navigation = SystemNavigationManager.GetForCurrentView();
         _navigation.AppViewBackButtonVisibility = AppViewBackButtonVisibility.Collapsed;
@@ -118,21 +120,19 @@ public sealed partial class SceneManagerPage : Page
         }
 
         _importQueue.PendingChanged += OnPendingImportsChanged;
-        _listMotion.Attach(_window.CoreWindow.Dispatcher);
-        _refreshCancellation = new CancellationTokenSource();
+        _listMotion.Attach(_dispatcher);
 
         _displayTopology?.Refresh();
         ViewModel.RefreshMonitors();
         UpdateRightToolbarMinWidth();
         _ = RefreshLockScreenStatusAsync();
         await RefreshScenesAsync(showErrors: true, showEnumerationSkeleton: false, trackColdStart: trackColdStart);
-        if (!_loaded)
+        await OnViewAsync(() =>
         {
-            return;
-        }
-
-        _ = ProcessPendingImportsAsync();
-        QueuePreviewCapture();
+            if (_refreshCancellation != lifetime) return;
+            _ = ProcessPendingImportsAsync();
+            QueuePreviewCapture();
+        });
     }
 
     private void OnUnloaded(object sender, RoutedEventArgs args) => DetachView();
@@ -260,19 +260,29 @@ public sealed partial class SceneManagerPage : Page
 
     private async void OnSceneServiceChanged(object? sender, SceneChangedEventArgs args)
     {
-        if (!_loaded || _wallpaperEngineImportCancellation != null || _suppressServiceChangeRefresh)
+        if (_refreshCancellation is not { } lifetime) return;
+        Task? refresh = null;
+        await OnViewAsync(() =>
         {
-            return;
-        }
+            if (lifetime != _refreshCancellation || _wallpaperEngineImportCancellation != null || _suppressServiceChangeRefresh)
+            {
+                return;
+            }
 
-        if (args.IsActivationOnly)
+            if (args.IsActivationOnly)
+            {
+                ViewModel.RefreshMonitors();
+                return;
+            }
+
+            refresh = RefreshScenesAsync(showErrors: false, showEnumerationSkeleton: false);
+        });
+        if (refresh == null) return;
+        await refresh;
+        await OnViewAsync(() =>
         {
-            await OnViewAsync(ViewModel.RefreshMonitors);
-            return;
-        }
-
-        await RefreshScenesAsync(showErrors: false, showEnumerationSkeleton: false);
-        await OnViewAsync(QueuePreviewCapture);
+            if (_refreshCancellation == lifetime) QueuePreviewCapture();
+        });
     }
 
     private void QueuePreviewCapture()

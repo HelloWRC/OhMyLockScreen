@@ -8,10 +8,19 @@
 - 主包 `App` 同时承接开始菜单（桌面）激活与系统锁屏激活，按激活类型与当前窗口宿主识别锁屏视图。
 - 锁屏窗口在正常退场前收到 `Window.Closed`，且没有其他活动或正在激活的视图时，主应用直接退出，不发送系统解锁请求，也不等待主机启动或停止。此保护从加载层开始生效，避免窗口丢失后进程仍在等待 UI 调度。单独的挂起、页面卸载和桌面窗口关闭不会触发该保护。
 - 激活时先捕获目标窗口的 `Dispatcher`，异步初始化完成后显式切回该窗口的 UI 线程显示页面，不依赖 `SynchronizationContext`；若窗口已关闭或应用已退出则跳过显示。
-- CsWinRT 可能将多个视图的 `CompositionTarget.Rendering` 托管回调合并到首个订阅视图的 UI 线程。窗口 Toast 动画与[视频呈现](video-background.md)均在控件所属视图注册原生事件，各自持有令牌并在同一视图撤销。即使只有一个窗口显示 Toast，另一视图的其他渲染订阅也可能触发此问题。
+- CsWinRT 会将多个视图的 `CompositionTarget.Rendering` 托管回调合并到首个订阅视图的 UI 线程。即使某控件只在一个窗口使用，其他窗口的订阅也可能让它访问错误线程上的 XAML。动画、截图等按需在所属视图使用 `RenderingSubscription`，与 Toast 和[视频呈现](video-background.md)共用逐订阅原生令牌机制。完成、替换和卸载时在原视图撤销，后台取消只结束等待。
+- FluentIcons.Uwp 2.1.339.1 的图标和图标源共用进程级 `FontFamily` 缓存。创建字体的视图关闭后，另一视图可能取到已释放的对象，表现为 XAML 解析失败。各视图使用 `ViewFluentIcon` 和 `ViewFluentIconSource` 按实例保留字体。
 - 锁屏生命周期冷启动时，主应用在窗口激活后立即展示透明的 `LockScreenLoadingOverlay`（窗口保持透明以无缝衔接 `LockAppHost` 原生锁屏背景，右下角显示默认大小白色 `ProgressRing` 配轻微径向渐变阴影遮罩，进出场均采用 167 ms Fluent 曲线动效），并在 UI 线程让出一次低优先级调度（`CoreDispatcherPriority.Low`）确保加载层先完成布局与提交，再在 UI 线程创建并启动应用主机（保证 `ISceneService.Initialize()` 与 `SceneSettings` 中的 XAML `Brush` 反序列化均位于 UI 线程，冷启动首次进入 `MainPage` 时跳过冗余 `Reload()`）；待 `MainPage` 导航就绪后继承当前不透明度无缝切换窗口内容，并保持场景透明与加载层直至场景布局及初始背景媒体就绪后再以低优先级调度淡出加载层并同步播放场景渐显进场动画；桌面视图不展示该加载层，直接在 UI 线程初始化主机。
 - 桌面激活时显式关闭 `ExtendViewIntoTitleBar`，用于覆盖 UWP 跨启动持久化的标题栏扩展状态。
 - 桌面会话窗口（根 `Frame` 及场景编辑器位于 `CaptureHost` 之上的背景层）按 `Settings.EnableMicaBackdrop`（默认开启）动态启用 WinUI 2 `BackdropMaterial`（Mica）背景，关闭时回退至 `{ThemeResource ApplicationPageBackgroundThemeBrush}`；锁屏会话视图始终禁用 Mica 并保持透明窗口背景。
+
+### UWP 次视图退出
+
+从编辑器返回是同一窗口内的页面导航。点击窗口关闭按钮可能只触发 [Consolidated](https://learn.microsoft.com/windows/uwp/api/windows.ui.viewmanagement.applicationview.tryconsolidateasync)，原窗口、页面和调度队列仍可复用。不能在此时销毁控件。反之，永久关闭窗口时可能收不到 `Unloaded`，已挂载的特性还需要在 `Window.Closed` 时解除绑定。
+
+.NET 10 的 UWP 次视图退出后，终结器仍可能释放 XAML 对象，见 [dotnet/runtime#133849](https://github.com/dotnet/runtime/issues/133849)。本项目中 `Pivot` 析构需要访问视图的显示信息，WinUI 2 `ItemsRepeater` 析构也可能撤销集合订阅。使用 `SecondaryViewShutdown.Track` 在次视图真正退出时先解绑集合，并在调度队列仍可处理 COM 调用期间等待终结器，最后由原 UI 线程释放临时保留的原生引用。等待有时限，不能在 UI 线程同步等待终结器。
+
+独立的 `tests/RenderingPreview` 使用模拟锁屏服务。以 Debug x64 构建后，通过 `tests/ComponentBackgroundPreview/LaunchMediaPreview.ps1 -Scenario rendering` 验证页面往返、窗口重新显示、直接关闭和立即新建次视图。使用 `rendering-user` 时，在第二个编辑器窗口标题出现 `Editor close check` 后点击 ×。结果写入该预览包的 `LocalState/rendering.txt`。
 
 ### 锁屏副屏窗口的兼容性与进程内托管
 

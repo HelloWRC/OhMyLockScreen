@@ -12,9 +12,11 @@ using OhMyLockScreen.Shared.Abstractions.Controls;
 using OhMyLockScreen.Shared.Abstractions.FeatureHost;
 using OhMyLockScreen.Shared.Abstractions.Models.FeatureHost;
 using OhMyLockScreen.Shared.Abstractions.Services.FeatureHost;
+using OhMyLockScreen.Shared.Controls.UI;
 using OhMyLockScreen.Shared.Models.FeatureHost;
 using OhMyLockScreen.Shared.Services.FeatureHost;
 using ReactiveUI.Binding;
+using Windows.UI.Xaml;
 
 namespace OhMyLockScreen.Shared.FeatureHost;
 
@@ -79,7 +81,7 @@ public sealed class FeatureAttacher : ObservableObject, IDisposable
     public void Attach()
     {
         ObjectDisposedException.ThrowIf(_isDisposed, this);
-        if (_isAttached)
+        if (_isAttached || (_host is FrameworkElement && !SecondaryViewShutdown.TryAttach(this)))
         {
             return;
         }
@@ -187,6 +189,7 @@ public sealed class FeatureAttacher : ObservableObject, IDisposable
 
     private void StopObserving()
     {
+        if (_host is FrameworkElement) SecondaryViewShutdown.Detach(this);
         var subscription = _subscription;
         _subscription = null;
         subscription?.Dispose();

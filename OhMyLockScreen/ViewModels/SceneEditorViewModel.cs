@@ -3,7 +3,7 @@ using System.ComponentModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using FluentIcons.Common;
-using FluentIcons.Uwp;
+using OhMyLockScreen.Shared.Controls.UI;
 using OhMyLockScreen.Core.Helpers;
 using OhMyLockScreen.Models.Features.Layout;
 using OhMyLockScreen.Shared.Abstractions.Models.FeatureHost;
@@ -1215,7 +1215,7 @@ public sealed partial class SceneTreeItem(object model, SceneTreeItem? parent, C
     public FontIconSource? IconSource => Model switch
     {
         ComponentSettings component => components.Find(component.Id)?.IconSource,
-        _ => new FluentIconSource
+        _ => new ViewFluentIconSource
         {
             Icon = Model is LayerSettings ? Icon.Layer : Icon.Image,
             IconSize = IconSize.Resizable,

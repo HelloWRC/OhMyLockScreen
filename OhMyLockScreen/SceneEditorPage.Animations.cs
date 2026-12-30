@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using OhMyLockScreen.ViewModels;
+using OhMyLockScreen.VideoSurface;
 using Windows.Foundation;
 using Windows.Graphics.Display;
 using Windows.UI.ViewManagement;
@@ -17,7 +18,7 @@ public sealed partial class SceneEditorPage
     private readonly UISettings _panelUiSettings = new();
     private readonly RectangleGeometry _panelClip = new();
     private PanelTransition[] _panelTransitions = [];
-    private bool _panelRendering;
+    private RenderingSubscription? _panelRendering;
     private long _panelAnimationTimestamp;
 
     private void InitializePanelAnimations()
@@ -69,11 +70,10 @@ public sealed partial class SceneEditorPage
         UpdatePanelViewport();
         if (_panelTransitions.Any(transition => transition.IsAnimating))
         {
-            if (!_panelRendering)
+            if (_panelRendering == null)
             {
-                _panelRendering = true;
                 _panelAnimationTimestamp = now;
-                CompositionTarget.Rendering += OnPanelRendering;
+                _panelRendering = new RenderingSubscription(OnPanelRendering);
             }
         }
         else
@@ -94,7 +94,7 @@ public sealed partial class SceneEditorPage
 
     private void AdvancePanelAnimations(long now)
     {
-        if (!_panelRendering)
+        if (_panelRendering == null)
         {
             return;
         }
@@ -128,8 +128,8 @@ public sealed partial class SceneEditorPage
 
     private void StopPanelRendering()
     {
-        CompositionTarget.Rendering -= OnPanelRendering;
-        _panelRendering = false;
+        _panelRendering?.Dispose();
+        _panelRendering = null;
     }
 
     private void StopPanelAnimations()

@@ -1,3 +1,13 @@
+namespace OhMyLockScreen.Shared.Controls.UI
+{
+    // These portable controls have no XAML apartment. RenderingPreview exercises the real shutdown hooks.
+    internal static class SecondaryViewShutdown
+    {
+        internal static bool TryAttach(FeatureHost.FeatureAttacher attacher) => true;
+        internal static void Detach(FeatureHost.FeatureAttacher attacher) { }
+    }
+}
+
 namespace Windows.UI.Xaml.Media
 {
     public static class CompositionTarget
@@ -590,7 +600,7 @@ namespace Windows.UI.Xaml.Media
 // The portable harness checks icon metadata and source ownership, not font rendering.
 namespace FluentIcons.Uwp
 {
-    public sealed class FluentIconSource : Windows.UI.Xaml.Controls.FontIconSource
+    public class FluentIconSource : Windows.UI.Xaml.Controls.FontIconSource
     {
         public FluentIcons.Common.Icon Icon
         {
@@ -601,9 +611,10 @@ namespace FluentIcons.Uwp
             get; set;
         }
 
-        public FluentIconSource()
-        {
-            FontFamily = new Windows.UI.Xaml.Media.FontFamily("ms-appx:///FluentIcons.Uwp/Assets/FluentSystemIcons-Size20.otf#Fluent System Icons Size20");
-        }
+        public FluentIcons.Common.IconVariant IconVariant { get; set; }
+        protected virtual Windows.UI.Xaml.Media.FontFamily IconFont =>
+            new("ms-appx:///FluentIcons.Uwp/Assets/FluentSystemIcons-Size20.otf#Fluent System Icons Size20");
+
+        public FluentIconSource() => FontFamily = IconFont;
     }
 }

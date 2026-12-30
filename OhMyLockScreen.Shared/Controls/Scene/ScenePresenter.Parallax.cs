@@ -3,6 +3,7 @@ using OhMyLockScreen.Core;
 using OhMyLockScreen.Shared.Abstractions.Services.Sensors;
 using OhMyLockScreen.Shared.Helpers.UI;
 using OhMyLockScreen.Shared.Models.Scene;
+using OhMyLockScreen.VideoSurface;
 using Windows.Foundation;
 using Windows.UI.Composition;
 using Windows.UI.Core;
@@ -10,7 +11,6 @@ using Windows.UI.Xaml;
 using Windows.UI.Xaml.Hosting;
 using Windows.UI.Xaml.Input;
 using Windows.UI.Xaml.Media.Media3D;
-using CompositionTarget = Windows.UI.Xaml.Media.CompositionTarget;
 
 namespace OhMyLockScreen.Shared.Controls.Scene;
 
@@ -79,7 +79,7 @@ public sealed partial class ScenePresenter : ISceneParallax3DHost
     private double _parallaxMultiplier = 1;
     private TimeProvider _parallaxClock = TimeProvider.System;
     private bool _isParallaxFrozen;
-    private bool _renderingRotation;
+    private RenderingSubscription? _rotationRendering;
     private bool _isUnlockAnimatingMultiplier;
     private double _multiplierUnlockStart = 1;
     private long _multiplierUnlockStartTimestamp;
@@ -956,19 +956,14 @@ public sealed partial class ScenePresenter : ISceneParallax3DHost
 
     private void SetRotationRendering(bool enabled)
     {
-        if (_renderingRotation == enabled)
-        {
-            return;
-        }
-
-        _renderingRotation = enabled;
         if (enabled)
         {
-            CompositionTarget.Rendering += OnRotationRendering;
+            _rotationRendering ??= new RenderingSubscription(OnRotationRendering);
         }
         else
         {
-            CompositionTarget.Rendering -= OnRotationRendering;
+            _rotationRendering?.Dispose();
+            _rotationRendering = null;
         }
     }
 

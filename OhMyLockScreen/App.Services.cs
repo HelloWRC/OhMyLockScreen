@@ -190,7 +190,7 @@ public sealed partial class App
         services.AddSettingsPage<PluginsSettingsPage>();
     }
 
-    private static void ConfigureServices(IServiceCollection services, IDesktopClientRpc? desktop, bool screenSaver)
+    internal static void ConfigureServices(IServiceCollection services, IDesktopClientRpc? desktop, bool screenSaver)
     {
         services.AddWeatherIconTemplate(WeatherIconIds.Lucide, "Lucide（默认）", "LucideWeatherIconTemplate");
         services.AddWeatherIconTemplate(WeatherIconIds.FluentDesign, "Fluent Design", "FluentDesignWeatherIconTemplate");

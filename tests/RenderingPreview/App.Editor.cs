@@ -1,0 +1,200 @@
+using System.Reflection;
+using CommunityToolkit.WinUI;
+using OhMyLockScreen;
+using OhMyLockScreen.Controls.Editor;
+using OhMyLockScreen.Controls.SceneManager;
+using OhMyLockScreen.Core;
+using OhMyLockScreen.Services;
+using OhMyLockScreen.Abstractions.Services.Mcp;
+using OhMyLockScreen.Shared.Abstractions.Services.Scene;
+using OhMyLockScreen.Shared.Controls.UI;
+using OhMyLockScreen.ViewModels;
+using OhMyLockScreen.Views;
+using Windows.UI.Xaml;
+using Windows.UI.Xaml.Automation.Peers;
+using Windows.UI.Xaml.Automation.Provider;
+using Windows.UI.Xaml.Controls;
+using Windows.UI.Xaml.Hosting;
+using Windows.UI.Xaml.Media;
+using Windows.UI.Xaml.Media.Animation;
+using Windows.UI.Xaml.Shapes;
+
+namespace RenderingPreview;
+
+public sealed partial class App
+{
+    private static async Task VerifyEditorAsync(Func<Task>? reopenWindow)
+    {
+        var window = Window.Current;
+        var dispatcher = window.Dispatcher;
+        var previous = window.Content;
+        var frame = LoadTemplate<Frame>("Editor");
+        var updates = new HashSet<DependencyProperty>();
+        var cleanups = new List<Action>();
+        var wrongThread = false;
+        var closeWithEditorOpen = false;
+        window.Content = new WindowToastHost(window, frame);
+        try
+        {
+            Require(frame.Navigate(typeof(SceneManagerPage)), "open manager");
+            var manager = (SceneManagerPage)frame.Content;
+            var repeater = (Microsoft.UI.Xaml.Controls.ItemsRepeater)manager.FindName("ScenesRepeater");
+            ScenePreviewCard? Card() => repeater.TryGetElement(0) as ScenePreviewCard;
+            bool Ready() => Card() is { IsLoaded: true, Item.IsLoading: false } card
+                && ElementCompositionPreview.GetElementVisual(card).ImplicitAnimations?.ContainsKey("Offset") == true;
+            await WaitUntilAsync(Ready, "manager entrance");
+            var scenes = IAppHost.GetRequiredService<ISceneService>();
+            var saved = scenes.Load(Card()!.Item!.Id);
+            saved.Description = Guid.NewGuid().ToString();
+            scenes.QueueSave(saved);
+            await Task.Run(scenes.FlushPending);
+            await WaitUntilAsync(() => Ready() && Card()!.Item!.Description == saved.Description, "manager background save");
+            Log("Scene manager refreshed and armed offsets");
+            async Task OpenEditorAsync()
+            {
+                var edit = (Button)Card()!.FindName("EditButton");
+                ((IInvokeProvider)new ButtonAutomationPeer(edit).GetPattern(PatternInterface.Invoke)).Invoke();
+                await WaitUntilAsync(() => frame.Content is SceneEditorPage { IsLoaded: true }, "open from edit button");
+            }
+            await OpenEditorAsync();
+            var editor = (SceneEditorPage)frame.Content;
+            var model = editor.ViewModel;
+            var dock = (EditorDockHost)editor.FindName("ComponentPanels");
+            var viewport = (Grid)editor.FindName("SceneViewport");
+            var transform = (CompositeTransform)((Grid)editor.FindName("CanvasStage")).RenderTransform;
+            var outline = (Polygon)editor.FindName("SelectionOutline");
+            bool Panels() => Subscribed(editor, "_panelRendering");
+            bool Outlines() => Subscribed(editor, "_outlineRendering");
+            bool Zoom() => Subscribed(editor, "_viewportRendering");
+            bool Layout() => Subscribed(dock, "_layoutRendering");
+
+            await WaitUntilAsync(() => editor.IsLoaded && model.Scene != null && !Panels(), "editor home");
+            var scene = model.Scene!;
+            scene.Description = Guid.NewGuid().ToString();
+            scenes.QueueSave(scene);
+            model.RefreshSaveStatus();
+            var pending = model.SaveStatus;
+            await Task.Run(scenes.FlushPending);
+            await WaitUntilAsync(() => model.SaveStatus != pending && !scenes.HasPendingChanges(scene.SceneId),
+                "background save updates editor");
+            var session = IAppHost.GetRequiredService<ISceneEditorSessionService>();
+            Require(await Task.Run(() => session.RunOnDesktopUiAsync(() => dispatcher.HasThreadAccess)),
+                "editor session dispatch from worker");
+            Log("Editor background save and session dispatch");
+            var captureHost = (Panel)editor.FindName("CaptureHost");
+            var screenshot = Task.Run(() => session.CaptureScreenshotAsync(null, 320, 180));
+            await WaitUntilAsync(() => captureHost.Children.Count > 0, "MCP screenshot started");
+            var button = editor.FindDescendants().OfType<Button>().Single(item =>
+                item.Content is StackPanel panel && panel.Children.OfType<TextBlock>().Any(label => label.Text == "16:9 截图"));
+            ((IInvokeProvider)new ButtonAutomationPeer(button).GetPattern(PatternInterface.Invoke)).Invoke();
+            await WaitUntilAsync(() => model.IsCapturingPreview, "manual screenshot started");
+            Require((await screenshot).PngBytes.Length > 0, "MCP screenshot returned PNG");
+            await WaitUntilAsync(() => !model.IsCapturingPreview && scene.PreviewImageBlobId != null
+                && captureHost.Children.Count == 0, "manual screenshot completed");
+            Log("MCP and manual screenshots");
+            Observe(viewport, FrameworkElement.MarginProperty);
+            Observe(outline, Polygon.PointsProperty);
+            Observe(transform, CompositeTransform.ScaleXProperty);
+            Observe((ColumnDefinition)dock.FindName("LeftColumn"), ColumnDefinition.WidthProperty);
+            ((Pivot)editor.FindName("EditorNavigation")).SelectedIndex = (int)SceneEditorTab.Components;
+            await WaitUntilAsync(() => model.ShowComponents && Panels(), "editor panel rendering");
+            await WaitUntilAsync(() => !Panels() && dock.IsLoaded && viewport.Margin.Right > 48, "editor panels settled");
+
+            var layer = scene.Layers.First(item => item.IsVisible);
+            model.Select(layer);
+            Require(Outlines(), "editor outline scheduled");
+            model.Select(scene);
+            model.Select(layer);
+            await WaitUntilAsync(() => !Outlines() && model.ShowSelection && outline.Points.Count == 4,
+                "editor replacement selection outlined");
+
+            model.SelectScreenResolution();
+            model.SelectZoomPreset(1.25, animate: true);
+            Require(Zoom(), "editor zoom scheduled");
+            model.SelectZoomPreset(1.5, animate: true);
+            await WaitUntilAsync(() => !Zoom() && transform.ScaleX == 1.5,
+                "editor replacement zoom settled");
+
+            if (reopenWindow != null)
+            {
+                await reopenWindow();
+                Require(frame.Content == editor && model.ShowComponents && dispatcher.HasThreadAccess,
+                    "Same editor and UI dispatcher after reopening");
+            }
+
+            var inspector = ((EditorDockPane)dock.FindName("RightTop")).Item!;
+            var left = (Grid)dock.FindName("LeftArea");
+            dock.Maximize(inspector);
+            Require(Layout(), "dock animation scheduled");
+            dock.Maximize(inspector);
+            Require(!Layout(), "dock animation canceled before first frame");
+            dock.Maximize(inspector);
+            await WaitUntilAsync(() => !Layout() && left.Visibility == Visibility.Collapsed, "dock maximized");
+            dock.Maximize(inspector);
+            await WaitUntilAsync(() => !Layout() && left.Visibility == Visibility.Visible && viewport.ActualWidth > 0,
+                "dock restored");
+
+            model.Select(scene);
+            model.SelectZoomPreset(2, animate: true);
+            dock.Maximize(inspector);
+            Require(Outlines() && Zoom() && Layout(), "editor work pending before navigation");
+            var interrupted = session.CaptureScreenshotAsync(null, 320, 180);
+            var unloaded = false;
+            editor.Unloaded += (_, _) => unloaded = true;
+            frame.GoBack(new SuppressNavigationTransitionInfo());
+            await WaitUntilAsync(() => unloaded && !dock.IsLoaded, "editor unloaded");
+            try
+            {
+                await interrupted;
+                throw new InvalidOperationException("Pending screenshot survived editor unload");
+            }
+            catch (OperationCanceledException)
+            {
+                Require(captureHost.Children.Count == 0, "release screenshot on navigation");
+            }
+            Require(!Panels() && !Outlines() && !Zoom() && !Layout(),
+                $"editor released subscriptions (panel={Panels()}, outline={Outlines()}, zoom={Zoom()}, dock={Layout()})");
+            Require(!wrongThread && updates.Count == 4, "editor frames updated XAML on the owning dispatcher");
+            await WaitUntilAsync(() => frame.Content == manager && Ready(), "cached manager re-entry");
+            await OpenEditorAsync();
+            await WaitUntilAsync(() => !manager.IsLoaded && !Panels(), "editor reopened and settled");
+            DesktopNavigation.LeaveEditor(frame, scenes);
+            await WaitUntilAsync(() => frame.Content == manager && !editor.IsLoaded, "normal editor return");
+            await WaitUntilAsync(Ready, "offset armed on normal return");
+            await OpenEditorAsync();
+            await WaitUntilAsync(() => !manager.IsLoaded && !Panels(), "second editor settled");
+            Log("Reopened from the scene card after normal Back");
+            if (reopenWindow != null)
+            {
+                closeWithEditorOpen = true;
+                return;
+            }
+            DesktopNavigation.LeaveEditor(frame, scenes);
+            await WaitUntilAsync(() => frame.Content == manager && Ready() && !editor.IsLoaded, "second editor return");
+            window.Content = previous;
+            await WaitUntilAsync(() => !manager.IsLoaded, "manager unloaded");
+        }
+        finally
+        {
+            foreach (var cleanup in cleanups) cleanup();
+            if (!closeWithEditorOpen) window.Content = previous;
+        }
+
+        void Observe(DependencyObject target, DependencyProperty property)
+        {
+            var token = target.RegisterPropertyChangedCallback(property, (_, _) =>
+            {
+                wrongThread |= !dispatcher.HasThreadAccess;
+                updates.Add(property);
+            });
+            cleanups.Add(() => target.UnregisterPropertyChangedCallback(property, token));
+        }
+
+        static bool Subscribed(object owner, string name)
+        {
+            var field = owner.GetType().GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)
+                ?? throw new MissingFieldException(owner.GetType().Name, name);
+            return field.GetValue(owner) != null;
+        }
+    }
+}

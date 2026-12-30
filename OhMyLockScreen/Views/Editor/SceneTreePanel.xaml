@@ -4,7 +4,7 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:controls="using:OhMyLockScreen.Shared.Abstractions.Controls"
     xmlns:editor="using:OhMyLockScreen.Controls.Editor"
-    xmlns:icons="using:FluentIcons.Uwp"
+    xmlns:ui="using:OhMyLockScreen.Shared.Controls.UI"
     xmlns:muxc="using:Microsoft.UI.Xaml.Controls"
     xmlns:vm="using:OhMyLockScreen.ViewModels">
     <controls:EditorPanelPageBase.Resources>
@@ -16,7 +16,7 @@
             ToolTipService.ToolTip="添加图层"
             AutomationProperties.Name="添加图层"
             Click="OnAddLayerClick">
-            <icons:FluentIcon Icon="Add" FontSize="16" />
+            <ui:ViewFluentIcon Icon="Add" FontSize="16" />
         </Button>
     </controls:EditorPanelPageBase.HeaderActions>
     <Grid Margin="10,2">
@@ -88,7 +88,7 @@
                                 DoubleTapped="OnTreeActionDoubleTapped"
                                 ToolTipService.ToolTip="{x:Bind LockToolTip, Mode=OneWay}"
                                 AutomationProperties.Name="{x:Bind LockToolTip, Mode=OneWay}">
-                                <icons:FluentIcon
+                                <ui:ViewFluentIcon
                                     Icon="{x:Bind LockIcon, Mode=OneWay}"
                                     FontSize="14" />
                             </ToggleButton>
@@ -105,7 +105,7 @@
                                 DoubleTapped="OnTreeActionDoubleTapped"
                                 ToolTipService.ToolTip="{x:Bind VisibilityToolTip, Mode=OneWay}"
                                 AutomationProperties.Name="{x:Bind VisibilityToolTip, Mode=OneWay}">
-                                <icons:FluentIcon
+                                <ui:ViewFluentIcon
                                     Icon="{x:Bind VisibilityIcon, Mode=OneWay}"
                                     FontSize="14" />
                             </ToggleButton>

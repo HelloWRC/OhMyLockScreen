@@ -4,7 +4,7 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-    xmlns:icons="using:FluentIcons.Uwp"
+    xmlns:ui="using:OhMyLockScreen.Shared.Controls.UI"
     xmlns:toolkit="using:CommunityToolkit.WinUI.Controls"
     xmlns:manager="using:OhMyLockScreen.Controls.SceneManager"
     mc:Ignorable="d"
@@ -25,56 +25,56 @@
                 Text="设为锁屏"
                 Click="OnSetActiveClick">
                 <MenuFlyoutItem.Icon>
-                    <icons:FluentIcon Icon="SelectAllOn" />
+                    <ui:ViewFluentIcon Icon="SelectAllOn" />
                 </MenuFlyoutItem.Icon>
             </MenuFlyoutItem>
             <MenuFlyoutItem
                 Text="编辑…"
                 Click="OnEditClick">
                 <MenuFlyoutItem.Icon>
-                    <icons:FluentIcon Icon="Edit" />
+                    <ui:ViewFluentIcon Icon="Edit" />
                 </MenuFlyoutItem.Icon>
             </MenuFlyoutItem>
             <MenuFlyoutItem
                 Text="预览"
                 Click="OnPreviewClick">
                 <MenuFlyoutItem.Icon>
-                    <icons:FluentIcon Icon="Play" />
+                    <ui:ViewFluentIcon Icon="Play" />
                 </MenuFlyoutItem.Icon>
             </MenuFlyoutItem>
             <MenuFlyoutItem
                 Text="在桌面窗口中打开"
                 Click="OnDesktopClick">
                 <MenuFlyoutItem.Icon>
-                    <icons:FluentIcon Icon="Open" />
+                    <ui:ViewFluentIcon Icon="Open" />
                 </MenuFlyoutItem.Icon>
             </MenuFlyoutItem>
             <MenuFlyoutItem
                 Text="导出"
                 Click="OnExportClick">
                 <MenuFlyoutItem.Icon>
-                    <icons:FluentIcon Icon="ArrowExport" />
+                    <ui:ViewFluentIcon Icon="ArrowExport" />
                 </MenuFlyoutItem.Icon>
             </MenuFlyoutItem>
             <MenuFlyoutItem
                 Text="复制"
                 Click="OnDuplicateClick">
                 <MenuFlyoutItem.Icon>
-                    <icons:FluentIcon Icon="CopyAdd" />
+                    <ui:ViewFluentIcon Icon="CopyAdd" />
                 </MenuFlyoutItem.Icon>
             </MenuFlyoutItem>
             <MenuFlyoutItem
                 Text="打开文件夹…"
                 Click="OnOpenFolderClick">
                 <MenuFlyoutItem.Icon>
-                    <icons:FluentIcon Icon="FolderOpen" />
+                    <ui:ViewFluentIcon Icon="FolderOpen" />
                 </MenuFlyoutItem.Icon>
             </MenuFlyoutItem>
             <MenuFlyoutItem
                 Text="重命名"
                 Click="OnRenameClick">
                 <MenuFlyoutItem.Icon>
-                    <icons:FluentIcon Icon="Rename" />
+                    <ui:ViewFluentIcon Icon="Rename" />
                 </MenuFlyoutItem.Icon>
             </MenuFlyoutItem>
             <MenuFlyoutItem
@@ -82,7 +82,7 @@
                 Text="删除"
                 Click="OnDeleteClick">
                 <MenuFlyoutItem.Icon>
-                    <icons:FluentIcon Icon="Delete" />
+                    <ui:ViewFluentIcon Icon="Delete" />
                 </MenuFlyoutItem.Icon>
             </MenuFlyoutItem>
         </MenuFlyout>
@@ -171,7 +171,7 @@
                                 <ColumnDefinition Width="Auto" />
                                 <ColumnDefinition Width="*" />
                             </Grid.ColumnDefinitions>
-                            <icons:FluentIcon
+                            <ui:ViewFluentIcon
                                 Icon="Person"
                                 FontSize="16"
                                 VerticalAlignment="Center"
@@ -195,7 +195,7 @@
                                 <ColumnDefinition Width="Auto" />
                                 <ColumnDefinition Width="*" />
                             </Grid.ColumnDefinitions>
-                            <icons:FluentIcon
+                            <ui:ViewFluentIcon
                                 Icon="Scales"
                                 FontSize="16"
                                 VerticalAlignment="Center"
@@ -226,7 +226,7 @@
                             AutomationProperties.Name="编辑场景"
                             Tapped="OnActionButtonTapped"
                             Click="OnEditClick">
-                            <icons:FluentIcon
+                            <ui:ViewFluentIcon
                                 Icon="Edit"
                                 FontSize="20" />
                         </Button>
@@ -239,7 +239,7 @@
                             AutomationProperties.Name="预览场景"
                             Tapped="OnActionButtonTapped"
                             Click="OnPreviewClick">
-                            <icons:FluentIcon
+                            <ui:ViewFluentIcon
                                 Icon="Play"
                                 FontSize="20" />
                         </Button>
@@ -252,7 +252,7 @@
                             AutomationProperties.Name="更多选项"
                             Tapped="OnActionButtonTapped"
                             Click="OnMoreButtonClick">
-                            <icons:FluentIcon
+                            <ui:ViewFluentIcon
                                 Icon="MoreHorizontal"
                                 FontSize="20" />
                         </Button>
@@ -278,7 +278,7 @@
                         BorderThickness="1"
                         Visibility="{x:Bind Item.HasAssignedMonitorBadge, Mode=OneWay, Converter={StaticResource BooleanVisibilityConverter}, FallbackValue=Collapsed}">
                         <StackPanel Orientation="Horizontal" Spacing="4">
-                            <icons:FluentIcon
+                            <ui:ViewFluentIcon
                                 Icon="Desktop"
                                 FontSize="12"
                                 VerticalAlignment="Center"

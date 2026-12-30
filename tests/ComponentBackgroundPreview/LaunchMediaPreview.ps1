@@ -1,24 +1,26 @@
 param(
-    [ValidateSet('media', 'system-status', 'spectrum', 'scene-blobs', 'auto-preview', 'webview2', 'webview2-missing-runtime', 'acrylic-foreground', 'ruleset', 'clock-flash', 'countdown', 'shadow', 'opacity', 'stroke', 'scene-list-motion', 'scene-preview-card', 'parallax', 'transform3d', 'static-background', 'theme', 'theme-light-cold-start', 'toast')]
+    [ValidateSet('media', 'system-status', 'spectrum', 'scene-blobs', 'auto-preview', 'webview2', 'webview2-missing-runtime', 'acrylic-foreground', 'ruleset', 'clock-flash', 'countdown', 'shadow', 'opacity', 'stroke', 'scene-list-motion', 'scene-preview-card', 'parallax', 'transform3d', 'static-background', 'theme', 'theme-light-cold-start', 'toast', 'rendering', 'rendering-user')]
     [string]$Scenario = 'media'
 )
 
 $ErrorActionPreference = 'Stop'
 
 # Activate only the isolated test package. This package has no lock-screen extension.
-$previewLayout = Join-Path $PSScriptRoot 'bin\x64\Debug\net10.0-windows10.0.26100.0\win-x64'
+$project = if ($Scenario -in 'rendering', 'rendering-user') { 'RenderingPreview' } else { 'ComponentBackgroundPreview' }
+$packageName = if ($Scenario -in 'rendering', 'rendering-user') { 'dev.hellowrc.OhMyLockScreen.RenderingPreview' } else { 'dev.hellowrc.OhMyLockScreen.BackgroundPreview' }
+$previewLayout = Join-Path (Split-Path $PSScriptRoot) "$project\bin\x64\Debug\net10.0-windows10.0.26100.0\win-x64"
 $previewManifest = Join-Path $previewLayout 'AppxManifest.xml'
 if (-not (Test-Path -LiteralPath $previewManifest)) {
-    throw 'Build ComponentBackgroundPreview for Debug/x64 before launching it.'
+    throw "Build $project for Debug/x64 before launching it."
 }
 
-$previewPackage = Get-AppxPackage -Name 'dev.hellowrc.OhMyLockScreen.BackgroundPreview'
+$previewPackage = Get-AppxPackage -Name $packageName
 [xml]$layoutManifest = Get-Content -LiteralPath $previewManifest -Raw
 $layoutVersion = [version]$layoutManifest.Package.Identity.Version
 # Extension/capability changes use a higher package version; ordinary rebuilds reuse registration.
 if (-not $previewPackage -or $previewPackage.InstallLocation -ne $previewLayout -or [version]$previewPackage.Version -lt $layoutVersion) {
     Add-AppxPackage -Register $previewManifest -ForceApplicationShutdown
-    $previewPackage = Get-AppxPackage -Name 'dev.hellowrc.OhMyLockScreen.BackgroundPreview'
+    $previewPackage = Get-AppxPackage -Name $packageName
 }
 
 if (-not ('MediaPreviewActivation' -as [type])) {

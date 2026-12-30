@@ -1,12 +1,12 @@
 using System.Numerics;
 using System.Runtime.Versioning;
 using Microsoft.UI.Xaml.Controls;
+using OhMyLockScreen.VideoSurface;
 using Windows.UI.Composition;
 using Windows.UI.Core;
 using Windows.UI.ViewManagement;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Hosting;
-using Windows.UI.Xaml.Media;
 
 namespace OhMyLockScreen.Helpers.UI;
 
@@ -33,7 +33,7 @@ public sealed class SceneListMotionController(ItemsRepeater repeater)
     private int _entranceBatchToken;
     private bool _attached;
     private bool _layoutHooked;
-    private bool _renderingHooked;
+    private RenderingSubscription? _rendering;
     private bool _uiSettingsHooked;
     private bool _entranceWaitingForLayout;
 
@@ -92,6 +92,7 @@ public sealed class SceneListMotionController(ItemsRepeater repeater)
         _attached = false;
         _dispatcher = null;
         _entranceWaitingForLayout = false;
+        UpdateHooks();
 
         if (_uiSettingsHooked && OperatingSystem.IsWindowsVersionAtLeast(10, 0, 19041))
         {
@@ -102,7 +103,6 @@ public sealed class SceneListMotionController(ItemsRepeater repeater)
         _repeater.ElementPrepared -= OnElementPrepared;
         _repeater.ElementClearing -= OnElementClearing;
         ResetAllTrackedAndRealizedElements();
-        UpdateHooks();
     }
 
     private void OnElementPrepared(ItemsRepeater sender, ItemsRepeaterElementPreparedEventArgs args)
@@ -414,18 +414,14 @@ public sealed class SceneListMotionController(ItemsRepeater repeater)
         }
 
         var needRendering = _attached && (_pendingEntrance.Count > 0 || _pendingOffsetArming.Count > 0);
-        if (needRendering != _renderingHooked)
+        if (needRendering)
         {
-            if (needRendering)
-            {
-                Windows.UI.Xaml.Media.CompositionTarget.Rendering += OnRendering;
-            }
-            else
-            {
-                Windows.UI.Xaml.Media.CompositionTarget.Rendering -= OnRendering;
-            }
-
-            _renderingHooked = needRendering;
+            _rendering ??= new RenderingSubscription(OnRendering);
+        }
+        else
+        {
+            _rendering?.Dispose();
+            _rendering = null;
         }
     }
 

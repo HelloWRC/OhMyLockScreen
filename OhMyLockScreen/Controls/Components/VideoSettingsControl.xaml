@@ -2,7 +2,6 @@
     x:Class="OhMyLockScreen.Controls.Components.VideoSettingsControl"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    xmlns:icons="using:FluentIcons.Uwp"
     xmlns:local="using:OhMyLockScreen.Controls.Components"
     xmlns:ui="using:OhMyLockScreen.Shared.Controls.UI"
     Loaded="OnLoaded"
@@ -27,7 +26,7 @@
                     Visibility="Collapsed"
                     ToolTipService.ToolTip="清除已选视频"
                     AutomationProperties.Name="清除已选视频">
-                    <icons:FluentIcon Icon="Dismiss" FontSize="12" />
+                    <ui:ViewFluentIcon Icon="Dismiss" FontSize="12" />
                 </Button>
             </Grid>
             <TextBlock

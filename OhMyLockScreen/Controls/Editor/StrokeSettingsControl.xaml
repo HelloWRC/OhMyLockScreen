@@ -5,7 +5,6 @@
     xmlns:local="using:OhMyLockScreen.Controls.Editor"
     xmlns:muxc="using:Microsoft.UI.Xaml.Controls"
     xmlns:ui="using:OhMyLockScreen.Shared.Controls.UI"
-    xmlns:icons="using:FluentIcons.Uwp"
     Loaded="OnLoaded"
     Unloaded="OnUnloaded">
     <local:StrokeSettingsControlBase.Resources>
@@ -53,7 +52,7 @@
                             Command="{x:Bind Values.ResetCommand, Mode=OneWay}"
                             ToolTipService.ToolTip="重置描边"
                             AutomationProperties.Name="重置描边">
-                            <icons:FluentIcon
+                            <ui:ViewFluentIcon
                                 Icon="ArrowReset"
                                 FontSize="14" />
                         </Button>

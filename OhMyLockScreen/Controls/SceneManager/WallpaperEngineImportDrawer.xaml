@@ -3,7 +3,6 @@
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:muxc="using:Microsoft.UI.Xaml.Controls"
-    xmlns:icons="using:FluentIcons.Uwp"
     xmlns:ui="using:OhMyLockScreen.Shared.Controls.UI"
     xmlns:manager="using:OhMyLockScreen.Controls.SceneManager"
     MaxWidth="782"
@@ -51,7 +50,7 @@
                     IsHitTestVisible="False">
                     <manager:PreviewCardSurface.Preview>
                         <Grid Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
-                            <icons:FluentIcon Icon="Image" FontSize="32" Opacity="0.6" />
+                            <ui:ViewFluentIcon Icon="Image" FontSize="32" Opacity="0.6" />
                             <Image Source="{x:Bind Preview}" Stretch="UniformToFill" />
                         </Grid>
                     </manager:PreviewCardSurface.Preview>
@@ -62,7 +61,7 @@
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
-                            <icons:FluentIcon Icon="Person" FontSize="14" />
+                            <ui:ViewFluentIcon Icon="Person" FontSize="14" />
                             <TextBlock Grid.Column="1" Text="{x:Bind Author}" FontSize="12" TextTrimming="CharacterEllipsis" />
                             <TextBlock Grid.Column="2" Text="{x:Bind KindLabel}" FontSize="12" />
                         </Grid>
@@ -117,7 +116,7 @@
                 ToolTipService.ToolTip="选择文件夹"
                 AutomationProperties.Name="选择文件夹"
                 Style="{StaticResource EditorToolbarIconButtonStyle}">
-                <icons:FluentIcon Icon="FolderOpen" FontSize="16" />
+                <ui:ViewFluentIcon Icon="FolderOpen" FontSize="16" />
             </Button>
             <Button
                 Grid.Column="2"
@@ -125,7 +124,7 @@
                 ToolTipService.ToolTip="关闭"
                 AutomationProperties.Name="关闭"
                 Style="{StaticResource EditorToolbarIconButtonStyle}">
-                <icons:FluentIcon Icon="Dismiss" FontSize="16" />
+                <ui:ViewFluentIcon Icon="Dismiss" FontSize="16" />
             </Button>
         </Grid>
         <Grid Grid.Row="1" Margin="0,16,0,12" ColumnSpacing="4">
@@ -141,7 +140,7 @@
                     PlaceholderText="筛选…"
                     AutomationProperties.Name="筛选壁纸"
                     TextChanged="OnFilterTextChanged" />
-                <icons:FluentIcon Icon="Search" FontSize="16" HorizontalAlignment="Left" Margin="16,0" IsHitTestVisible="False" />
+                <ui:ViewFluentIcon Icon="Search" FontSize="16" HorizontalAlignment="Left" Margin="16,0" IsHitTestVisible="False" />
             </Grid>
             <ToggleButton
                 x:Name="VideoFilter"
@@ -160,7 +159,7 @@
         </Grid>
         <Grid Grid.Row="2">
             <ScrollViewer Margin="0,-4,0,0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                <muxc:ItemsRepeater x:Name="Cards" Margin="0,4,0,0">
+                <muxc:ItemsRepeater x:Name="Cards" Margin="0,4,0,0" ui:SecondaryViewShutdown.Track="True">
                     <muxc:ItemsRepeater.Layout>
                         <muxc:UniformGridLayout
                             MinItemWidth="180"
@@ -190,7 +189,7 @@
             <StackPanel Orientation="Horizontal" Spacing="4">
                 <CheckBox x:Name="DefaultComponentsCheckBox" Content="在导入后的场景添加默认组件" IsChecked="True" />
                 <Button Style="{StaticResource EditorToolbarIconButtonStyle}" AutomationProperties.Name="默认组件说明">
-                    <icons:FluentIcon Icon="QuestionCircle" FontSize="16" />
+                    <ui:ViewFluentIcon Icon="QuestionCircle" FontSize="16" />
                     <Button.Flyout>
                         <Flyout>
                             <TextBlock Text="取消勾选后，场景中只保留导入的壁纸。" TextWrapping="Wrap" />

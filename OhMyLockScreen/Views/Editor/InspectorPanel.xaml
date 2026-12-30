@@ -4,7 +4,6 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:controls="using:OhMyLockScreen.Shared.Abstractions.Controls"
     xmlns:editor="using:OhMyLockScreen.Controls.Editor"
-    xmlns:icons="using:FluentIcons.Uwp"
     xmlns:muxc="using:Microsoft.UI.Xaml.Controls"
     xmlns:ui="using:OhMyLockScreen.Shared.Controls.UI"
     xmlns:vm="using:OhMyLockScreen.ViewModels"
@@ -103,15 +102,15 @@
                                 <ColumnDefinition Width="12" />
                                 <ColumnDefinition Width="*" />
                             </Grid.ColumnDefinitions>
-                            <icons:FluentIcon
+                            <ui:ViewFluentIcon
                                 Icon="ChevronRight"
                                 FontSize="12"
                                 RenderTransformOrigin="0.5,0.5"
                                 Visibility="{Binding CanExpand, Converter={StaticResource BooleanVisibilityConverter}}">
-                                <icons:FluentIcon.RenderTransform>
+                                <ui:ViewFluentIcon.RenderTransform>
                                     <RotateTransform x:Name="ChevronRotation" />
-                                </icons:FluentIcon.RenderTransform>
-                            </icons:FluentIcon>
+                                </ui:ViewFluentIcon.RenderTransform>
+                            </ui:ViewFluentIcon>
                             <TextBlock
                                 Grid.Column="1"
                                 Text="{Binding Title}"
@@ -128,7 +127,7 @@
                         Command="{Binding ToggleEnabledCommand}"
                         ToolTipService.ToolTip="{Binding ToggleEnabledToolTip}"
                         AutomationProperties.Name="{Binding ToggleEnabledToolTip}">
-                        <icons:FluentIcon Icon="{Binding ToggleEnabledIcon}" FontSize="14" />
+                        <ui:ViewFluentIcon Icon="{Binding ToggleEnabledIcon}" FontSize="14" />
                     </Button>
                     <Button
                         Grid.Column="2"
@@ -136,7 +135,7 @@
                         Command="{Binding RemoveCommand}"
                         ToolTipService.ToolTip="移除特性"
                         AutomationProperties.Name="移除特性">
-                        <icons:FluentIcon Icon="Dismiss" FontSize="12" />
+                        <ui:ViewFluentIcon Icon="Dismiss" FontSize="12" />
                     </Button>
                 </Grid>
                 <!-- WinUI 通过这两个模板部件裁剪内容并更新 TemplateSettings.NegativeContentHeight。 -->
@@ -179,7 +178,7 @@
                 ItemTemplateSelector="{StaticResource InspectorEditorTemplateSelector}" />
             <Button HorizontalAlignment="Stretch" Margin="0,10,0,0">
                 <StackPanel Orientation="Horizontal" Spacing="8">
-                    <icons:FluentIcon Icon="Add" FontSize="16" />
+                    <ui:ViewFluentIcon Icon="Add" FontSize="16" />
                     <TextBlock Text="添加特性" />
                 </StackPanel>
                 <Button.Flyout>

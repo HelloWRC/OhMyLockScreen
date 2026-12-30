@@ -69,6 +69,7 @@
     <Compile Include="../../OhMyLockScreen/Controls/Weather/WeatherPresentation.cs" Link="Controls/Weather/WeatherPresentation.cs" />
     <Compile Include="../../OhMyLockScreen/Controls/Components/WeatherComponent.cs" Link="Controls/Components/WeatherComponent.cs" />
     <Compile Include="../../OhMyLockScreen/Models/Settings.cs" Link="Models/Settings.cs" />
+    <Compile Include="../../OhMyLockScreen/Models/Editor/EditorDockLayout.cs" Link="Models/Editor/EditorDockLayout.cs" />
     <Compile Include="../../OhMyLockScreen/Models/Display/DisplayModels.cs" Link="Models/Display/DisplayModels.cs" />
     <Compile Include="../../OhMyLockScreen/Services/FontCatalogService.cs" Link="Services/FontCatalogService.cs" />
     <Compile Include="../../OhMyLockScreen/Services/FeatureHost/FeatureService.cs" Link="Services/FeatureService.cs" />

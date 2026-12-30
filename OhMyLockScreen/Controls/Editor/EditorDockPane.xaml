@@ -2,7 +2,7 @@
     x:Class="OhMyLockScreen.Controls.Editor.EditorDockPane"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    xmlns:icons="using:FluentIcons.Uwp"
+    xmlns:ui="using:OhMyLockScreen.Shared.Controls.UI"
     xmlns:muxc="using:Microsoft.UI.Xaml.Controls"
     HorizontalContentAlignment="Stretch"
     VerticalContentAlignment="Stretch"
@@ -72,7 +72,7 @@
                     Style="{StaticResource EditorToolbarIconButtonStyle}"
                     ToolTipService.ToolTip="面板选项"
                     AutomationProperties.Name="面板选项">
-                    <icons:FluentIcon Icon="MoreHorizontal" FontSize="16" />
+                    <ui:ViewFluentIcon Icon="MoreHorizontal" FontSize="16" />
                     <Button.Flyout>
                         <MenuFlyout x:Name="PanelMenu" Opening="OnMenuOpening" Closed="OnMenuClosed">
                             <MenuFlyoutSeparator x:Name="CustomSeparator" />
@@ -106,7 +106,7 @@
                     ToolTipService.ToolTip="收起面板"
                     AutomationProperties.Name="收起面板"
                     Click="OnHide">
-                    <icons:FluentIcon Icon="Dismiss" FontSize="16" />
+                    <ui:ViewFluentIcon Icon="Dismiss" FontSize="16" />
                 </Button>
             </StackPanel>
         </Grid>

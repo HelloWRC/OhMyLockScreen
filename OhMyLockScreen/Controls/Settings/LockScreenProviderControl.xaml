@@ -2,7 +2,7 @@
     x:Class="OhMyLockScreen.Controls.Settings.LockScreenProviderControl"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    xmlns:icons="using:FluentIcons.Uwp"
+    xmlns:ui="using:OhMyLockScreen.Shared.Controls.UI"
     xmlns:muxc="using:Microsoft.UI.Xaml.Controls"
     xmlns:toolkit="using:CommunityToolkit.WinUI.Controls">
     <Grid>
@@ -19,7 +19,7 @@
                 Header="替换系统锁屏"
                 Description="将 OhMyLockScreen 设为当前用户的锁屏应用。关闭后恢复 Windows 默认锁屏。">
                 <toolkit:SettingsCard.HeaderIcon>
-                    <icons:FluentIcon Icon="LockClosed" />
+                    <ui:ViewFluentIcon Icon="LockClosed" />
                 </toolkit:SettingsCard.HeaderIcon>
                 <Grid>
                     <ToggleSwitch

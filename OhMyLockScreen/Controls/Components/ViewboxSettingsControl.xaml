@@ -5,7 +5,7 @@
     xmlns:local="using:OhMyLockScreen.Controls.Components"
     xmlns:muxc="using:Microsoft.UI.Xaml.Controls"
     xmlns:toolkit="using:CommunityToolkit.WinUI.Controls"
-    xmlns:icons="using:FluentIcons.Uwp"
+    xmlns:ui="using:OhMyLockScreen.Shared.Controls.UI"
     Loaded="OnLoaded"
     Unloaded="OnUnloaded">
     <StackPanel
@@ -107,7 +107,7 @@
                     MinWidth="0"
                     Padding="8,4">
                     <toolkit:SegmentedItem.Icon>
-                        <icons:FluentIcon
+                        <ui:ViewFluentIcon
                             Icon="AlignLeft"
                             FontSize="20" />
                     </toolkit:SegmentedItem.Icon>
@@ -118,7 +118,7 @@
                     MinWidth="0"
                     Padding="8,4">
                     <toolkit:SegmentedItem.Icon>
-                        <icons:FluentIcon
+                        <ui:ViewFluentIcon
                             Icon="AlignCenterVertical"
                             FontSize="20" />
                     </toolkit:SegmentedItem.Icon>
@@ -129,7 +129,7 @@
                     MinWidth="0"
                     Padding="8,4">
                     <toolkit:SegmentedItem.Icon>
-                        <icons:FluentIcon
+                        <ui:ViewFluentIcon
                             Icon="AlignRight"
                             FontSize="20" />
                     </toolkit:SegmentedItem.Icon>
@@ -159,7 +159,7 @@
                     MinWidth="0"
                     Padding="8,4">
                     <toolkit:SegmentedItem.Icon>
-                        <icons:FluentIcon
+                        <ui:ViewFluentIcon
                             Icon="AlignTop"
                             FontSize="20" />
                     </toolkit:SegmentedItem.Icon>
@@ -170,7 +170,7 @@
                     MinWidth="0"
                     Padding="8,4">
                     <toolkit:SegmentedItem.Icon>
-                        <icons:FluentIcon
+                        <ui:ViewFluentIcon
                             Icon="AlignCenterHorizontal"
                             FontSize="20" />
                     </toolkit:SegmentedItem.Icon>
@@ -181,7 +181,7 @@
                     MinWidth="0"
                     Padding="8,4">
                     <toolkit:SegmentedItem.Icon>
-                        <icons:FluentIcon
+                        <ui:ViewFluentIcon
                             Icon="AlignBottom"
                             FontSize="20" />
                     </toolkit:SegmentedItem.Icon>

@@ -4,6 +4,19 @@ using Stretch = Windows.UI.Xaml.Media.Stretch;
 
 namespace OhMyLockScreen.VideoSurface
 {
+    internal sealed class RenderingSubscription : IDisposable
+    {
+        private readonly EventHandler<object> _handler;
+
+        internal RenderingSubscription(EventHandler<object> handler)
+        {
+            _handler = handler;
+            CompositionTarget.Rendering += _handler;
+        }
+
+        public void Dispose() => CompositionTarget.Rendering -= _handler;
+    }
+
     public sealed class VideoLoopEventArgs : EventArgs
     {
         public bool Cancel { get; set; }

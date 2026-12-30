@@ -4,7 +4,7 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:local="using:OhMyLockScreen.Controls.Editor"
     xmlns:muxc="using:Microsoft.UI.Xaml.Controls"
-    xmlns:icons="using:FluentIcons.Uwp"
+    xmlns:ui="using:OhMyLockScreen.Shared.Controls.UI"
     Loaded="OnLoaded"
     Unloaded="OnUnloaded">
     <local:ShadowSettingsControlBase.Resources>
@@ -80,7 +80,7 @@
                     Command="{x:Bind Values.ResetCommand, Mode=OneWay}"
                     ToolTipService.ToolTip="重置阴影"
                     AutomationProperties.Name="重置阴影">
-                    <icons:FluentIcon
+                    <ui:ViewFluentIcon
                         Icon="ArrowReset"
                         FontSize="14" />
                 </Button>
@@ -114,7 +114,7 @@
                         Grid.Column="1"
                         Text="{Binding ColorHex}"
                         VerticalAlignment="Center" />
-                    <icons:FluentIcon
+                    <ui:ViewFluentIcon
                         Grid.Column="2"
                         Icon="ChevronDown"
                         FontSize="12"

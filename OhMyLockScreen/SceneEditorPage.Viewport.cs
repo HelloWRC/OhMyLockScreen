@@ -3,6 +3,7 @@ using System.Globalization;
 using Microsoft.UI.Xaml.Controls;
 using OhMyLockScreen.Services.Scene;
 using OhMyLockScreen.ViewModels;
+using OhMyLockScreen.VideoSurface;
 using Windows.Foundation;
 using Windows.Graphics.Display;
 using Windows.System;
@@ -33,7 +34,7 @@ public sealed partial class SceneEditorPage
     private bool _isSpacePanningKeyDown;
     private bool _isPanCursorApplied;
     private Point _lastPanPoint;
-    private bool _viewportRendering;
+    private RenderingSubscription? _viewportRendering;
     private long _viewportAnimationTimestamp;
 
     private void AttachViewportLifecycle()
@@ -260,26 +261,14 @@ public sealed partial class SceneEditorPage
     private void StartViewportAnimation(long timestamp)
     {
         _viewportAnimationTimestamp = timestamp;
-        if (_viewportRendering)
-        {
-            return;
-        }
-
-        _viewportRendering = true;
-        CompositionTarget.Rendering -= OnViewportAnimationRendering;
-        CompositionTarget.Rendering += OnViewportAnimationRendering;
+        _viewportRendering ??= new RenderingSubscription(OnViewportAnimationRendering);
     }
 
     private void StopViewportAnimation()
     {
         _viewportAnimationTimestamp = 0;
-        if (!_viewportRendering)
-        {
-            return;
-        }
-
-        _viewportRendering = false;
-        CompositionTarget.Rendering -= OnViewportAnimationRendering;
+        _viewportRendering?.Dispose();
+        _viewportRendering = null;
     }
 
     private void AdvanceViewportTransition(long now)

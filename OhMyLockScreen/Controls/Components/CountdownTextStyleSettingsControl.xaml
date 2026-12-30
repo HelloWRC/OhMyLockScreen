@@ -2,7 +2,7 @@
     x:Class="OhMyLockScreen.Controls.Components.CountdownTextStyleSettingsControl"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    xmlns:icons="using:FluentIcons.Uwp"
+    xmlns:ui="using:OhMyLockScreen.Shared.Controls.UI"
     xmlns:muxc="using:Microsoft.UI.Xaml.Controls">
     <Grid ColumnSpacing="4">
         <Grid.ColumnDefinitions>
@@ -42,7 +42,7 @@
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" />
                 </Grid.ColumnDefinitions>
-                <icons:FluentIcon
+                <ui:ViewFluentIcon
                     x:Name="FontSizeIcon"
                     Icon="TextFontSize"
                     FontSize="20"
@@ -73,7 +73,7 @@
                 IsChecked="{x:Bind ToNullable(IsBold), Mode=TwoWay, BindBack=SetIsBold}"
                 ToolTipService.ToolTip="加粗"
                 AutomationProperties.Name="{x:Bind BoldAutomationName(Label), Mode=OneWay}">
-                <icons:FluentIcon Icon="TextBold" FontSize="16" />
+                <ui:ViewFluentIcon Icon="TextBold" FontSize="16" />
             </ToggleButton>
             <ToggleButton
                 x:Name="EmphasizeButton"
@@ -81,7 +81,7 @@
                 IsChecked="{x:Bind ToNullable(IsEmphasized), Mode=TwoWay, BindBack=SetIsEmphasized}"
                 ToolTipService.ToolTip="使用强调色"
                 AutomationProperties.Name="{x:Bind EmphasizeAutomationName(Label), Mode=OneWay}">
-                <icons:FluentIcon Icon="ColorFill" FontSize="16" />
+                <ui:ViewFluentIcon Icon="ColorFill" FontSize="16" />
             </ToggleButton>
         </StackPanel>
     </Grid>

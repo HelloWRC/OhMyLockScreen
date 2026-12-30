@@ -4,7 +4,7 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:local="using:OhMyLockScreen.Controls.Editor"
     xmlns:muxc="using:Microsoft.UI.Xaml.Controls"
-    xmlns:icons="using:FluentIcons.Uwp"
+    xmlns:ui="using:OhMyLockScreen.Shared.Controls.UI"
     Loaded="OnLoaded"
     GotFocus="OnFieldGotFocus"
     LostFocus="OnFieldLostFocus"
@@ -201,7 +201,7 @@
                     Command="{x:Bind Values.ResetCommand, Mode=OneWay}"
                     ToolTipService.ToolTip="重置变换"
                     AutomationProperties.Name="重置变换">
-                    <icons:FluentIcon
+                    <ui:ViewFluentIcon
                         Icon="ArrowReset"
                         FontSize="14" />
                 </Button>
@@ -365,7 +365,7 @@
                         Command="{x:Bind Values.Rotate90Command, Mode=OneWay}"
                         ToolTipService.ToolTip="顺时针旋转 90°"
                         AutomationProperties.Name="顺时针旋转 90°">
-                        <icons:FluentIcon
+                        <ui:ViewFluentIcon
                             Icon="ArrowRotateClockwise"
                             FontSize="16" />
                     </Button>
@@ -375,7 +375,7 @@
                         IsChecked="{Binding FlipHorizontal, Mode=TwoWay}"
                         ToolTipService.ToolTip="水平翻转"
                         AutomationProperties.Name="水平翻转">
-                        <icons:FluentIcon
+                        <ui:ViewFluentIcon
                             Icon="FlipHorizontal"
                             FontSize="16" />
                     </ToggleButton>
@@ -385,7 +385,7 @@
                         IsChecked="{Binding FlipVertical, Mode=TwoWay}"
                         ToolTipService.ToolTip="垂直翻转"
                         AutomationProperties.Name="垂直翻转">
-                        <icons:FluentIcon
+                        <ui:ViewFluentIcon
                             Icon="FlipVertical"
                             FontSize="16" />
                     </ToggleButton>
@@ -443,7 +443,7 @@
                     IsChecked="{Binding IsScaleLocked, Mode=TwoWay}"
                     ToolTipService.ToolTip="等比锁定"
                     AutomationProperties.Name="等比锁定">
-                    <icons:FluentIcon
+                    <ui:ViewFluentIcon
                         Icon="Link"
                         FontSize="16" />
                 </ToggleButton>

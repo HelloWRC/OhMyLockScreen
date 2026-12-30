@@ -1,3 +1,4 @@
+using CommunityToolkit.WinUI;
 using Microsoft.UI.Xaml.Controls;
 using System.ComponentModel;
 using System.Diagnostics;
@@ -17,6 +18,7 @@ using OhMyLockScreen.Shared.Abstractions.Services.Sensors;
 using OhMyLockScreen.Shared.Controls.Scene;
 using OhMyLockScreen.Shared.Models.Scene;
 using OhMyLockScreen.ViewModels;
+using OhMyLockScreen.VideoSurface;
 using OhMyLockScreen.Views;
 using Windows.ApplicationModel.DataTransfer;
 using Windows.Devices.Input;
@@ -115,10 +117,11 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
     private readonly SettingsService _settings;
     private const double LayerParallaxSettleGraceMilliseconds = 100;
     private Window? _window;
+    private CoreDispatcher? _viewDispatcher;
     private bool _loaded;
     private bool _restoringEditor;
     private Guid? _requestedSceneId;
-    private CancellationTokenSource? _captureCts;
+    private CancellationTokenSource? _viewLifetime;
     private readonly SemaphoreSlim _captureGate = new(1, 1);
     private IDisposable? _mcpEditorSession;
     private IDisposable? _backdropSubscription;
@@ -127,7 +130,7 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
     private bool _selectionPending;
     private (Point Position, bool Deep)? _hoverPointer;
     private bool _hoverPending;
-    private bool _renderingOutlines;
+    private RenderingSubscription? _outlineRendering;
     private long _layerParallaxSettleDeadline;
     private IDecoratorHost? _featureDecoratorHost;
     private TransformSettingsControl? _observedTransformControl;
@@ -232,6 +235,8 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
 
         _loaded = true;
         _window = Window.Current;
+        _viewDispatcher = _window.Dispatcher;
+        _viewLifetime = new CancellationTokenSource();
         _backdropSubscription ??= DesktopBackdrop.Attach(PageBackdropLayer, _settings);
         _systemNavigation = SystemNavigationManager.GetForCurrentView();
         _systemNavigation.BackRequested += OnSystemBackRequested;
@@ -307,7 +312,9 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
         _mcpEditorSession = IAppHost.TryGetService<ISceneEditorSessionService>()?.RegisterEditor(new EditorSessionHandle(this));
     }
 
-    private void OnUnloaded(object sender, RoutedEventArgs args)
+    private void OnUnloaded(object sender, RoutedEventArgs args) => DetachView();
+
+    private void DetachView()
     {
         if (!_loaded)
         {
@@ -319,7 +326,10 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
         _panelSession?.Pause();
         _backdropSubscription?.Dispose();
         _backdropSubscription = null;
-        CancelPreviewCapture();
+        _viewLifetime?.Cancel();
+        _viewLifetime?.Dispose();
+        _viewLifetime = null;
+        ViewModel.IsCapturingPreview = false;
         DetachViewportLifecycle();
         EndDrag();
         ClearDragPayload();
@@ -368,6 +378,7 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
         _layerParallaxSettleDeadline = 0;
         ViewModel.Dispose();
         _window = null;
+        _viewDispatcher = null;
     }
 
     private void OnSettingsClick(object sender, RoutedEventArgs args)
@@ -448,19 +459,14 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
 
     private void SetOutlineRendering(bool enabled)
     {
-        if (enabled == _renderingOutlines)
+        if (enabled && _loaded)
         {
-            return;
-        }
-
-        _renderingOutlines = enabled;
-        if (enabled)
-        {
-            CompositionTarget.Rendering += OnOutlineRendering;
+            _outlineRendering ??= new RenderingSubscription(OnOutlineRendering);
         }
         else
         {
-            CompositionTarget.Rendering -= OnOutlineRendering;
+            _outlineRendering?.Dispose();
+            _outlineRendering = null;
         }
     }
 
@@ -530,23 +536,24 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
 
     private async Task OnViewAsync(Action action)
     {
-        var window = _window;
-        if (!_loaded || window == null)
+        var lifetime = _viewLifetime;
+        var dispatcher = _viewDispatcher;
+        if (lifetime == null || dispatcher == null)
         {
             return;
         }
 
         try
         {
-            if (window.CoreWindow.Dispatcher.HasThreadAccess)
+            if (dispatcher.HasThreadAccess)
             {
                 action();
             }
             else
             {
-                await window.CoreWindow.Dispatcher.RunAsync(CoreDispatcherPriority.Normal, () =>
+                await dispatcher.TryRunAsync(CoreDispatcherPriority.Normal, () =>
                 {
-                    if (_loaded && ReferenceEquals(_window, window))
+                    if (ReferenceEquals(_viewLifetime, lifetime))
                     {
                         action();
                     }
@@ -636,45 +643,44 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
 
     private async void OnCapturePreviewClick(object sender, RoutedEventArgs args)
     {
-        if (!_loaded || ViewModel.IsCapturingPreview || ViewModel.Scene is not { } scene)
+        if (_viewLifetime == null || ViewModel.IsCapturingPreview || ViewModel.Scene is not { } scene)
         {
             return;
         }
 
-        CancelPreviewCapture();
-        var cts = new CancellationTokenSource();
-        _captureCts = cts;
+        var token = _viewLifetime.Token;
+        var queue = DispatcherQueue.GetForCurrentThread();
         var targetSceneId = scene.SceneId;
         ViewModel.IsCapturingPreview = true;
         var gateAcquired = false;
         try
         {
-            await _captureGate.WaitAsync(cts.Token);
+            await _captureGate.WaitAsync(token);
             gateAcquired = true;
-            var blobId = await SceneScreenshotCapture.Capture16By9Async(
-                scene,
-                EditorPresenter,
-                CaptureHost,
-                _blobs,
-                cts.Token);
-            if (_loaded && !cts.IsCancellationRequested && ViewModel.Scene?.SceneId == targetSceneId)
+            var blobId = await queue.EnqueueAsync(() =>
             {
+                token.ThrowIfCancellationRequested();
+                return SceneScreenshotCapture.Capture16By9Async(scene, EditorPresenter, CaptureHost, _blobs, token);
+            });
+            await OnViewAsync(() =>
+            {
+                if (token.IsCancellationRequested || ViewModel.Scene?.SceneId != targetSceneId) return;
                 PreviewImagePicker.InvalidateSelection();
                 _mediaImportRevision++;
                 ViewModel.Scene.PreviewImageBlobId = blobId;
                 ViewModel.RefreshPreviewImageUri();
                 this.ShowSuccessToast("已截取 16:9 预览图");
-            }
+            });
         }
         catch (OperationCanceledException)
         {
         }
         catch (Exception exception)
         {
-            if (_loaded)
+            await OnViewAsync(() =>
             {
-                ShowError(exception);
-            }
+                if (!token.IsCancellationRequested) ShowError(exception);
+            });
         }
         finally
         {
@@ -683,13 +689,10 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
                 _captureGate.Release();
             }
 
-            if (ReferenceEquals(_captureCts, cts))
+            await OnViewAsync(() =>
             {
-                _captureCts = null;
-            }
-
-            cts.Dispose();
-            ViewModel.IsCapturingPreview = false;
+                if (!token.IsCancellationRequested) ViewModel.IsCapturingPreview = false;
+            });
         }
     }
 
@@ -754,7 +757,7 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
         int? logicalHeight,
         CancellationToken cancellationToken)
     {
-        if (!_loaded || _window == null)
+        if (_viewLifetime == null)
         {
             throw new InvalidOperationException("场景编辑器尚未就绪，无法截图。");
         }
@@ -780,24 +783,20 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
 
         var (outputWidth, outputHeight) = SceneEditorSessionService.ComputeScreenshotOutputDimensions(resolvedWidth, resolvedHeight);
 
-        await _captureGate.WaitAsync(cancellationToken);
+        var queue = DispatcherQueue.GetForCurrentThread();
+        using var capture = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _viewLifetime.Token);
+        var token = capture.Token;
+        await _captureGate.WaitAsync(token);
         try
         {
-            if (!_loaded || _window == null)
+            var captured = await queue.EnqueueAsync(() =>
             {
-                throw new InvalidOperationException("场景编辑器已关闭，无法完成截图。");
-            }
+                token.ThrowIfCancellationRequested();
+                return SceneScreenshotCapture.CapturePngBytesAsync(
+                    targetScene, EditorPresenter, CaptureHost, resolvedWidth, resolvedHeight, outputWidth, outputHeight, token);
+            });
 
-            var captured = await SceneScreenshotCapture.CapturePngBytesAsync(
-                targetScene,
-                EditorPresenter,
-                CaptureHost,
-                resolvedWidth,
-                resolvedHeight,
-                outputWidth,
-                outputHeight,
-                cancellationToken);
-
+            token.ThrowIfCancellationRequested();
             return new SceneScreenshotData(
                 targetScene.SceneId,
                 captured.PngBytes,
@@ -816,7 +815,7 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
     {
         public SceneEditorViewModel ViewModel => page.ViewModel;
 
-        public CoreDispatcher Dispatcher => page._window?.Dispatcher
+        public CoreDispatcher Dispatcher => page._viewDispatcher
             ?? throw new InvalidOperationException("场景编辑器窗口已关闭。");
 
         public SceneCanvasResolutionInfo GetCurrentLogicalResolution() => page.GetCurrentLogicalResolution();
@@ -827,15 +826,6 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
             int? logicalHeight,
             CancellationToken cancellationToken) =>
             page.CaptureScreenshotForMcpAsync(sceneId, logicalWidth, logicalHeight, cancellationToken);
-    }
-
-    private void CancelPreviewCapture()
-    {
-        if (_captureCts is { } cts)
-        {
-            _captureCts = null;
-            cts.Cancel();
-        }
     }
 
     private void OnClearPreviewClick(object sender, RoutedEventArgs args)

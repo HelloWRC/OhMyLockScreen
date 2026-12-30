@@ -5,10 +5,12 @@ using OhMyLockScreen.Shared.Abstractions.Controls.Scene;
 using OhMyLockScreen.Shared.Abstractions.Services.Scene;
 using OhMyLockScreen.Shared.Controls.Scene;
 using OhMyLockScreen.Shared.Models.Scene;
+using OhMyLockScreen.VideoSurface;
 using Windows.Foundation;
 using Windows.Graphics.Imaging;
 using Windows.Storage;
 using Windows.Storage.Streams;
+using Windows.System;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
 using Windows.UI.Xaml.Media;
@@ -79,6 +81,7 @@ internal static class SceneScreenshotCapture
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(outputWidth);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(outputHeight);
 
+        var dispatcher = DispatcherQueue.GetForCurrentThread();
         var snapshot = ConfigureFileHelper.CopyObject(scene);
         var videoPath = livePresenter == null && snapshot.Background.Mode == BackgroundMode.Video
             ? previewStorage?.GetBlobFilePath(snapshot.SceneId, snapshot.Background.BlobId)
@@ -88,34 +91,36 @@ internal static class SceneScreenshotCapture
             : snapshot.Background.Mode == BackgroundMode.Video && livePresenter?.Scene?.SceneId == scene.SceneId
                 ? await livePresenter.TryCaptureVideoFrameAsync(cancellationToken)
                 : null;
-        cancellationToken.ThrowIfCancellationRequested();
-
-        // 场景相机会使 RenderTargetBitmap 测得的内容边界为空，用透视范围外的透明背景固定取景范围。
-        var template = (DataTemplate)Application.Current.Resources["SceneCaptureTemplate"];
-        var frame = (Border)template.LoadContent();
-        frame.Width = logicalWidth;
-        frame.Height = logicalHeight;
-        var capturePresenter = (ScenePresenter)frame.Child;
-        capturePresenter.SkipVideoPlayback = true;
-        capturePresenter.ShowSystemBackgroundPreview = snapshot.Background.Mode == BackgroundMode.None
-            || (snapshot.Background.Mode == BackgroundMode.Video && videoFrame == null);
-
-        if (livePresenter != null
-            && (capturePresenter.ShowSystemBackgroundPreview
-                || (snapshot.Background.Mode == BackgroundMode.Image && string.IsNullOrWhiteSpace(snapshot.Background.ImageBlobId))))
+        var (frame, capturePresenter) = await dispatcher.EnqueueAsync(() =>
         {
-            capturePresenter.SetPreloadedSystemWallpaper(livePresenter.CurrentSystemWallpaper);
-        }
+            cancellationToken.ThrowIfCancellationRequested();
+            // 场景相机会使 RenderTargetBitmap 测得的内容边界为空，用透视范围外的透明背景固定取景范围。
+            var template = (DataTemplate)Application.Current.Resources["SceneCaptureTemplate"];
+            var frame = (Border)template.LoadContent();
+            frame.Width = logicalWidth;
+            frame.Height = logicalHeight;
+            var capturePresenter = (ScenePresenter)frame.Child;
+            capturePresenter.SkipVideoPlayback = true;
+            capturePresenter.ShowSystemBackgroundPreview = snapshot.Background.Mode == BackgroundMode.None
+                || (snapshot.Background.Mode == BackgroundMode.Video && videoFrame == null);
 
-        // 仅裁剪截图根元素时，RenderTargetBitmap 仍会把越界图层计入截图范围。
-        capturePresenter.Content.Clip = new RectangleGeometry { Rect = new Rect(0, 0, logicalWidth, logicalHeight) };
-        capturePresenter.Scene = snapshot;
-        captureHost.Children.Add(frame);
+            if (livePresenter != null
+                && (capturePresenter.ShowSystemBackgroundPreview
+                    || (snapshot.Background.Mode == BackgroundMode.Image && string.IsNullOrWhiteSpace(snapshot.Background.ImageBlobId))))
+            {
+                capturePresenter.SetPreloadedSystemWallpaper(livePresenter.CurrentSystemWallpaper);
+            }
+
+            // 仅裁剪截图根元素时，RenderTargetBitmap 仍会把越界图层计入截图范围。
+            capturePresenter.Content.Clip = new RectangleGeometry { Rect = new Rect(0, 0, logicalWidth, logicalHeight) };
+            capturePresenter.Scene = snapshot;
+            captureHost.Children.Add(frame);
+            return (frame, capturePresenter);
+        });
 
         try
         {
-            frame.UpdateLayout();
-            await WaitRenderFramesAsync(2, cancellationToken);
+            await dispatcher.EnqueueAsync(() => WaitRenderFramesAsync(frame, cancellationToken));
             if (livePresenter == null)
             {
                 await capturePresenter.SystemWallpaperReady.WaitAsync(cancellationToken);
@@ -123,39 +128,48 @@ internal static class SceneScreenshotCapture
 
             if (videoFrame != null)
             {
-                await capturePresenter.SetCaptureFrameAsync(videoFrame);
+                await dispatcher.EnqueueAsync(() => capturePresenter.SetCaptureFrameAsync(videoFrame));
             }
 
-            await Task.WhenAll(
+            await dispatcher.EnqueueAsync(() => Task.WhenAll(
                 WaitForComponentsAsync(capturePresenter.FindDescendants().OfType<IComponentLoadState>(), cancellationToken),
-                MaterializeAndWaitBitmapsAsync(capturePresenter, cancellationToken));
-            frame.UpdateLayout();
-            await WaitRenderFramesAsync(2, cancellationToken);
+                MaterializeAndWaitBitmapsAsync(capturePresenter, cancellationToken)));
+            await dispatcher.EnqueueAsync(() => WaitRenderFramesAsync(frame, cancellationToken));
 
-            var rtb = new RenderTargetBitmap();
-            await rtb.RenderAsync(frame, outputWidth, outputHeight);
-            if (rtb.PixelWidth <= 0 || rtb.PixelHeight <= 0)
+            var rtb = await dispatcher.EnqueueAsync(async () =>
             {
-                throw new InvalidOperationException("场景渲染输出尺寸为空，无法生成预览图。");
-            }
+                cancellationToken.ThrowIfCancellationRequested();
+                var bitmap = new RenderTargetBitmap();
+                await bitmap.RenderAsync(frame, outputWidth, outputHeight);
+                return bitmap;
+            });
+            var (pixels, width, height) = await dispatcher.EnqueueAsync(() =>
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (rtb.PixelWidth <= 0 || rtb.PixelHeight <= 0)
+                {
+                    throw new InvalidOperationException("场景渲染输出尺寸为空，无法生成预览图。");
+                }
 
-            var xamlBuffer = await rtb.GetPixelsAsync();
-            var xamlBytes = xamlBuffer.ToArray();
+                return (rtb.GetPixelsAsync(), rtb.PixelWidth, rtb.PixelHeight);
+            });
+            var xamlBytes = (await pixels).ToArray();
+            cancellationToken.ThrowIfCancellationRequested();
 
             using var pngStream = new MemoryStream();
             await EncodeXamlPngAsync(
                 xamlBytes,
-                rtb.PixelWidth,
-                rtb.PixelHeight,
+                width,
+                height,
                 outputWidth,
                 outputHeight,
                 pngStream);
-            pngStream.Position = 0;
+            cancellationToken.ThrowIfCancellationRequested();
             return new CapturedPngResult(pngStream.ToArray(), outputWidth, outputHeight);
         }
         finally
         {
-            captureHost.Children.Remove(frame);
+            await dispatcher.EnqueueAsync(() => captureHost.Children.Remove(frame));
         }
     }
 
@@ -230,33 +244,28 @@ internal static class SceneScreenshotCapture
         }
     }
 
-    private static async Task WaitRenderFramesAsync(int count, CancellationToken cancellationToken)
+    private static async Task WaitRenderFramesAsync(FrameworkElement frame, CancellationToken cancellationToken)
     {
-        for (var index = 0; index < count; index++)
+        cancellationToken.ThrowIfCancellationRequested();
+        var dispatcher = DispatcherQueue.GetForCurrentThread();
+        frame.UpdateLayout();
+        var count = 2;
+        var completed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var rendering = new RenderingSubscription((_, _) =>
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            var tcs = new TaskCompletionSource();
-            void OnRendering(object? sender, object args)
+            if (--count == 0)
             {
-                CompositionTarget.Rendering -= OnRendering;
-                tcs.TrySetResult();
+                completed.TrySetResult();
             }
-
-            CompositionTarget.Rendering += OnRendering;
-            try
-            {
-                using var registration = cancellationToken.Register(() =>
-                {
-                    CompositionTarget.Rendering -= OnRendering;
-                    tcs.TrySetCanceled(cancellationToken);
-                });
-                await tcs.Task;
-            }
-            catch
-            {
-                CompositionTarget.Rendering -= OnRendering;
-                throw;
-            }
+        });
+        try
+        {
+            await completed.Task.WaitAsync(cancellationToken);
+        }
+        finally
+        {
+            // 截图可由后台取消，仍须回到注册帧事件的视图解绑。
+            await dispatcher.EnqueueAsync(rendering.Dispose);
         }
     }
 
@@ -264,6 +273,7 @@ internal static class SceneScreenshotCapture
 
     private static async Task MaterializeAndWaitBitmapsAsync(DependencyObject root, CancellationToken cancellationToken)
     {
+        var dispatcher = DispatcherQueue.GetForCurrentThread();
         var targets = CollectBitmapTargets(root).ToArray();
         if (targets.Length == 0)
         {
@@ -307,7 +317,7 @@ internal static class SceneScreenshotCapture
 
                 if (decodedByUri.TryGetValue(target.Uri, out var decoded) && decoded != null)
                 {
-                    target.Apply(decoded);
+                    await dispatcher.EnqueueAsync(() => target.Apply(decoded));
                 }
                 else
                 {
@@ -316,7 +326,7 @@ internal static class SceneScreenshotCapture
             }
         }
 
-        await WaitFallbackBitmapsAsync(fallbackBitmaps, cancellationToken);
+        await dispatcher.EnqueueAsync(() => WaitFallbackBitmapsAsync(fallbackBitmaps, cancellationToken));
     }
 
     private static bool IsLocalPackageUri(Uri uri) =>
@@ -327,11 +337,15 @@ internal static class SceneScreenshotCapture
     {
         try
         {
+            var dispatcher = DispatcherQueue.GetForCurrentThread();
             var file = await StorageFile.GetFileFromApplicationUriAsync(uri).AsTask(cancellationToken);
             using var stream = await file.OpenReadAsync().AsTask(cancellationToken);
-            var decoded = new BitmapImage();
-            await decoded.SetSourceAsync(stream).AsTask(cancellationToken);
-            return decoded;
+            return await dispatcher.EnqueueAsync(async () =>
+            {
+                var decoded = new BitmapImage();
+                await decoded.SetSourceAsync(stream).AsTask(cancellationToken);
+                return decoded;
+            });
         }
         catch (OperationCanceledException)
         {
@@ -350,6 +364,7 @@ internal static class SceneScreenshotCapture
             return;
         }
 
+        var dispatcher = DispatcherQueue.GetForCurrentThread();
         var waiters = new List<Task>(bitmaps.Count);
         var cleanups = new List<Action>(bitmaps.Count);
         foreach (var bitmap in bitmaps)
@@ -387,10 +402,7 @@ internal static class SceneScreenshotCapture
         }
         finally
         {
-            foreach (var cleanup in cleanups)
-            {
-                cleanup();
-            }
+            await dispatcher.EnqueueAsync(() => cleanups.ForEach(cleanup => cleanup()));
         }
     }
 

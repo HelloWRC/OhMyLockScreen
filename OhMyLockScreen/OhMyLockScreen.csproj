@@ -13,6 +13,7 @@
   <ItemGroup>
     <Content Remove="Assets/**/*" />
     <InternalsVisibleTo Include="OhMyLockScreen.Desktop" />
+    <InternalsVisibleTo Include="RenderingPreview" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="CommunityToolkit.Uwp.Controls.SettingsControls" Version="8.2.251219" />

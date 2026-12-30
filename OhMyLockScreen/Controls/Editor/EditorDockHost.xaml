@@ -2,7 +2,7 @@
     x:Class="OhMyLockScreen.Controls.Editor.EditorDockHost"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    xmlns:icons="using:FluentIcons.Uwp"
+    xmlns:ui="using:OhMyLockScreen.Shared.Controls.UI"
     xmlns:local="using:OhMyLockScreen.Controls.Editor"
     IsTabStop="False">
     <UserControl.Resources>
@@ -60,7 +60,7 @@
         <DataTemplate x:Key="RestoreItemTemplate">
             <MenuFlyoutItem Text="{Binding Name}" Click="OnRestore">
                 <MenuFlyoutItem.Icon>
-                    <icons:FluentIcon Icon="{Binding Icon}" FontSize="16" />
+                    <ui:ViewFluentIcon Icon="{Binding Icon}" FontSize="16" />
                 </MenuFlyoutItem.Icon>
             </MenuFlyoutItem>
         </DataTemplate>
@@ -85,7 +85,7 @@
                         AutomationProperties.Name="{x:Bind Name}"
                         ToolTipService.ToolTip="{x:Bind Name}"
                         Click="OnIconClick">
-                        <icons:FluentIcon Icon="{x:Bind Icon}" FontSize="16" />
+                        <ui:ViewFluentIcon Icon="{x:Bind Icon}" FontSize="16" />
                     </Button>
                     <Border
                         Margin="4,0,0,0"
@@ -135,7 +135,7 @@
                         AutomationProperties.Name="找回面板"
                         ToolTipService.ToolTip="找回面板"
                         Visibility="Collapsed">
-                        <icons:FluentIcon Icon="MoreHorizontal" FontSize="16" />
+                        <ui:ViewFluentIcon Icon="MoreHorizontal" FontSize="16" />
                         <Button.Flyout>
                             <MenuFlyout x:Name="RestoreMenu" Placement="Right" Opening="OnRestoreOpening" />
                         </Button.Flyout>

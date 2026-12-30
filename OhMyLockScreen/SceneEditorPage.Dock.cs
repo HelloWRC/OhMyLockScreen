@@ -82,7 +82,17 @@ public sealed partial class SceneEditorPage
         return page;
     }
 
-    private void OnSessionWindowClosed(object sender, CoreWindowEventArgs args) => EndPanelSession();
+    private void OnSessionWindowClosed(object sender, CoreWindowEventArgs args)
+    {
+        try
+        {
+            DetachView();
+        }
+        finally
+        {
+            EndPanelSession();
+        }
+    }
 
     private void OnSessionNavigated(object sender, NavigationEventArgs args)
     {

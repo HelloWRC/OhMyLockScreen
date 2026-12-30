@@ -1,13 +1,13 @@
 using System.Diagnostics;
 using OhMyLockScreen.Models.Editor;
 using OhMyLockScreen.Shared.Attributes;
+using OhMyLockScreen.VideoSurface;
 using Windows.Foundation;
 using Windows.UI.Core;
 using Windows.UI.ViewManagement;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls.Primitives;
 using Windows.UI.Xaml.Input;
-using Windows.UI.Xaml.Media;
 using static OhMyLockScreen.Models.Editor.EditorDockGeometry;
 
 namespace OhMyLockScreen.Controls.Editor;
@@ -19,6 +19,7 @@ public sealed partial class EditorDockHost
     private EditorDockGeometry _current;
     private EditorDockGeometry _start;
     private EditorDockGeometry _target;
+    private RenderingSubscription? _layoutRendering;
     private long _animationStart;
     private Size _size;
     private sealed record ResizeGesture(Thumb Divider, uint PointerId, DockResizeAnchor Anchor, EditorDockLayout Preview);
@@ -68,7 +69,7 @@ public sealed partial class EditorDockHost
             PreserveContentSize(RightTop, RightBottom, _start.Right, target.Right);
             PreserveContentSize(BottomLeft, BottomRight, _start.Bottom, target.Bottom);
             _animationStart = Stopwatch.GetTimestamp();
-            CompositionTarget.Rendering += OnLayoutFrame;
+            _layoutRendering = new RenderingSubscription(OnLayoutFrame);
         }
         else
         {
@@ -101,8 +102,8 @@ public sealed partial class EditorDockHost
 
     private void StopLayoutAnimation()
     {
-        if (_animationStart == 0) return;
-        CompositionTarget.Rendering -= OnLayoutFrame;
+        _layoutRendering?.Dispose();
+        _layoutRendering = null;
         _animationStart = 0;
     }
 

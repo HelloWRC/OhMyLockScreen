@@ -22,7 +22,7 @@
                                     AutomationProperties.HeadingLevel="Level2"
                                     Style="{StaticResource BodyStrongTextBlockStyle}"
                                     Text="{x:Bind Title}" />
-                                <muxc:ItemsRepeater ItemsSource="{x:Bind Items}">
+                                <muxc:ItemsRepeater ItemsSource="{x:Bind Items}" ui:SecondaryViewShutdown.Track="True">
                                     <muxc:ItemsRepeater.Layout>
                                         <muxc:UniformGridLayout
                                             ItemsStretch="Fill"

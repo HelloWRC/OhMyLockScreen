@@ -7,7 +7,6 @@
     xmlns:muxc="using:Microsoft.UI.Xaml.Controls"
     xmlns:local="using:OhMyLockScreen.Shared.Controls.UI"
     xmlns:toolkit="using:CommunityToolkit.WinUI.Controls"
-    xmlns:icons="using:FluentIcons.Uwp"
     mc:Ignorable="d"
     d:DesignWidth="214"
     HorizontalContentAlignment="Stretch"
@@ -97,7 +96,7 @@
                     Text="空"
                     VerticalAlignment="Center"
                     TextTrimming="CharacterEllipsis" />
-                <icons:FluentIcon
+                <local:ViewFluentIcon
                     Grid.Column="2"
                     Icon="ChevronDown"
                     FontSize="12"
@@ -153,7 +152,7 @@
                             Click="OnClosePopupClick"
                             ToolTipService.ToolTip="关闭"
                             AutomationProperties.Name="关闭画刷编辑器">
-                            <icons:FluentIcon Icon="Dismiss" FontSize="12" />
+                            <local:ViewFluentIcon Icon="Dismiss" FontSize="12" />
                         </Button>
                     </Grid>
                     <ScrollViewer
@@ -175,38 +174,40 @@
                                 </local:AccessibleSegmented.ItemsPanel>
                                 <toolkit:SegmentedItem MinWidth="0" Padding="8,4" ToolTipService.ToolTip="空" AutomationProperties.Name="空">
                                     <toolkit:SegmentedItem.Icon>
-                                        <icons:FluentIcon Icon="ColorOff" FontSize="20" />
+                                        <local:ViewFluentIcon Icon="ColorOff" FontSize="20" />
                                     </toolkit:SegmentedItem.Icon>
                                 </toolkit:SegmentedItem>
                                 <toolkit:SegmentedItem MinWidth="0" Padding="8,4" ToolTipService.ToolTip="纯色" AutomationProperties.Name="纯色">
                                     <toolkit:SegmentedItem.Icon>
-                                        <icons:FluentIcon Icon="Color" FontSize="20" />
+                                        <local:ViewFluentIcon Icon="Color" FontSize="20" />
                                     </toolkit:SegmentedItem.Icon>
                                 </toolkit:SegmentedItem>
                                 <toolkit:SegmentedItem MinWidth="0" Padding="8,4" ToolTipService.ToolTip="线性渐变" AutomationProperties.Name="线性渐变">
                                     <toolkit:SegmentedItem.Icon>
-                                        <icons:FluentIcon Icon="ColorLine" FontSize="20" />
+                                        <local:ViewFluentIcon Icon="ColorLine" FontSize="20" />
                                     </toolkit:SegmentedItem.Icon>
                                 </toolkit:SegmentedItem>
                                 <toolkit:SegmentedItem MinWidth="0" Padding="8,4" ToolTipService.ToolTip="径向渐变" AutomationProperties.Name="径向渐变">
                                     <toolkit:SegmentedItem.Icon>
-                                        <icons:FluentIcon Icon="CircleMultipleConcentric" FontSize="20" />
+                                        <local:ViewFluentIcon Icon="CircleMultipleConcentric" FontSize="20" />
                                     </toolkit:SegmentedItem.Icon>
                                 </toolkit:SegmentedItem>
                                 <toolkit:SegmentedItem MinWidth="0" Padding="8,4" ToolTipService.ToolTip="图片" AutomationProperties.Name="图片">
                                     <toolkit:SegmentedItem.Icon>
-                                        <icons:FluentIcon Icon="Image" FontSize="20" />
+                                        <local:ViewFluentIcon Icon="Image" FontSize="20" />
                                     </toolkit:SegmentedItem.Icon>
                                 </toolkit:SegmentedItem>
                                 <toolkit:SegmentedItem MinWidth="0" Padding="8,4" ToolTipService.ToolTip="亚克力" AutomationProperties.Name="亚克力">
                                     <toolkit:SegmentedItem.Icon>
-                                        <icons:FluentIcon Icon="CircleHalfFill" FontSize="20" />
+                                        <local:ViewFluentIcon Icon="CircleHalfFill" FontSize="20" />
                                     </toolkit:SegmentedItem.Icon>
                                 </toolkit:SegmentedItem>
                             </local:AccessibleSegmented>
                             <TextBlock x:Name="ErrorText" Visibility="Collapsed" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
                             <Pivot
                                 x:Name="AcrylicColorSelector"
+                                x:Load="False"
+                                local:SecondaryViewShutdown.Track="True"
                                 Height="48"
                                 Visibility="Collapsed"
                                 SelectedIndex="0"
@@ -246,7 +247,7 @@
                                 <Grid>
                                     <Button x:Name="ReverseButton" Width="40" Height="32" Padding="8" Style="{StaticResource TransparentButton}"
                                             Click="OnReverseClick" ToolTipService.ToolTip="反转渐变" AutomationProperties.Name="反转渐变">
-                                        <icons:FluentIcon Icon="ArrowSync" FontSize="16" />
+                                        <local:ViewFluentIcon Icon="ArrowSync" FontSize="16" />
                                     </Button>
                                     <muxc:NumberBox x:Name="OffsetInput" HorizontalAlignment="Right"
                                                     Style="{StaticResource PercentageNumberStyle}" ValueChanged="OnOffsetChanged"

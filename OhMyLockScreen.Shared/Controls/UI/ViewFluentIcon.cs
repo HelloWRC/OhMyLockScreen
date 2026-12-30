@@ -6,21 +6,33 @@ namespace OhMyLockScreen.Shared.Controls.UI;
 
 public sealed class ViewFluentIcon : FluentIcon
 {
+    private ViewIconFont _font;
+
+    protected override FontFamily IconFont => _font.Get(IconSize, IconVariant);
+}
+
+public sealed class ViewFluentIconSource : FluentIconSource
+{
+    private ViewIconFont _font;
+
+    protected override FontFamily IconFont => _font.Get(IconSize, IconVariant);
+}
+
+// FluentIcons 的进程级缓存会在原视图关闭后继续返回已经释放的 FontFamily。
+internal struct ViewIconFont
+{
     private int _size;
     private FontFamily? _font;
 
-    // FluentIcons caches FontFamily globally, but a lock-screen view can have its own UI thread.
-    protected override FontFamily IconFont
+    internal FontFamily Get(IconSize iconSize, IconVariant variant)
     {
-        get
+        var size = iconSize == IconSize.Resizable ? (variant == IconVariant.Light ? 32 : 20) : (int)iconSize;
+        if (_font == null || _size != size)
         {
-            var size = IconSize == IconSize.Resizable ? (IconVariant == IconVariant.Light ? 32 : 20) : (int)IconSize;
-            if (_font == null || _size != size)
-            {
-                _font = new FontFamily($"ms-appx:///FluentIcons.Uwp/Assets/FluentSystemIcons-Size{size}.otf#Fluent System Icons Size{size}");
-                _size = size;
-            }
-            return _font;
+            _font = new FontFamily($"ms-appx:///FluentIcons.Uwp/Assets/FluentSystemIcons-Size{size}.otf#Fluent System Icons Size{size}");
+            _size = size;
         }
+
+        return _font;
     }
 }

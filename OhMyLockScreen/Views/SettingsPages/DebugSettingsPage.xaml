@@ -2,7 +2,7 @@
     x:Class="OhMyLockScreen.Views.SettingsPages.DebugSettingsPage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    xmlns:icons="using:FluentIcons.Uwp"
+    xmlns:ui="using:OhMyLockScreen.Shared.Controls.UI"
     xmlns:muxc="using:Microsoft.UI.Xaml.Controls"
     xmlns:toolkit="using:CommunityToolkit.WinUI.Controls"
     xmlns:settings="using:OhMyLockScreen.Shared.Abstractions.Controls">
@@ -26,7 +26,7 @@
                     Header="启用调试菜单"
                     Description="关闭后将从设置导航栏中隐藏调试页面。">
                     <toolkit:SettingsCard.HeaderIcon>
-                        <icons:FluentIcon Icon="Bug" />
+                        <ui:ViewFluentIcon Icon="Bug" />
                     </toolkit:SettingsCard.HeaderIcon>
                     <ToggleSwitch
                         AutomationProperties.Name="启用调试菜单"
@@ -36,7 +36,7 @@
                     Header="显示帧率"
                     Description="在窗口右下角显示帧率与帧时间抖动指示器。">
                     <toolkit:SettingsCard.HeaderIcon>
-                        <icons:FluentIcon Icon="Gauge" />
+                        <ui:ViewFluentIcon Icon="Gauge" />
                     </toolkit:SettingsCard.HeaderIcon>
                     <ToggleSwitch
                         AutomationProperties.Name="显示帧率"
@@ -46,7 +46,7 @@
                     Header="传感器调试"
                     Description="在全屏场景预览中模拟加速度计。仅本次运行有效，不影响锁屏。">
                     <toolkit:SettingsCard.HeaderIcon>
-                        <icons:FluentIcon Icon="PhoneShake" />
+                        <ui:ViewFluentIcon Icon="PhoneShake" />
                     </toolkit:SettingsCard.HeaderIcon>
                     <ToggleSwitch
                         AutomationProperties.Name="传感器调试"
@@ -57,7 +57,7 @@
                     Header="原生堆栈测试"
                     Description="启用 Sentry 遥测后，以下测试会向 Sentry 上报异常。">
                     <toolkit:SettingsExpander.HeaderIcon>
-                        <icons:FluentIcon Icon="Pulse" />
+                        <ui:ViewFluentIcon Icon="Pulse" />
                     </toolkit:SettingsExpander.HeaderIcon>
                     <toolkit:SettingsExpander.Items>
                         <toolkit:SettingsCard
@@ -82,7 +82,7 @@
                     Description="没事别按。"
                     IsExpanded="True">
                     <toolkit:SettingsExpander.HeaderIcon>
-                        <icons:FluentIcon Icon="Warning" />
+                        <ui:ViewFluentIcon Icon="Warning" />
                     </toolkit:SettingsExpander.HeaderIcon>
                     <toolkit:SettingsExpander.Items>
                         <toolkit:SettingsCard
