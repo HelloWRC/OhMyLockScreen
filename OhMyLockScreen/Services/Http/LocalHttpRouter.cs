@@ -5,7 +5,10 @@ using OhMyLockScreen.Shared.Models.Http;
 
 namespace OhMyLockScreen.Services.Http;
 
-internal sealed record ConfiguredHttpRoute(LocalHttpRoute Route, string Setting, Func<Settings, bool> IsEnabled);
+internal sealed record ConfiguredHttpRoute(
+    LocalHttpRoute Route,
+    string? Setting = null,
+    Func<Settings, bool>? IsEnabled = null);
 
 internal sealed class LocalHttpRouter
 {
@@ -71,7 +74,7 @@ internal sealed class LocalHttpRouter
         {
             foreach (var entry in _configured)
             {
-                if (settings != null && entry.IsEnabled(settings))
+                if (settings != null && (entry.IsEnabled?.Invoke(settings) ?? true))
                 {
                     if (_active.ContainsKey(entry))
                     {

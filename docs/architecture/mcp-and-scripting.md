@@ -2,11 +2,11 @@
 
 ## HTTP.sys Split-Queue 架构与生命周期
 
-主应用的插件 HTTP 路由和 MCP 共用一个 HTTP.sys 请求队列，无需 ASP.NET Core。
+主应用的根页面、插件 HTTP 路由和 MCP 共用一个 HTTP.sys 请求队列，无需 ASP.NET Core。
 
-- FutariNo 担任 Controller。主应用通过 [RPC](lockscreen-and-futarino.md) 申请和释放队列租约，连接断开时由宿主清理。两端仅接受 `http://localhost:{port}/omls/`，默认端口为 `24325`。队列仅授权当前用户与本包 AppContainer SID。系统派生 SID 返回空指针时按小写包族名称的 UTF-16LE SHA-256 派生。诊断日志沿用 `LocalState/McpHttpQueue/host.log`。
+- FutariNo 担任 Controller。主应用通过 [RPC](lockscreen-and-futarino.md) 申请和释放队列租约，连接断开时由宿主清理。同一 URL 组绑定 `http://localhost:{port}/omls/` 和 `http://127.0.0.1:{port}/omls/`，默认端口为 `24325`。队列仅授权当前用户与本包 AppContainer SID。系统派生 SID 返回空指针时按小写包族名称的 UTF-16LE SHA-256 派生。诊断日志沿用 `LocalState/McpHttpQueue/host.log`。
 - UWP 主应用担任 Worker。通过 `HttpCreateRequestQueue(OPEN_EXISTING)` 打开队列，不在 AppContainer 内创建 HTTP.sys server session。所有路由在匹配前统一校验回环连接、Host 和 Origin。请求各自拥有服务作用域和取消令牌。队列访问控制不会对 HTTP 客户端进行身份认证。
-- 主应用桌面激活且至少有一个有效路由时启动监听。已加载插件的路由自动启用。`Settings.EnableMcpServer` 默认关闭，只控制内置的 `POST /omls/mcp`，它通过 `ModelContextProtocol.Core` 的无状态 `StreamableHttpServerTransport` 处理请求。禁用 MCP 会取消该路由的请求，其他路由继续使用原队列。
+- 主应用桌面激活时启动监听。内置 `GET /omls/` 返回固定的 HTML 验证页，即使未加载插件且 MCP 已关闭也可访问。已加载插件的路由自动启用。`Settings.EnableMcpServer` 默认关闭，只控制内置的 `POST /omls/mcp`，它通过 `ModelContextProtocol.Core` 的无状态 `StreamableHttpServerTransport` 处理请求。禁用 MCP 会取消该路由的请求，其他路由继续使用原队列。
 - 锁屏激活、独立 Desktop 和屏保不启动 HTTP 服务。最后一个主应用桌面窗口关闭时停止服务并释放租约；同进程再次桌面激活时按需恢复。连接丢失后在重连时按当前路由重新申请。
 
 插件通过 [UWP 插件 SDK](../../OhMyLockScreen.PluginSdk/README.md#本地-http-路由) 的 `AddHttpRoute` 注册固定路径。按方法与路径匹配，忽略大小写、尾部斜杠和查询串。内置路径即使关闭也不允许插件占用，其他冲突按注册顺序保留首项。未知路径返回 404，已知路径的方法不匹配时返回 405 和 Allow。

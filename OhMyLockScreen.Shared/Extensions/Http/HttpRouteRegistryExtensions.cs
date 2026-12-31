@@ -12,7 +12,8 @@ public sealed class LocalHttpRoute
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         ArgumentNullException.ThrowIfNull(handler);
         var normalized = path.TrimEnd('/');
-        if (!normalized.StartsWith(HttpQueueProtocol.DefaultPath + "/", StringComparison.OrdinalIgnoreCase) ||
+        var isRoot = normalized.Equals(HttpQueueProtocol.DefaultPath, StringComparison.OrdinalIgnoreCase);
+        if ((!isRoot && !normalized.StartsWith(HttpQueueProtocol.DefaultPath + "/", StringComparison.OrdinalIgnoreCase)) ||
             normalized.Any(ch => char.IsControl(ch) || char.IsWhiteSpace(ch) || ch is '?' or '#' or '\\' or '%') ||
             normalized[1..].Split('/').Any(segment => segment is "" or "." or ".."))
         {

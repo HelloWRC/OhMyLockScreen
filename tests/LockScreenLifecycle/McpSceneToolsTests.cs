@@ -94,6 +94,8 @@ internal static class McpSceneToolsTests
             var agent = host.Services.GetRequiredService<IAgentToolProvider>();
             Check(local.GetTools().Count == 0 && agent.GetTools().Count == 0, "Lock screen exposed tools.");
             server.NotifyDesktopActivated();
+            await server.WaitForPendingWorkAsync();
+            var rootLease = queue.LastLease;
             var tools = local.GetTools();
             var plugin = tools.Single(tool => tool.Name == "plugin_echo");
             Check(tools.Count == 13 && plugin.Annotations?.ReadOnlyHint == true &&
@@ -115,7 +117,7 @@ internal static class McpSceneToolsTests
             Check(ai is JsonElement data && data.GetProperty("value").GetInt32() == 42 &&
                   data.GetProperty("scope").GetString() != echo.StructuredContent!.Value.GetProperty("scope").GetString(),
                 "Agent invocation lost output or reused the previous request scope.");
-            Check(queue.OpenCalls == 0, "In-process tool calls started HTTP.sys.");
+            Check(queue.OpenCalls == 1 && queue.LastLease == rootLease, "In-process tool calls replaced the root queue.");
 
             settings.Settings.EnableMcpServer = true;
             await server.WaitForPendingWorkAsync();
@@ -135,7 +137,7 @@ internal static class McpSceneToolsTests
             settings.Settings.EnableMcpServer = false;
             await server.WaitForPendingWorkAsync();
             var error = await local.CallToolAsync("list_features", new Dictionary<string, object?> { ["target"] = "bad" });
-            Check(error.IsError == true && server.State == LocalHttpServerState.Stopped, "Local error result lost after HTTP stop.");
+            Check(error.IsError == true && server.State == LocalHttpServerState.Running, "Local tool or root route stopped when MCP was disabled.");
 
             var waiting = local.CallToolAsync("plugin_wait");
             await started.Task.WaitAsync(TimeSpan.FromSeconds(3));

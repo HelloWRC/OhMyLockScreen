@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Runtime.InteropServices;
+using OhMyLockScreen.Core.Models.Http;
 
 namespace OhMyLockScreen.FutariNo.Services.Http;
 
@@ -54,7 +55,10 @@ internal sealed partial class HttpSysQueueController : IDisposable
         int maxAlreadyExistsRetries = 5)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(queueName);
-        ArgumentException.ThrowIfNullOrWhiteSpace(urlPrefix);
+        if (!HttpQueueProtocol.TryValidateLoopbackUrlPrefix(urlPrefix, out var port))
+        {
+            throw new ArgumentException("HTTP 队列监听前缀无效。", nameof(urlPrefix));
+        }
         ArgumentException.ThrowIfNullOrWhiteSpace(sddl);
 
         for (var attempt = 0; ; attempt++)
@@ -62,7 +66,7 @@ internal sealed partial class HttpSysQueueController : IDisposable
             cancellationToken.ThrowIfCancellationRequested();
             try
             {
-                return CreateCore(queueName, urlPrefix, sddl);
+                return CreateCore(queueName, port, sddl);
             }
             catch (Win32Exception exception) when (
                 exception.NativeErrorCode == ErrorAlreadyExists &&
@@ -73,7 +77,7 @@ internal sealed partial class HttpSysQueueController : IDisposable
         }
     }
 
-    private static unsafe HttpSysQueueController CreateCore(string queueName, string urlPrefix, string sddl)
+    private static unsafe HttpSysQueueController CreateCore(string queueName, int port, string sddl)
     {
         var version = new HttpApiVersion
         {
@@ -140,7 +144,10 @@ internal sealed partial class HttpSysQueueController : IDisposable
                 "HttpSetUrlGroupProperty");
 
             ThrowIfFailed(
-                HttpAddUrlToUrlGroup(urlGroupId, urlPrefix, 0, 0),
+                HttpAddUrlToUrlGroup(urlGroupId, HttpQueueProtocol.BuildUrlPrefix(port), 0, 0),
+                "HttpAddUrlToUrlGroup");
+            ThrowIfFailed(
+                HttpAddUrlToUrlGroup(urlGroupId, HttpQueueProtocol.BuildIPv4UrlPrefix(port), 0, 0),
                 "HttpAddUrlToUrlGroup");
 
             return new HttpSysQueueController(queueHandle, serverSessionId, urlGroupId, httpInitialized);

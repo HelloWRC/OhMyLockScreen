@@ -4,8 +4,10 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using OhMyLockScreen.Abstractions.Services.Http;
+using OhMyLockScreen.Core.Models.Http;
 using OhMyLockScreen.Models;
 using OhMyLockScreen.Models.Http;
+using OhMyLockScreen.Shared.Extensions.Http;
 
 namespace OhMyLockScreen.Services.Http;
 
@@ -16,6 +18,8 @@ internal static class LocalHttpServiceCollectionExtensions
         services.TryAddSingleton<LocalHttpOptions>();
         services.TryAddSingleton<IHttpQueueController, FutariNoHttpQueueController>();
         services.TryAddSingleton<HttpLoopbackGuard>();
+        services.AddSingleton(new ConfiguredHttpRoute(
+            new LocalHttpRoute("GET", HttpQueueProtocol.DefaultPath, HttpRootPage.HandleAsync)));
         services.TryAddSingleton<LocalHttpRouter>();
         services.TryAddSingleton<LocalHttpServer>();
         services.TryAddSingleton<ILocalHttpServer>(provider => provider.GetRequiredService<LocalHttpServer>());

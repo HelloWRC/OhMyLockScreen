@@ -135,7 +135,7 @@ internal sealed class HttpLoopbackGuard(
             }
         }
 
-        if (string.IsNullOrEmpty(host) || !string.Equals(host, options.Host, StringComparison.OrdinalIgnoreCase))
+        if (!string.Equals(host, options.Host, StringComparison.OrdinalIgnoreCase) && host != HttpQueueProtocol.IPv4Host)
         {
             return false;
         }

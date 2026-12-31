@@ -94,11 +94,15 @@ internal static class McpServerTests
                 minPort == 1024,
                 "Minimum valid port should validate.");
 
+            Check(HttpQueueProtocol.TryValidateLoopbackUrlPrefix("http://127.0.0.1:24325/omls/", out var ipv4Port) &&
+                  ipv4Port == 24325, "IPv4 loopback prefix should validate.");
+
             string[] invalidPrefixes =
             [
                 "http://+:24325/omls/",
                 "http://*:24325/omls/",
-                "http://127.0.0.1:24325/omls/",
+                "http://127.0.0.2:24325/omls/",
+                "http://127.0.0.1:24325/other/",
                 "http://0.0.0.0:24325/omls/",
                 "http://[::1]:24325/omls/",
                 "https://localhost:24325/omls/",
@@ -294,7 +298,8 @@ internal static class McpServerTests
             Check(await InvokeAsync("::ffff:127.0.0.1", "::ffff:127.0.0.1", "localhost:24325", "http://localhost:3000") == 200, "IPv4-mapped loopback should pass.");
             Check(await InvokeAsync("127.0.0.1", "127.0.0.1", "localhost:24325", "http://127.0.0.1:8080") == 200, "Loopback IP origin should pass.");
             Check(await InvokeAsync("::1", "::1", "localhost:24325", "http://[::1]:8080") == 200, "IPv6 loopback origin should pass.");
-            Check(passedCount == 5, "Expected 5 valid loopback requests to pass.");
+            Check(await InvokeAsync("127.0.0.1", "127.0.0.1", "127.0.0.1:24325") == 200, "IPv4 literal Host should pass.");
+            Check(passedCount == 6, "Expected 6 valid loopback requests to pass.");
 
             var beforeBlocked = passedCount;
             Check(await InvokeAsync(null, "127.0.0.1", "localhost:24325") == 403, "Null remote IP must be blocked.");
@@ -304,7 +309,9 @@ internal static class McpServerTests
             Check(await InvokeAsync("2001:db8::1", "::1", "localhost:24325") == 403, "External IPv6 must be blocked.");
             Check(await InvokeAsync("::ffff:10.0.0.5", "::ffff:127.0.0.1", "localhost:24325") == 403, "IPv4-mapped private IP must be blocked.");
             Check(await InvokeAsync("127.0.0.1", "127.0.0.1", "evil.example:24325") == 403, "Non-localhost Host must be blocked.");
-            Check(await InvokeAsync("127.0.0.1", "127.0.0.1", "127.0.0.1:24325") == 403, "IP literal Host must be blocked.");
+            Check(await InvokeAsync("127.0.0.1", "127.0.0.1", "127.0.0.2:24325") == 403, "Other loopback hosts must be blocked.");
+            Check(await InvokeAsync("127.0.0.1", "127.0.0.1", "127.0.0.1:9999") == 403, "Wrong IPv4 port must be blocked.");
+            Check(await InvokeAsync("127.0.0.1", "127.0.0.1", "127.0.0.1.evil.example:24325") == 403, "Lookalike IP host must be blocked.");
             Check(await InvokeAsync("127.0.0.1", "127.0.0.1", "localhost:9999") == 403, "Mismatched port Host must be blocked.");
             Check(await InvokeAsync("127.0.0.1", "127.0.0.1", "localhost:024325") == 403, "Leading-zero port Host must be blocked.");
             Check(await InvokeAsync("127.0.0.1", "127.0.0.1", "localhost:24325", secondHost: "localhost:24325") == 403, "Duplicate Host headers must be blocked.");
@@ -387,7 +394,7 @@ internal static class McpServerTests
             {
             }
 
-            foreach (var path in new[] { "/", "/omls/", "/omls2/a", "/omls/../a", "/omls/a?b", "/omls/a#b",
+            foreach (var path in new[] { "/", "/omls2/a", "/omls/../a", "/omls/a?b", "/omls/a#b",
                          "/omls//a", "/omls/a\\b", "/omls/%2e%2e/a", "https://example.com/omls/a" })
             {
                 try
@@ -399,6 +406,44 @@ internal static class McpServerTests
                 {
                 }
             }
+        });
+
+        await runAsync("Root HTML is identical on localhost and 127.0.0.1 without plugins or enabled MCP", async () =>
+        {
+            using var controller = new RealHttpSysTestQueueController();
+            var port = await controller.ReserveFreePortAsync();
+            using var host = BuildMcpTestHost(controller, new LocalHttpOptions { Port = port }, false);
+            IAppHost.Host = host;
+            await host.StartAsync();
+            var server = host.Services.GetRequiredService<LocalHttpServer>();
+            Check(controller.OpenCalls == 0, "Root page started before desktop activation.");
+            server.NotifyDesktopActivated();
+            await server.WaitForPendingWorkAsync();
+            Check(server.State == LocalHttpServerState.Running, $"Root page did not start: {server.LastError}");
+
+            using var client = new HttpClient(new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false })
+            {
+                Timeout = TimeSpan.FromSeconds(10)
+            };
+            string? first = null;
+            foreach (var name in new[] { "localhost", "127.0.0.1" })
+            {
+                var url = $"http://{name}:{port}/omls/";
+                using var response = await client.GetAsync(url);
+                var html = await response.Content.ReadAsStringAsync();
+                Check(response.StatusCode == HttpStatusCode.OK &&
+                      response.Content.Headers.ContentType is { MediaType: "text/html", CharSet: "utf-8" } &&
+                      response.Headers.CacheControl?.NoStore == true &&
+                      html.Contains("<body>Hello, OMLS!</body>"), $"Unexpected root response from {name}.");
+                first ??= html;
+                Check(first == html && await client.GetStringAsync(url + "?check=1") == first, "Root HTML changed.");
+                using var mcp = await client.PostAsync(url + "mcp", null);
+                Check(mcp.StatusCode == HttpStatusCode.NotFound, "Root route enabled MCP.");
+            }
+
+            Check(controller.OpenCalls == 1, "Both hostnames must share a single queue.");
+            await host.StopAsync();
+            Check(controller.LastLease?.Disposed == true, "Root route leaked its queue.");
         });
 
         await runAsync("Real HTTP.sys routes isolate plugin requests and toggle MCP without replacing the queue", async () =>
@@ -429,6 +474,7 @@ internal static class McpServerTests
                     await release.Task.WaitAsync(context.RequestAborted);
                     await context.Request.Body.CopyToAsync(context.Response.Body, context.RequestAborted);
                 });
+                services.AddHttpRoute("GET", "/OMLS/", _ => throw new Exception("Root was replaced."));
                 services.AddHttpRoute("GET", "/omls/mcp/", _ => throw new Exception("Reserved path won."));
                 services.AddHttpRoute("POST", "/OMLS/MCP", _ => throw new Exception("MCP was replaced."));
                 services.AddHttpRoute("GET", "/omls/error", _ => throw new Exception("private message"));
@@ -465,6 +511,8 @@ internal static class McpServerTests
                 BaseAddress = new Uri(server.BaseUrl),
                 Timeout = TimeSpan.FromSeconds(10)
             };
+            using var root = await client.GetAsync("/omls/");
+            Check(root.IsSuccessStatusCode, "A plugin replaced the root page.");
             using var blocked = new HttpRequestMessage(HttpMethod.Get, "/omls/example");
             blocked.Headers.Add("Origin", "https://example.org");
             using var rejected = await client.SendAsync(blocked);
@@ -472,7 +520,7 @@ internal static class McpServerTests
             using var first = new HttpRequestMessage(HttpMethod.Get, "/omls/EXAMPLE/?q=1");
             first.Headers.Add("X-Input", "ok");
             using var response = await client.SendAsync(first);
-            using var second = await client.GetAsync("/omls/example");
+            using var second = await client.GetAsync($"http://127.0.0.1:{port}/omls/example");
             Check(await response.Content.ReadAsStringAsync() == "?q=1ok" && calls == 2 &&
                   response.Headers.GetValues("X-Scope").Single() != second.Headers.GetValues("X-Scope").Single(),
                 "Route normalization, query, headers, first registration or request scope failed.");
@@ -494,7 +542,7 @@ internal static class McpServerTests
             await pending.Task.WaitAsync(client.Timeout);
             settings.EnableMcpServer = true;
             await server.WaitForPendingWorkAsync();
-            var list = await PostMcpAsync(client, "/omls/mcp", """{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}""");
+            var list = await PostMcpAsync(client, $"http://127.0.0.1:{port}/omls/mcp", """{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}""");
             Check(list.StatusCode == HttpStatusCode.OK && list.Body.Contains("get_app_version"), "MCP did not join plugin routes.");
             var call = PostMcpAsync(client, "/omls/mcp",
                 """{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"wait_for_disable","arguments":{}}}""");
@@ -701,23 +749,15 @@ internal static class McpServerTests
 
             settingsService.Settings.EnableMcpServer = false;
             await httpServer.WaitForPendingWorkAsync();
-            Check(httpServer.State == LocalHttpServerState.Stopped, "MCP service did not stop after disabling setting.");
-            Check(queueController.LastLease?.Disposed == true, "HTTP.sys controller lease was not disposed on stop.");
-
-            var disconnected = false;
-            try
-            {
-                _ = await PostMcpAsync(
-                    client,
-                    endpointUrl,
-                    """{"jsonrpc":"2.0","id":6,"method":"tools/list","params":{}}""");
-            }
-            catch (HttpRequestException)
-            {
-                disconnected = true;
-            }
-
-            Check(disconnected, "Endpoint remained reachable after MCP service stopped.");
+            Check(httpServer.State == LocalHttpServerState.Running && queueController.LastLease?.Disposed == false,
+                "Disabling MCP stopped the root route.");
+            using var disabled = await client.PostAsync(endpointUrl, null);
+            Check(disabled.StatusCode == HttpStatusCode.NotFound, "Disabled MCP endpoint remained available.");
+            using var root = await client.GetAsync($"http://127.0.0.1:{port}/omls/");
+            Check(root.IsSuccessStatusCode, "Root page stopped responding after disabling MCP.");
+            httpServer.NotifyDesktopDeactivated();
+            await httpServer.WaitForPendingWorkAsync();
+            Check(queueController.LastLease?.Disposed == true, "HTTP.sys controller lease was not disposed on desktop close.");
         });
 
         await runAsync("Lock-screen activation never starts MCP even when EnableMcpServer is true", async () =>
@@ -773,21 +813,23 @@ internal static class McpServerTests
             LockScreenHosting.IsHosted = () => false;
 
             var editorWindow = Window.Current;
+            queueController.NextError = new HttpQueueException("sharing violation", win32Error: 32);
             app.Launch(new LaunchActivatedEventArgs());
 
             var httpServer = IAppHost.GetRequiredService<LocalHttpServer>();
             var settings = IAppHost.GetRequiredService<SettingsService>().Settings;
             await httpServer.WaitForPendingWorkAsync();
-            Check(httpServer.State == LocalHttpServerState.Stopped && queueController.OpenCalls == 0, "Disabled MCP setting should remain Stopped.");
+            Window.Current = editorWindow;
+            Check(httpServer.State == LocalHttpServerState.Failed && queueController.OpenCalls == 1,
+                "Expected a root route startup failure.");
 
             var settingsPage = new GeneralSettingsPage();
             settingsPage.Load();
             Check(!settingsPage.HasMcpError, "Initial settings page should have no MCP error.");
 
-            // Simulate Win32 ERROR_SHARING_VIOLATION (32) during port reservation conflict.
-            queueController.NextError = new HttpQueueException("sharing violation", win32Error: 32);
             settings.EnableMcpServer = true;
             await httpServer.WaitForPendingWorkAsync();
+            Window.Current = editorWindow;
             editorWindow.Dispatcher.Drain();
 
             Check(httpServer.State == LocalHttpServerState.Failed, "Expected Failed state on Win32 32 error.");
@@ -797,24 +839,24 @@ internal static class McpServerTests
                 httpServer.LastError.Contains("32", StringComparison.Ordinal),
                 $"Unexpected failure message: {httpServer.LastError}");
             Check(settingsPage.HasMcpError && settingsPage.McpErrorMessage == httpServer.LastError, "GeneralSettingsPage did not surface MCP startup error.");
-            Check(queueController.OpenCalls == 1, "Expected 1 open attempt.");
+            Check(queueController.OpenCalls == 2, "Expected one failed restart.");
 
             // Subsequent desktop activations must not repeatedly respawn a failing queue while enabled.
             httpServer.NotifyDesktopActivated();
             await httpServer.WaitForPendingWorkAsync();
-            Check(queueController.OpenCalls == 1, "Failed startup should not retry without toggling setting.");
-
-            // Disabling clears the failure state; re-enabling retries cleanly.
-            settings.EnableMcpServer = false;
-            await httpServer.WaitForPendingWorkAsync();
-            editorWindow.Dispatcher.Drain();
-            Check(httpServer.State == LocalHttpServerState.Stopped, "Disabling setting should clear Failed state.");
-            Check(!settingsPage.HasMcpError, "Disabling setting should clear UI error banner.");
+            Check(queueController.OpenCalls == 2, "Failed startup should not retry without toggling setting.");
 
             queueController.NextError = null;
+            settings.EnableMcpServer = false;
+            await httpServer.WaitForPendingWorkAsync();
+            Window.Current = editorWindow;
+            editorWindow.Dispatcher.Drain();
+            Check(httpServer.State == LocalHttpServerState.Running, "The root route should recover independently of MCP.");
+            Check(!settingsPage.HasMcpError, "Disabling setting should clear UI error banner.");
+
             settings.EnableMcpServer = true;
             await httpServer.WaitForPendingWorkAsync();
-            Check(httpServer.State == LocalHttpServerState.Running && queueController.OpenCalls == 2, $"Re-enabling should start MCP cleanly, got {httpServer.State}: {httpServer.LastError}");
+            Check(httpServer.State == LocalHttpServerState.Running && queueController.OpenCalls == 3, $"Re-enabling should start MCP cleanly, got {httpServer.State}: {httpServer.LastError}");
             var activeLease = queueController.LastLease!;
             Check(!activeLease.Disposed, "Active lease should remain open while Running.");
 
@@ -869,7 +911,7 @@ internal static class McpServerTests
             settingsPage.McpEnableToggleSwitch.IsOn = true;
             Check(settingsPage.EnableMcpDialog.ShowCalls == 1, "Expected confirmation dialog when enabling MCP.");
             Check(ReferenceEquals(settingsPage.EnableMcpDialog.XamlRoot, xamlRoot), "Expected dialog XamlRoot from PageRoot.");
-            Check(!settings.EnableMcpServer && queueController.OpenCalls == 0,
+            Check(!settings.EnableMcpServer && queueController.OpenCalls == 1,
                 "EnableMcpServer must remain false while confirmation dialog is open.");
             Check(settingsPage.McpEndpointDisplayText == "未启用 MCP",
                 $"Endpoint display must remain '未启用 MCP' while pending, got '{settingsPage.McpEndpointDisplayText}'.");
@@ -877,12 +919,12 @@ internal static class McpServerTests
             settingsPage.EnableMcpDialog.Complete(ContentDialogResult.None);
             await httpServer.WaitForPendingWorkAsync();
             Window.Current = editorWindow;
-            Check(!settings.EnableMcpServer && !settingsPage.McpEnableToggleSwitch.IsOn && queueController.OpenCalls == 0,
+            Check(!settings.EnableMcpServer && !settingsPage.McpEnableToggleSwitch.IsOn && queueController.OpenCalls == 1,
                 "Canceling dialog must revert toggle and keep MCP disabled.");
             Check(settingsPage.McpEndpointDisplayText == "未启用 MCP",
                 $"Expected '未启用 MCP' after canceling dialog, got '{settingsPage.McpEndpointDisplayText}'.");
 
-            // Confirming the dialog enables MCP and starts the server.
+            // Confirming the dialog enables MCP on the existing queue.
             settingsPage.McpEnableToggleSwitch.IsOn = true;
             Check(settingsPage.EnableMcpDialog.ShowCalls == 2, "Expected confirmation dialog on second enable attempt.");
             settingsPage.EnableMcpDialog.Complete(ContentDialogResult.Primary);
@@ -902,8 +944,8 @@ internal static class McpServerTests
             Window.Current = editorWindow;
             editorWindow.Dispatcher.Drain();
             Check(settingsPage.EnableMcpDialog.ShowCalls == 2, "Disabling MCP must not show warning dialog.");
-            Check(!settings.EnableMcpServer && httpServer.State == LocalHttpServerState.Stopped,
-                "Disabling MCP via toggle must stop MCP server.");
+            Check(!settings.EnableMcpServer && httpServer.State == LocalHttpServerState.Running,
+                "Disabling MCP must leave the root route running.");
             Check(settingsPage.McpEndpointDisplayText == "未启用 MCP",
                 $"Expected '未启用 MCP' after disabling, got '{settingsPage.McpEndpointDisplayText}'.");
 

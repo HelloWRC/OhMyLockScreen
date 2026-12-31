@@ -6,6 +6,7 @@ public static class HttpQueueProtocol
     public const string DiagnosticLogFileName = "host.log";
     public const string QueueNamePrefix = "OhMyLockScreen.Http.";
     public const string DefaultHost = "localhost";
+    public const string IPv4Host = "127.0.0.1";
     public const int DefaultPort = 24325;
     public const string DefaultPath = "/omls";
     public static string DefaultUrlPrefix => BuildUrlPrefix(DefaultPort);
@@ -40,29 +41,40 @@ public static class HttpQueueProtocol
         return IsValidRequestId(queueName[QueueNamePrefix.Length..]);
     }
 
-    public static string BuildUrlPrefix(int port)
+    public static string BuildUrlPrefix(int port) => BuildUrlPrefix(DefaultHost, port);
+
+    public static string BuildIPv4UrlPrefix(int port) => BuildUrlPrefix(IPv4Host, port);
+
+    private static string BuildUrlPrefix(string host, int port)
     {
         if (port is < 1024 or > 65535)
         {
             throw new ArgumentOutOfRangeException(nameof(port), port, "端口必须在 1024 至 65535 之间。");
         }
 
-        return $"http://{DefaultHost}:{port}{DefaultPath}/";
+        return $"http://{host}:{port}{DefaultPath}/";
     }
 
     public static bool TryValidateLoopbackUrlPrefix(string? urlPrefix, out int port)
     {
         port = 0;
-        const string prefixStart = "http://" + DefaultHost + ":";
+        const string localhost = "http://" + DefaultHost + ":";
+        const string ipv4 = "http://" + IPv4Host + ":";
         const string prefixEnd = DefaultPath + "/";
         if (string.IsNullOrEmpty(urlPrefix) ||
-            !urlPrefix.StartsWith(prefixStart, StringComparison.Ordinal) ||
             !urlPrefix.EndsWith(prefixEnd, StringComparison.Ordinal))
         {
             return false;
         }
 
-        var portSpan = urlPrefix.AsSpan(prefixStart.Length, urlPrefix.Length - prefixStart.Length - prefixEnd.Length);
+        var portStart = urlPrefix.LastIndexOf(':') + 1;
+        var prefix = urlPrefix.AsSpan(0, portStart);
+        if (!prefix.SequenceEqual(localhost) && !prefix.SequenceEqual(ipv4))
+        {
+            return false;
+        }
+
+        var portSpan = urlPrefix.AsSpan(portStart, urlPrefix.Length - portStart - prefixEnd.Length);
         if (portSpan.IsEmpty || portSpan.Length > 5 || portSpan[0] == '0')
         {
             return false;
