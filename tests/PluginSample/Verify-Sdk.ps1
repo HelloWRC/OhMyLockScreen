@@ -185,6 +185,21 @@ public partial class InvalidManagedProperties : ManagedObject
     }
 }
 
+# 确认仅引用 SDK 的插件可使用原生 MCP 结果和 Microsoft.Extensions.AI 契约。
+@'
+using Microsoft.Extensions.AI;
+using ModelContextProtocol.Protocol;
+using OhMyLockScreen.Shared.Abstractions.Services.Mcp;
+
+public sealed class ToolConsumer(IMcpToolService mcp, IAgentToolProvider agent)
+{
+    public ChatOptions CreateOptions() => new() { Tools = [.. agent.GetTools()] };
+
+    public async Task<CallToolResult> GetVersionAsync(CancellationToken token) =>
+        await mcp.CallToolAsync("get_app_version", cancellationToken: token);
+}
+'@ | Set-Content -LiteralPath (Join-Path $work 'Week/ToolConsumer.cs')
+
 # 在临时插件内编译小数默认值和数组工厂，随后检查错误声明不会影响这个模型。
 @'
 using OhMyLockScreen.Core.Properties;

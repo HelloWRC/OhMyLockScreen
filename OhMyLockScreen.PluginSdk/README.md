@@ -136,6 +136,53 @@ public sealed partial class OpacityEditor : OpacityEditorBase
 
 允许宿主跨选择复用整个专用配置面板时，面板可实现 `OhMyLockScreen.Shared.Abstractions.Controls.IReusableSettingsControl`。同一面板可能多次收到新的 `DataContext`，继承 `ControlWithSettingsBase<TSettings>` 的面板还会通过 `OnSettingsChanged()` 收到设置替换通知。面板应能清理自己管理的订阅和任务。自动生成的特性面板已由宿主管理。
 
+## MCP 工具与应用内 Agent（可选）
+
+使用这些接口时，清单的 `apiVersion` 至少为 `1.4.0.0`。在 UWP 入口的 `Initialize` 中调用 `services.AddMcpTools<CalendarTools>()`，扩展方法位于 `OhMyLockScreen.Shared.Extensions.Mcp`。
+
+```csharp
+using System.ComponentModel;
+using ModelContextProtocol.Server;
+
+[McpServerToolType]
+public sealed class CalendarTools
+{
+    [McpServerTool(Name = "calendar_is_weekend", ReadOnly = true,
+        Destructive = false, Idempotent = true, OpenWorld = false)]
+    [Description("判断给定日期是否为周六或周日。")]
+    public bool IsWeekend(DateOnly date) =>
+        date.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday;
+}
+```
+
+宿主发现公开的 `[McpServerTool]` 方法，按调用创建工具实例和依赖注入作用域。可用构造函数注入插件服务，异步方法应传递 `CancellationToken`。工具名区分大小写，建议加插件前缀。重名时保留先注册的工具，内置工具优先。
+
+注册的工具同时面向应用内 Agent 和开启本地 MCP 服务后的外部客户端。不要注册只供插件内部使用的方法。工具应自行检查输入、权限及是否需要用户确认。只读和破坏性注解用于描述行为，不会自动限制调用。进程内调用没有远程客户端，不应依赖客户端采样或交互请求。
+
+在主应用桌面窗口打开后，可通过构造函数注入 `OhMyLockScreen.Shared.Abstractions.Services.Mcp` 中的两个接口。独立桌面预览、屏保和 FutariNo 不提供这些服务。
+
+```csharp
+using Microsoft.Extensions.AI;
+using ModelContextProtocol.Protocol;
+using OhMyLockScreen.Shared.Abstractions.Services.Mcp;
+
+public sealed class AgentTools(IMcpToolService mcp, IAgentToolProvider agent)
+{
+    public IReadOnlyList<Tool> Discover() => mcp.GetTools();
+
+    public Task<CallToolResult> GetVersionAsync(CancellationToken token) =>
+        mcp.CallToolAsync("get_app_version", cancellationToken: token);
+
+    public ChatOptions CreateOptions() => new() { Tools = [.. agent.GetTools()] };
+}
+```
+
+`IMcpToolService` 提供原生 MCP Schema、注解和调用结果，调用方应检查 `IsError`。工具名不存在时会抛出 `McpProtocolException`。
+
+`IAgentToolProvider` 返回可直接调用的 `AIFunction`，可从 `AdditionalProperties["mcp.tool"]` 读取原始工具描述。适配器将工具错误转为 `McpException`，将结构化结果作为 `JsonElement` 返回，将截图等多模态结果转换为 `AIContent` 列表。Agent 可以先筛选工具再交给模型。需要自动调用时，请在插件中配置支持工具调用的 `IChatClient` 和对应中间件。
+
+应用内调用无需开启 HTTP 监听。没有活动桌面窗口时，发现结果为空，执行会抛出 `InvalidOperationException`。最后一个窗口关闭会请求取消进行中的调用。
+
 ## 全信任入口（可选）
 
 可选的全信任入口使用独立的项目，引用同版通用 SDK。将 `futarinoAssemblyEntrance: Week.FutariNo.dll` 添加到清单，在 UWP 项目中添加以下构建依赖。两端均可引用同一个 RPC 契约项目。

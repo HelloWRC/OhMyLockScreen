@@ -4,7 +4,6 @@ using Microsoft.Extensions.DependencyInjection;
 using ModelContextProtocol;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
-using OhMyLockScreen.Models.Mcp;
 using Sentry;
 using Sentry.Extensibility;
 
@@ -34,12 +33,7 @@ internal sealed class McpToolSentryTelemetry
     private readonly IServiceProvider _applicationServices;
     private readonly Func<IHub?>? _hubResolver;
 
-    public McpToolSentryTelemetry(McpMainApplicationServices mainServices)
-        : this(mainServices.Services, null)
-    {
-    }
-
-    internal McpToolSentryTelemetry(IServiceProvider applicationServices, Func<IHub?>? hubResolver = null)
+    public McpToolSentryTelemetry(IServiceProvider applicationServices, Func<IHub?>? hubResolver = null)
     {
         _applicationServices = applicationServices;
         _hubResolver = hubResolver;

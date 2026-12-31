@@ -3,11 +3,14 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
+using ModelContextProtocol.Server;
+using OhMyLockScreen.Shared.Abstractions.Services.Mcp;
 using OhMyLockScreen;
 using OhMyLockScreen.Core.Helpers.Serialization;
 using OhMyLockScreen.Abstractions.Services.Mcp;
@@ -25,6 +28,7 @@ using OhMyLockScreen.Services.Features.Layout;
 using OhMyLockScreen.Services.Features.Visibility;
 using OhMyLockScreen.Services.Mcp;
 using OhMyLockScreen.Services.Mcp.Tools;
+using OhMyLockScreen.Shared.Extensions.Mcp;
 using OhMyLockScreen.Services.Rules;
 using OhMyLockScreen.Services.Scene;
 using OhMyLockScreen.Services.Scripting;
@@ -65,6 +69,90 @@ internal static class McpSceneToolsTests
 
     internal static async Task RunAsync(Action<string, Action> run, Func<string, Func<Task>, Task> runAsync)
     {
+        await runAsync("Local MCP, Microsoft.Extensions.AI and HTTP share scoped plugin tools and desktop lifetime", async () =>
+        {
+            using var queue = new McpServerTests.RealHttpSysTestQueueController();
+            var port = await queue.ReserveFreePortAsync();
+            var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            using var host = BuildFullMcpHost(queue, new McpServerEndpointOptions { Port = port }, services =>
+            {
+                services.AddSingleton(started);
+                services.AddScoped<InvocationScope>();
+                services.AddMcpTools<PluginTools>();
+            });
+            IAppHost.Host = host;
+            var settings = host.Services.GetRequiredService<SettingsService>();
+            await settings.LoadSettingsAsync();
+            settings.Settings.EnableMcpServer = false;
+            await host.StartAsync();
+
+            var server = host.Services.GetRequiredService<McpServerService>();
+            var local = host.Services.GetRequiredService<IMcpToolService>();
+            var agent = host.Services.GetRequiredService<IAgentToolProvider>();
+            Check(local.GetTools().Count == 0 && agent.GetTools().Count == 0, "Lock screen exposed tools.");
+            server.NotifyDesktopActivated();
+            var tools = local.GetTools();
+            var plugin = tools.Single(tool => tool.Name == "plugin_echo");
+            Check(tools.Count == 13 && plugin.Annotations?.ReadOnlyHint == true &&
+                  plugin.InputSchema.GetProperty("properties").TryGetProperty("value", out _), "Plugin schema or annotations missing.");
+            plugin.Name = "mutated";
+            var args = new Dictionary<string, object?> { ["value"] = 42 };
+            var echo = await local.CallToolAsync("plugin_echo", args);
+            Check(echo.StructuredContent?.GetProperty("value").GetInt32() == 42, "Local structured result lost.");
+            var missing = await local.CallToolAsync("plugin_echo");
+            Check(missing.IsError == true, "Missing required argument did not produce a tool error.");
+            var failure = await local.CallToolAsync("plugin_echo", new Dictionary<string, object?> { ["value"] = -1 });
+            Check(failure.IsError == true && !failure.Content.OfType<TextContentBlock>().Single().Text.Contains("private"),
+                "Plugin exception details escaped the tool boundary.");
+            var version = await local.CallToolAsync("get_app_version");
+            Check(version.Content.OfType<TextContentBlock>().Single().Text.Contains(IAppHost.AppVersion),
+                "Duplicate registration replaced a built-in tool.");
+            var function = agent.GetTools().Single(item => item.Name == "plugin_echo");
+            var ai = await function.InvokeAsync(new AIFunctionArguments(args));
+            Check(ai is JsonElement data && data.GetProperty("value").GetInt32() == 42 &&
+                  data.GetProperty("scope").GetString() != echo.StructuredContent!.Value.GetProperty("scope").GetString(),
+                "Agent invocation lost output or reused the previous request scope.");
+            Check(queue.OpenCalls == 0, "In-process tool calls started HTTP.sys.");
+
+            settings.Settings.EnableMcpServer = true;
+            await server.WaitForPendingWorkAsync();
+            using var http = new HttpClient(new SocketsHttpHandler { UseProxy = false });
+            await using (var client = await CreateSdkClientAsync(http, port))
+            {
+                var external = await client.ListToolsAsync();
+                Check(external.Select(item => item.Name).Order().SequenceEqual(agent.GetTools().Select(item => item.Name).Order()),
+                    "HTTP and in-process discovery differ.");
+                var remote = external.Single(item => item.Name == function.Name);
+                Check(JsonElement.DeepEquals(remote.JsonSchema, function.JsonSchema) &&
+                      JsonElement.DeepEquals(remote.ReturnJsonSchema!.Value, function.ReturnJsonSchema!.Value),
+                    "Input or output schemas differ.");
+                var response = await client.CallToolAsync(function.Name, args);
+                Check(response.StructuredContent?.GetProperty("value").GetInt32() == 42, "HTTP plugin invocation failed.");
+            }
+            settings.Settings.EnableMcpServer = false;
+            await server.WaitForPendingWorkAsync();
+            var error = await local.CallToolAsync("list_features", new Dictionary<string, object?> { ["target"] = "bad" });
+            Check(error.IsError == true && server.State == McpServerState.Stopped, "Local error result lost after HTTP stop.");
+
+            var waiting = local.CallToolAsync("plugin_wait");
+            await started.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            server.NotifyDesktopDeactivated();
+            try
+            {
+                await waiting.WaitAsync(TimeSpan.FromSeconds(3));
+                throw new Exception("Desktop deactivation did not cancel the plugin call.");
+            }
+            catch (OperationCanceledException) { }
+            try
+            {
+                await function.InvokeAsync(new AIFunctionArguments(args));
+                throw new Exception("A cached function still ran after desktop deactivation.");
+            }
+            catch (InvalidOperationException) { }
+            server.NotifyDesktopActivated();
+            Check((await local.CallToolAsync("plugin_echo", args)).IsError != true, "Desktop reactivation failed.");
+        });
+
         await runAsync("MCP advertises all 11 tools and lists components, features, and rules accurately", async () =>
         {
             using var queueController = new McpServerTests.RealHttpSysTestQueueController();
@@ -521,6 +609,10 @@ internal static class McpSceneToolsTests
             Check(imgBlock.MimeType == "image/png", "Screenshot ImageContentBlock MIME type mismatch.");
             var pngMagic = new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A };
             Check(imgBlock.DecodedData.Span[..8].SequenceEqual(pngMagic), "Screenshot did not contain valid PNG header.");
+            var capture = host.Services.GetRequiredService<IAgentToolProvider>().GetTools().Single(tool => tool.Name == "get_screenshot");
+            var contents = await RunWithDispatcherDrainAsync(window, () => capture.InvokeAsync().AsTask());
+            Check(contents is IEnumerable<AIContent> blocks && blocks.OfType<DataContent>().Single().MediaType == "image/png" &&
+                  blocks.OfType<TextContent>().Any(), "Agent screenshot lost image or metadata.");
             Check(metaBlock["logicalWidth"]?.GetValue<int>() == 1920 && metaBlock["logicalHeight"]?.GetValue<int>() == 1080, "Default logical resolution mismatch.");
             Check(metaBlock["pixelWidth"]?.GetValue<int>() == 1920 && metaBlock["pixelHeight"]?.GetValue<int>() == 1080, "Default pixel resolution mismatch.");
 
@@ -562,6 +654,31 @@ internal static class McpSceneToolsTests
             Check(outOfRange.IsError == true, "Dimension below 64 must fail.");
         });
     }
+
+    private sealed class InvocationScope
+    {
+        public Guid Id { get; } = Guid.NewGuid();
+    }
+
+    private sealed class PluginTools(InvocationScope scope, TaskCompletionSource started)
+    {
+        [McpServerTool(Name = "plugin_echo", ReadOnly = true, UseStructuredContent = true)]
+        public EchoResult Echo(int value) => value >= 0
+            ? new(value, scope.Id)
+            : throw new InvalidOperationException("private plugin details");
+
+        [McpServerTool(Name = "plugin_wait")]
+        public async Task WaitAsync(CancellationToken token)
+        {
+            started.TrySetResult();
+            await Task.Delay(Timeout.InfiniteTimeSpan, token);
+        }
+
+        [McpServerTool(Name = "get_app_version")]
+        public static string Duplicate() => "wrong";
+    }
+
+    private sealed record EchoResult(int Value, Guid Scope);
 
     private static IHost BuildFullMcpHost(
         IMcpHttpQueueController queueController,
@@ -639,13 +756,13 @@ internal static class McpSceneToolsTests
                 services.AddSingleton<IScriptService>(provider => provider.GetRequiredService<ScriptService>());
                 services.AddSingleton(endpointOptions);
                 services.AddSingleton(queueController);
-                services.AddMcpServerFoundation(mcp => mcp
-                    .WithTools<AppInfoMcpTools>()
-                    .WithTools<SceneRegistryMcpTools>()
-                    .WithTools<SceneSchemaMcpTools>()
-                    .WithTools<SceneScriptMcpTools>()
-                    .WithTools<SceneBlobMcpTools>()
-                    .WithTools<SceneScreenshotMcpTools>());
+                services.AddMcpServerFoundation()
+                    .AddMcpTools<AppInfoMcpTools>()
+                    .AddMcpTools<SceneRegistryMcpTools>()
+                    .AddMcpTools<SceneSchemaMcpTools>()
+                    .AddMcpTools<SceneScriptMcpTools>()
+                    .AddMcpTools<SceneBlobMcpTools>()
+                    .AddMcpTools<SceneScreenshotMcpTools>();
 
                 configureExtra?.Invoke(services);
             });

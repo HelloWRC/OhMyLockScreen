@@ -1,5 +1,4 @@
 using System.ComponentModel;
-using Microsoft.Extensions.DependencyInjection;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 using OhMyLockScreen.Abstractions.Services.Mcp;
@@ -8,15 +7,8 @@ using OhMyLockScreen.Models.Mcp;
 namespace OhMyLockScreen.Services.Mcp.Tools;
 
 [McpServerToolType]
-internal sealed class SceneScreenshotMcpTools
+internal sealed class SceneScreenshotMcpTools(ISceneEditorSessionService session)
 {
-    private readonly McpMainApplicationServices _mainServices;
-
-    public SceneScreenshotMcpTools(McpMainApplicationServices mainServices)
-    {
-        _mainServices = mainServices;
-    }
-
     [McpServerTool(
         Name = "get_screenshot",
         Title = "截取场景渲染截图",
@@ -69,7 +61,6 @@ internal sealed class SceneScreenshotMcpTools
 
         try
         {
-            var session = _mainServices.Services.GetRequiredService<ISceneEditorSessionService>();
             var shot = await session.CaptureScreenshotAsync(parsedSceneId, width, height, cancellationToken)
                 .ConfigureAwait(false);
             var metadata = new ScreenshotMetadataToolResult(

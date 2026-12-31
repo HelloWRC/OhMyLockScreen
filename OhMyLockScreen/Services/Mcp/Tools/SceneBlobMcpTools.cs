@@ -1,5 +1,4 @@
 using System.ComponentModel;
-using Microsoft.Extensions.DependencyInjection;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 using OhMyLockScreen.Abstractions.Services.Mcp;
@@ -9,17 +8,12 @@ using OhMyLockScreen.Shared.Abstractions.Services.Scene;
 namespace OhMyLockScreen.Services.Mcp.Tools;
 
 [McpServerToolType]
-internal sealed class SceneBlobMcpTools
+internal sealed class SceneBlobMcpTools(
+    ISceneEditorSessionService session,
+    ISceneBlobStorageService blobs)
 {
     private const int MaxDecodedBytes = 24 * 1024 * 1024;
     private const int MaxBase64StringLength = 34 * 1024 * 1024;
-
-    private readonly McpMainApplicationServices _mainServices;
-
-    public SceneBlobMcpTools(McpMainApplicationServices mainServices)
-    {
-        _mainServices = mainServices;
-    }
 
     [McpServerTool(
         Name = "upload_blob",
@@ -72,7 +66,6 @@ internal sealed class SceneBlobMcpTools
             return McpToolResultHelper.Error($"文件内容超出限制（{bytes.Length} 字节 > {MaxDecodedBytes} 字节）。");
         }
 
-        var session = _mainServices.Services.GetRequiredService<ISceneEditorSessionService>();
         Guid targetSceneId;
         if (!string.IsNullOrWhiteSpace(sceneId))
         {
@@ -92,7 +85,6 @@ internal sealed class SceneBlobMcpTools
 
         try
         {
-            var blobs = _mainServices.Services.GetRequiredService<ISceneBlobStorageService>();
             await using var stream = new MemoryStream(bytes, writable: false);
             var blobId = await blobs.ImportAsync(targetSceneId, stream, cancellationToken).ConfigureAwait(false);
             var uri = blobs.GetBlobUri(targetSceneId, blobId)?.ToString();

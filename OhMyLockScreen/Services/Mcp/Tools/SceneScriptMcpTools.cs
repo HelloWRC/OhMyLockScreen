@@ -1,26 +1,17 @@
 using System.ComponentModel;
-using Microsoft.Extensions.DependencyInjection;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
-using OhMyLockScreen.Models.Mcp;
 using OhMyLockScreen.Shared.Abstractions.Services.Scripting;
 using OhMyLockScreen.Shared.Models.Scripting;
 
 namespace OhMyLockScreen.Services.Mcp.Tools;
 
 [McpServerToolType]
-internal sealed class SceneScriptMcpTools
+internal sealed class SceneScriptMcpTools(IScriptService scriptService)
 {
     private const int MinTimeoutMs = 100;
     private const int MaxTimeoutMs = 60_000;
     private const int DefaultTimeoutMs = 10_000;
-
-    private readonly McpMainApplicationServices _mainServices;
-
-    public SceneScriptMcpTools(McpMainApplicationServices mainServices)
-    {
-        _mainServices = mainServices;
-    }
 
     [McpServerTool(
         Name = "run_script",
@@ -56,7 +47,6 @@ internal sealed class SceneScriptMcpTools
             Timeout = TimeSpan.FromMilliseconds(clampedTimeout)
         };
 
-        var scriptService = _mainServices.Services.GetRequiredService<IScriptService>();
         var result = await scriptService.ExecuteAsync(script, options, cancellationToken).ConfigureAwait(false);
         return McpToolResultHelper.JsonResult(result, isError: !result.Success);
     }

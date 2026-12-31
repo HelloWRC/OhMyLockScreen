@@ -22,6 +22,8 @@ Windows SDK 10.0.26100.8249 的 UWP XAML 编译器调用 `HashForWinMD` 计算�
 
 ## 托管属性源生成器与插件 API
 
+注册或调用 [MCP 工具](mcp-and-scripting.md) 需要宿主插件 API `1.4.0.0`。UWP SDK 提供 `ModelContextProtocol.Core` 和 `Microsoft.Extensions.AI.Abstractions` 的编译依赖，运行时与宿主共享类型。其余 Microsoft.Extensions.AI 中间件和模型提供程序由插件按需携带，依赖的抽象版本需与宿主兼容。
+
 使用自动配置界面的元数据、模板注册或组合控件需要宿主插件 API `1.2.0.0`。使用配置项换绑回调、强类型编辑器基类或允许宿主复用插件专用面板时需要 `1.3.0.0`。仅使用原有托管属性的插件仍兼容 `1.1.0.0`。
 
 `OhMyLockScreen.Generators` 是编译期使用的 Roslyn 增量生成器。它在编译器进程中加载，目标为 `netstandard2.0` 和 `AnyCPU`，与应用的目标架构无关。生成器为标有 `[ManagedProperty]` 的 `partial` 属性生成访问器、描述符和基础值视图。

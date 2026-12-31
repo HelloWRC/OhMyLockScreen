@@ -9,7 +9,7 @@
 - [动态视频背景](video-background.md)：FFmpeg 解码、D3D11 透明呈现、共享时钟、音频与循环策略。
 - [场景编辑器](scene-editor.md)涵盖 Dock 面板注册、编辑会话与布局恢复、画幅缩放、组件树和画布拖放、显隐与锁定、变换把柄交互。
 - [内置组件、共享服务与规则引擎](components-and-services.md)：网页、媒体、系统状态、天气、音频频谱组件与跨视图数据隔离、编辑态行为及规则系统。
-- [本地 MCP 服务与脚本引擎](mcp-and-scripting.md)：HTTP.sys Split-Queue 架构、安全边界、MCP 工具集、Jint 脚本托管与遥测指标。
+- [本地 MCP 服务与脚本引擎](mcp-and-scripting.md)涵盖 HTTP.sys Split-Queue、插件工具注册、应用内 Agent、Jint 脚本托管与遥测指标。
 - [遥测、诊断与应用内更新](diagnostics-and-updates.md)：Sentry 遥测与脱敏、诊断信息与反馈入口、Microsoft Store 应用内更新生命周期。
 - [构建、版本与打包](build-and-packaging.md)涵盖构建环境、UWP XAML 增量构建、托管属性源生成器、Git 标签版本生成、插件 API 兼容性与 SDK 发布、AppX 部署布局同步、框架引用剥离与 FFmpeg 原生依赖。
 - [Wallpaper Engine 导入](wallpaper-engine-import.md)涵盖内容库发现、预览暂存、按需打包与场景提交。

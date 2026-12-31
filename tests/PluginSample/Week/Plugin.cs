@@ -6,6 +6,7 @@ using OhMyLockScreen.Core.Extensions.Rpc;
 using OhMyLockScreen.Core.Plugins;
 using OhMyLockScreen.Shared.Controls.Editing;
 using OhMyLockScreen.Shared.Extensions.FeatureHost;
+using OhMyLockScreen.Shared.Extensions.Mcp;
 using OhMyLockScreen.Shared.Extensions.Registry;
 using OhMyLockScreen.Shared.Extensions.Scene;
 using Week.Contracts;
@@ -17,6 +18,7 @@ public sealed class Plugin : PluginBase
     public override void Initialize(HostBuilderContext context, IServiceCollection services)
     {
         services.AddSingleton(new WeekFormatter(Info.Manifest.Id));
+        services.AddMcpTools<WeekTools>();
         services.AddSettingsPage<WeekSettingsPage>();
         services.AddEditorPanel<WeekEditorPanel>();
         services.AddPropertyEditorTemplate<double>("week.badgeOpacity", "WeekBadgeOpacityTemplate");

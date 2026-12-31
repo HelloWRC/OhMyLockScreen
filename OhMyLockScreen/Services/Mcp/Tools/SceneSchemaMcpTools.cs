@@ -1,5 +1,4 @@
 using System.ComponentModel;
-using Microsoft.Extensions.DependencyInjection;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 using OhMyLockScreen.Models.Mcp;
@@ -7,15 +6,8 @@ using OhMyLockScreen.Models.Mcp;
 namespace OhMyLockScreen.Services.Mcp.Tools;
 
 [McpServerToolType]
-internal sealed class SceneSchemaMcpTools
+internal sealed class SceneSchemaMcpTools(McpSchemaExporter exporter)
 {
-    private readonly McpMainApplicationServices _mainServices;
-
-    public SceneSchemaMcpTools(McpMainApplicationServices mainServices)
-    {
-        _mainServices = mainServices;
-    }
-
     [McpServerTool(
         Name = "get_schema_component",
         Title = "获取组件设置 Schema",
@@ -35,7 +27,6 @@ internal sealed class SceneSchemaMcpTools
 
         try
         {
-            var exporter = _mainServices.Services.GetRequiredService<McpSchemaExporter>();
             return McpToolResultHelper.JsonResult(exporter.ExportComponentSchema(id));
         }
         catch (KeyNotFoundException exception)
@@ -63,7 +54,6 @@ internal sealed class SceneSchemaMcpTools
 
         try
         {
-            var exporter = _mainServices.Services.GetRequiredService<McpSchemaExporter>();
             return McpToolResultHelper.JsonResult(exporter.ExportFeatureSchema(id));
         }
         catch (KeyNotFoundException exception)
@@ -91,7 +81,6 @@ internal sealed class SceneSchemaMcpTools
 
         try
         {
-            var exporter = _mainServices.Services.GetRequiredService<McpSchemaExporter>();
             return McpToolResultHelper.JsonResult(exporter.ExportRuleSchema(id));
         }
         catch (KeyNotFoundException exception)
@@ -114,7 +103,6 @@ internal sealed class SceneSchemaMcpTools
     {
         try
         {
-            var exporter = _mainServices.Services.GetRequiredService<McpSchemaExporter>();
             return McpToolResultHelper.JsonResult(exporter.ExportSceneSchema(target));
         }
         catch (ArgumentException exception)

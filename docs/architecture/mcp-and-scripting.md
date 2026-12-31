@@ -8,7 +8,15 @@
 - 锁屏激活不启动 MCP 服务。
 - 所有桌面窗口关闭时（`CloseRequested` / `Consolidated` / `Closed`）可逆停止 MCP 运行时并释放队列租约；同进程再次桌面激活时自动恢复。
 
-## MCP 工具能力
+## 工具注册与应用内 Agent
+
+UWP 主应用在同一个依赖注入容器中注册内置工具和普通插件工具。插件在初始化时调用 `AddMcpTools<T>()`，只有成功加载的插件会提交注册。工具名区分大小写，先注册者优先，内置工具不能被同名插件工具替换。工具发现不创建工具实例。每次调用有独立作用域，可注入插件服务和宿主服务。
+
+HTTP 入口、`IMcpToolService` 和 Microsoft.Extensions.AI 的 `IAgentToolProvider` 共用同一批工具及参数绑定。应用内调用不需要 HTTP.sys 或 FutariNo 队列租约。`EnableMcpServer` 仅控制外部访问。最后一个主应用桌面窗口关闭时，停止应用内发现和调用并请求取消执行中的操作。再次桌面激活时恢复。独立 Desktop 和 FutariNo 宿主不注册这两个接口。
+
+通过插件 API `1.4.0.0` 引入的工具会同时对应用内和外部客户端可见。行为注解不能代替授权检查。工具声明、发现与调用示例见 [UWP 插件 SDK](../../OhMyLockScreen.PluginSdk/README.md)。
+
+## 内置 MCP 工具能力
 
 - **应用信息**：`get_app_version`。
 - **注册表发现**：`list_components`、`list_features`、`list_rules`。
@@ -26,5 +34,5 @@
 
 ## MCP 遥测
 
-- MCP `tools/call` 通过 `CallToolFilter` 经 `McpToolSentryTelemetry` 向 Sentry 上报 `mcp.tool.calls` / `mcp.tool.duration` 指标、`mcp.server` 事务与 `mcp.tool` 面包屑。
+- HTTP `tools/call` 的 `CallToolFilter` 和应用内工具调用共用 `McpToolSentryTelemetry`，向 Sentry 上报 `mcp.tool.calls` / `mcp.tool.duration` 指标、`mcp.server` 事务与 `mcp.tool` 面包屑。
 - 仅记录规范工具名（未匹配工具归一化为 `unknown`）、成功/失败状态与错误分类，不记录参数、输出或异常文本。

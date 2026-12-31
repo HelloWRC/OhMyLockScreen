@@ -18,8 +18,12 @@
   - UWP 侧 `McpQueueServer` 不依赖 ASP.NET Core，直接调用 `HttpCreateRequestQueue(OPEN_EXISTING)` 打开队列，经 `McpLoopbackGuard` 与 `McpStreamableHttpHandler` 桥接至 `ModelContextProtocol.Core` 的无状态 `StreamableHttpServerTransport`（仅支持 Streamable HTTP）。
 - 脚本编辑能力由主应用的 `ScriptService`（Jint）托管，`OhMyLockScreen.Shared` 仅定义抽象接口（`IScriptHostContributor` / `ScriptRegistryExtensions`），不引入 Jint 依赖。
 
+## 补充决策：应用内 Agent 共用工具注册表
+
+如果应用内插件必须回连 HTTP，用户就要为了进程内调用向其他本机进程开放服务。为保留外部访问开关的独立性，将工具注册表放在 UWP 主应用宿主中，HTTP 只负责对外传输。内置工具和插件工具共用 MCP 的声明、Schema 与参数绑定，Microsoft.Extensions.AI 通过适配层复用这些工具。插件注册时即选择同时提供给两种入口，敏感操作的授权由工具负责。
+
 ## 后果与约束
 
-- 仅在桌面激活且 `Settings.EnableMcpServer` 开启时启动；锁屏激活完全隔离；所有桌面窗口关闭时可逆释放租约，同进程再次桌面激活时自动恢复。
+- 仅在桌面激活且 `Settings.EnableMcpServer` 开启时启动 HTTP 服务。应用内调用也要求主应用存在活动桌面窗口。锁屏激活不启用工具，最后一个桌面窗口关闭时释放队列租约并请求取消应用内调用，同进程再次桌面激活时恢复。
 - 系统派生 AppContainer SID 返回空指针时，必须按小写包族名称 UTF-16LE SHA-256 派生并校验管道 SID。
 - MCP 工具遥测仅上报规范工具名、状态与错误分类，严禁上报参数、输出或异常文本。

@@ -3,29 +3,19 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 using OhMyLockScreen.Abstractions.Services.Mcp;
 using OhMyLockScreen.Models;
 using OhMyLockScreen.Models.Mcp;
 using OhMyLockScreen.Core;
+using OhMyLockScreen.Shared.Abstractions.Services.Mcp;
 
 namespace OhMyLockScreen.Services.Mcp;
 
-public sealed class McpServerConfigurator(Action<IMcpServerBuilder> configure)
-{
-    internal void Apply(IMcpServerBuilder builder)
-    {
-        configure(builder);
-    }
-}
-
 public static class McpServiceCollectionExtensions
 {
-    public static IServiceCollection AddMcpServerFoundation(
-        this IServiceCollection services,
-        Action<IMcpServerBuilder>? configure = null)
+    public static IServiceCollection AddMcpServerFoundation(this IServiceCollection services)
     {
         services.TryAddSingleton<McpServerEndpointOptions>();
         services.TryAddSingleton<IMcpHttpQueueController, FutariNoMcpHttpQueueController>();
@@ -33,10 +23,19 @@ public static class McpServiceCollectionExtensions
         services.TryAddSingleton<IMcpServerService>(provider => provider.GetRequiredService<McpServerService>());
         services.AddSingleton<IHostedService>(provider => provider.GetRequiredService<McpServerService>());
 
-        if (configure is not null)
+        services.AddSingleton<McpToolCatalog>();
+        services.AddSingleton<IMcpToolService, McpToolService>();
+        services.AddSingleton<IAgentToolProvider, AgentToolProvider>();
+        services.AddSingleton<McpLoopbackGuard>();
+        services.AddSingleton<McpToolSentryTelemetry>();
+        services.AddSingleton<McpStreamableHttpHandler>();
+        services.AddMcpServer(options =>
         {
-            services.AddSingleton(new McpServerConfigurator(configure));
-        }
+            options.ServerInfo = new Implementation { Name = "OhMyLockScreen", Version = IAppHost.AppVersion };
+        }).WithRequestFilters(filters => filters.AddCallToolFilter(next => (context, token) =>
+            context.Services!.GetRequiredService<McpToolSentryTelemetry>().InvokeAsync(context, next, token)));
+        services.AddOptions<McpServerOptions>().Configure<McpToolCatalog>((options, catalog) =>
+            options.ToolCollection = [.. catalog.Tools]);
 
         return services;
     }
@@ -53,19 +52,17 @@ public sealed class McpServerService : IMcpServerService, IHostedService, IDispo
     private readonly IMcpHttpQueueController _queueController;
     private readonly IMcpQueueConnectionEvents? _connectionEvents;
     private readonly McpServerEndpointOptions _endpointOptions;
-    private readonly IReadOnlyList<McpServerConfigurator> _configurators;
     private readonly IServiceProvider _applicationServices;
-    private readonly ILoggerFactory _loggerFactory;
     private readonly ILogger<McpServerService> _logger;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly object _sync = new();
 
     private Settings? _trackedSettings;
-    private McpHttpRuntime? _runtime;
+    private McpQueueServer? _runtime;
     private IMcpHttpQueueLease? _queueLease;
     private CancellationTokenSource? _startupCts;
     private Task _pendingReconcile = Task.CompletedTask;
-    private bool _desktopActivated;
+    private CancellationTokenSource? _desktopLifetime;
     private bool _isStopped;
     private bool _disposed;
     private bool _startFailedForCurrentEnable;
@@ -77,19 +74,28 @@ public sealed class McpServerService : IMcpServerService, IHostedService, IDispo
         SettingsService settingsService,
         IMcpHttpQueueController queueController,
         McpServerEndpointOptions endpointOptions,
-        IEnumerable<McpServerConfigurator> configurators,
         IServiceProvider applicationServices,
-        ILoggerFactory loggerFactory,
         ILogger<McpServerService> logger)
     {
         _settingsService = settingsService;
         _queueController = queueController;
         _connectionEvents = queueController as IMcpQueueConnectionEvents;
         _endpointOptions = endpointOptions;
-        _configurators = configurators.ToArray();
         _applicationServices = applicationServices;
-        _loggerFactory = loggerFactory;
         _logger = logger;
+    }
+
+    private bool DesktopActivated => _desktopLifetime != null;
+
+    internal CancellationToken? DesktopToken
+    {
+        get
+        {
+            lock (_sync)
+            {
+                return _desktopLifetime?.Token;
+            }
+        }
     }
 
     public McpServerState State
@@ -146,7 +152,7 @@ public sealed class McpServerService : IMcpServerService, IHostedService, IDispo
     {
         lock (_sync)
         {
-            if (_disposed || _isStopped || !_desktopActivated || !_settingsService.Settings.EnableMcpServer ||
+            if (_disposed || _isStopped || !DesktopActivated || !_settingsService.Settings.EnableMcpServer ||
                 _startFailedForCurrentEnable)
             {
                 return;
@@ -173,7 +179,7 @@ public sealed class McpServerService : IMcpServerService, IHostedService, IDispo
             }
 
             _waitingForConnection = false;
-            if (_desktopActivated && _settingsService.Settings.EnableMcpServer)
+            if (DesktopActivated && _settingsService.Settings.EnableMcpServer)
             {
                 QueueReconcileLocked();
             }
@@ -190,7 +196,7 @@ public sealed class McpServerService : IMcpServerService, IHostedService, IDispo
             }
 
             AttachSettingsListeners();
-            _desktopActivated = true;
+            _desktopLifetime ??= new CancellationTokenSource();
             QueueReconcileLocked();
         }
     }
@@ -200,18 +206,45 @@ public sealed class McpServerService : IMcpServerService, IHostedService, IDispo
         CancellationTokenSource? inFlightStartup;
         lock (_sync)
         {
-            if (_disposed || _isStopped || !_desktopActivated)
+            if (_disposed || _isStopped || !DesktopActivated)
             {
                 return;
             }
 
-            _desktopActivated = false;
+            EndDesktopLifetime();
             _startFailedForCurrentEnable = false;
             inFlightStartup = _startupCts;
             QueueReconcileLocked();
         }
 
         inFlightStartup?.Cancel();
+    }
+
+    private void EndDesktopLifetime()
+    {
+        var lifetime = _desktopLifetime;
+        _desktopLifetime = null;
+        if (lifetime != null)
+        {
+            // 插件的取消回调不能在生命周期锁内同步执行。
+            _ = CancelDesktopCallsAsync(lifetime);
+        }
+    }
+
+    private async Task CancelDesktopCallsAsync(CancellationTokenSource lifetime)
+    {
+        try
+        {
+            await lifetime.CancelAsync().ConfigureAwait(false);
+        }
+        catch (AggregateException)
+        {
+            _logger.LogWarning("取消桌面工具调用时回调失败");
+        }
+        finally
+        {
+            lifetime.Dispose();
+        }
     }
 
     internal Task WaitForPendingWorkAsync()
@@ -228,6 +261,7 @@ public sealed class McpServerService : IMcpServerService, IHostedService, IDispo
         lock (_sync)
         {
             _isStopped = true;
+            EndDesktopLifetime();
             DetachListeners();
             inFlightStartup = _startupCts;
         }
@@ -258,6 +292,7 @@ public sealed class McpServerService : IMcpServerService, IHostedService, IDispo
 
             _disposed = true;
             _isStopped = true;
+            EndDesktopLifetime();
             DetachListeners();
             inFlightStartup = _startupCts;
         }
@@ -342,7 +377,7 @@ public sealed class McpServerService : IMcpServerService, IHostedService, IDispo
                 _startFailedForCurrentEnable = false;
             }
 
-            if (_desktopActivated)
+            if (DesktopActivated)
             {
                 QueueReconcileLocked();
             }
@@ -370,7 +405,7 @@ public sealed class McpServerService : IMcpServerService, IHostedService, IDispo
                 _startupCts?.Cancel();
             }
 
-            if (_desktopActivated)
+            if (DesktopActivated)
             {
                 QueueReconcileLocked();
             }
@@ -425,7 +460,7 @@ public sealed class McpServerService : IMcpServerService, IHostedService, IDispo
         lock (_sync)
         {
             var enabled = _settingsService.Settings.EnableMcpServer;
-            if (!enabled || !_desktopActivated)
+            if (!enabled || !DesktopActivated)
             {
                 _startFailedForCurrentEnable = false;
                 resetFailureState = true;
@@ -442,7 +477,7 @@ public sealed class McpServerService : IMcpServerService, IHostedService, IDispo
         CancellationTokenSource startupCts;
         lock (_sync)
         {
-            if (_disposed || _isStopped || !_desktopActivated || !_settingsService.Settings.EnableMcpServer)
+            if (_disposed || _isStopped || !DesktopActivated || !_settingsService.Settings.EnableMcpServer)
             {
                 return;
             }
@@ -454,7 +489,7 @@ public sealed class McpServerService : IMcpServerService, IHostedService, IDispo
         SetState(McpServerState.Starting, null);
 
         IMcpHttpQueueLease? lease = null;
-        McpHttpRuntime? runtime = null;
+        McpQueueServer? runtime = null;
         try
         {
             lease = await _queueController.OpenAsync(_endpointOptions.UrlPrefix, startupCts.Token)
@@ -517,62 +552,16 @@ public sealed class McpServerService : IMcpServerService, IHostedService, IDispo
         }
     }
 
-    private McpHttpRuntime BuildRuntime(string queueName)
+    private McpQueueServer BuildRuntime(string queueName)
     {
         if (!OperatingSystem.IsWindows())
         {
             throw new PlatformNotSupportedException("HTTP.sys MCP 服务仅支持 Windows 平台。");
         }
 
-        var mcpServices = new ServiceCollection();
-        mcpServices.AddLogging(logging =>
-        {
-            logging.AddProvider(new ForwardingLoggerProvider(_loggerFactory));
-        });
-        mcpServices.AddSingleton(_endpointOptions);
-        mcpServices.AddSingleton(new McpMainApplicationServices(_applicationServices));
-        mcpServices.AddSingleton<McpLoopbackGuard>();
-        mcpServices.AddSingleton<McpToolSentryTelemetry>();
-        mcpServices.AddSingleton<McpStreamableHttpHandler>();
-
-        var mcpBuilder = mcpServices.AddMcpServer(options =>
-        {
-            options.ServerInfo = new Implementation
-            {
-                Name = "OhMyLockScreen",
-                Version = IAppHost.AppVersion
-            };
-        });
-
-        mcpBuilder.WithRequestFilters(filters =>
-        {
-            filters.AddCallToolFilter(next => (context, cancellationToken) =>
-            {
-                var telemetry = context.Services?.GetService<McpToolSentryTelemetry>();
-                return telemetry is not null
-                    ? telemetry.InvokeAsync(context, next, cancellationToken)
-                    : next(context, cancellationToken);
-            });
-        });
-
-        foreach (var configurator in _configurators)
-        {
-            configurator.Apply(mcpBuilder);
-        }
-
-        var serviceProvider = mcpServices.BuildServiceProvider();
-        try
-        {
-            var handler = serviceProvider.GetRequiredService<McpStreamableHttpHandler>();
-            var queueLogger = serviceProvider.GetRequiredService<ILogger<McpQueueServer>>();
-            var queueServer = new McpQueueServer(queueName, handler.HandleRequestAsync, queueLogger);
-            return new McpHttpRuntime(serviceProvider, queueServer);
-        }
-        catch
-        {
-            serviceProvider.Dispose();
-            throw;
-        }
+        var handler = _applicationServices.GetRequiredService<McpStreamableHttpHandler>();
+        var logger = _applicationServices.GetRequiredService<ILogger<McpQueueServer>>();
+        return new McpQueueServer(queueName, handler.HandleRequestAsync, logger);
     }
 
     private async Task StopRuntimeAsync(CancellationToken cancellationToken)
@@ -593,7 +582,7 @@ public sealed class McpServerService : IMcpServerService, IHostedService, IDispo
     }
 
     private static async Task DisposeResourcesAsync(
-        McpHttpRuntime? runtime,
+        McpQueueServer? runtime,
         IMcpHttpQueueLease? lease,
         CancellationToken cancellationToken = default)
     {
@@ -608,7 +597,7 @@ public sealed class McpServerService : IMcpServerService, IHostedService, IDispo
         }
     }
 
-    private static async Task DisposeRuntimeAsync(McpHttpRuntime runtime, CancellationToken cancellationToken = default)
+    private static async Task DisposeRuntimeAsync(McpQueueServer runtime, CancellationToken cancellationToken = default)
     {
         try
         {
@@ -621,7 +610,7 @@ public sealed class McpServerService : IMcpServerService, IHostedService, IDispo
         }
         finally
         {
-            await runtime.DisposeAsync().ConfigureAwait(false);
+            runtime.Dispose();
         }
     }
 
@@ -656,32 +645,5 @@ public sealed class McpServerService : IMcpServerService, IHostedService, IDispo
         }
 
         StateChanged?.Invoke(this, EventArgs.Empty);
-    }
-
-    private sealed class McpHttpRuntime(
-        ServiceProvider serviceProvider,
-        McpQueueServer queueServer) : IAsyncDisposable
-    {
-        public void Start() => queueServer.Start();
-
-        public Task StopAsync(CancellationToken cancellationToken) => queueServer.StopAsync(cancellationToken);
-
-        public ValueTask DisposeAsync()
-        {
-            queueServer.Dispose();
-            return serviceProvider.DisposeAsync();
-        }
-    }
-
-    private sealed class ForwardingLoggerProvider(ILoggerFactory target) : ILoggerProvider
-    {
-        public ILogger CreateLogger(string categoryName)
-        {
-            return target.CreateLogger(categoryName);
-        }
-
-        public void Dispose()
-        {
-        }
     }
 }

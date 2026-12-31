@@ -29,6 +29,7 @@ using OhMyLockScreen.FutariNo.Services.Mcp;
 using OhMyLockScreen.Services;
 using OhMyLockScreen.Services.Mcp;
 using OhMyLockScreen.Services.Mcp.Tools;
+using OhMyLockScreen.Shared.Extensions.Mcp;
 using OhMyLockScreen.Core;
 using OhMyLockScreen.Shared.Controls.UI;
 using OhMyLockScreen.Core.Models.Mcp;
@@ -381,7 +382,7 @@ internal static class McpServerTests
                         SettingsPath));
                     services.AddSingleton(endpointOptions);
                     services.AddSingleton<IMcpHttpQueueController>(queueController);
-                    services.AddMcpServerFoundation(mcp => mcp.WithTools<AppInfoMcpTools>());
+                    services.AddMcpServerFoundation().AddMcpTools<AppInfoMcpTools>();
                 })
                 .Build();
 
@@ -806,9 +807,9 @@ internal static class McpServerTests
                             SettingsPath));
                         services.AddSingleton(endpointOptions);
                         services.AddSingleton<IMcpHttpQueueController>(queueController);
-                        services.AddMcpServerFoundation(mcp => mcp
-                            .WithTools<AppInfoMcpTools>()
-                            .WithTools<TelemetryTestMcpTools>());
+                        services.AddMcpServerFoundation()
+                            .AddMcpTools<AppInfoMcpTools>()
+                            .AddMcpTools<TelemetryTestMcpTools>();
                     })
                     .UseSentry(options =>
                     {
@@ -1279,7 +1280,7 @@ internal static class McpServerTests
                     SettingsPath));
                 services.AddSingleton(endpointOptions);
                 services.AddSingleton(queueController);
-                services.AddMcpServerFoundation(mcp => mcp.WithTools<AppInfoMcpTools>());
+                services.AddMcpServerFoundation().AddMcpTools<AppInfoMcpTools>();
             })
             .Build();
 

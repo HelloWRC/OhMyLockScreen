@@ -46,6 +46,7 @@ using OhMyLockScreen.Services.Audio;
 using OhMyLockScreen.Services.LockScreenProvider;
 using OhMyLockScreen.Services.Mcp;
 using OhMyLockScreen.Services.Mcp.Tools;
+using OhMyLockScreen.Shared.Extensions.Mcp;
 using OhMyLockScreen.Services.Scripting;
 using OhMyLockScreen.Services.Update;
 using OhMyLockScreen.Services.WebView;
@@ -173,13 +174,13 @@ public sealed partial class App
         services.AddSingleton<McpSchemaExporter>();
         services.AddSingleton<ScriptService>();
         services.AddSingleton<IScriptService>(provider => provider.GetRequiredService<ScriptService>());
-        services.AddMcpServerFoundation(mcp => mcp
-            .WithTools<AppInfoMcpTools>()
-            .WithTools<SceneRegistryMcpTools>()
-            .WithTools<SceneSchemaMcpTools>()
-            .WithTools<SceneScriptMcpTools>()
-            .WithTools<SceneBlobMcpTools>()
-            .WithTools<SceneScreenshotMcpTools>());
+        services.AddMcpServerFoundation()
+            .AddMcpTools<AppInfoMcpTools>()
+            .AddMcpTools<SceneRegistryMcpTools>()
+            .AddMcpTools<SceneSchemaMcpTools>()
+            .AddMcpTools<SceneScriptMcpTools>()
+            .AddMcpTools<SceneBlobMcpTools>()
+            .AddMcpTools<SceneScreenshotMcpTools>();
         services.AddTransient<SceneManagerViewModel>();
         services.AddTransient<SceneEditorViewModel>();
         services.AddSingleton(provider =>

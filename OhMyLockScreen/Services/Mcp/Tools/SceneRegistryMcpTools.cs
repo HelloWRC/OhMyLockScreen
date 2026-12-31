@@ -1,6 +1,5 @@
 using System.ComponentModel;
 using System.Reflection;
-using Microsoft.Extensions.DependencyInjection;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 using OhMyLockScreen.Core.Helpers.Serialization;
@@ -16,15 +15,11 @@ using OhMyLockScreen.Shared.Services.Scene;
 namespace OhMyLockScreen.Services.Mcp.Tools;
 
 [McpServerToolType]
-internal sealed class SceneRegistryMcpTools
+internal sealed class SceneRegistryMcpTools(
+    ComponentRegistryService components,
+    FeatureRegistryService features,
+    IRulesetService rules)
 {
-    private readonly McpMainApplicationServices _mainServices;
-
-    public SceneRegistryMcpTools(McpMainApplicationServices mainServices)
-    {
-        _mainServices = mainServices;
-    }
-
     [McpServerTool(
         Name = "list_components",
         Title = "列出可用组件",
@@ -35,7 +30,6 @@ internal sealed class SceneRegistryMcpTools
     [Description("列出当前已注册的全部组件类型（含内置与插件组件），返回组件 ID、名称、是否容器、设置类型与默认特性信息。")]
     public ComponentListToolResult ListComponents()
     {
-        var components = _mainServices.Services.GetRequiredService<ComponentRegistryService>();
         var items = components.Registered.Select(info => new ComponentListItem(
             info.Id,
             info.Name,
@@ -73,7 +67,6 @@ internal sealed class SceneRegistryMcpTools
             }
         }
 
-        var features = _mainServices.Services.GetRequiredService<FeatureRegistryService>();
         var items = features.Registered
             .Select(info => new
             {
@@ -108,7 +101,6 @@ internal sealed class SceneRegistryMcpTools
     [Description("列出当前已注册的全部规则集条件规则（供按规则隐藏特性 hideByRules 使用）。")]
     public RuleListToolResult ListRules()
     {
-        var rules = _mainServices.Services.GetRequiredService<IRulesetService>();
         var items = rules.Rules.Values
             .OrderBy(rule => rule.Id, StringComparer.Ordinal)
             .Select(info => new RuleListItem(
