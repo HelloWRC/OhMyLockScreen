@@ -95,10 +95,14 @@ public sealed partial class App
                         1 => VerticalAlignment.Center,
                         _ => VerticalAlignment.Bottom
                     };
-                    Check(Math.Abs(actual.X - local.X) < 1 && Math.Abs(actual.Y - local.Y) < 1
+                    // 150% 缩放下两次布局都可能对齐到相邻物理像素，分别核对落点和转换前后的实际位置。
+                    Check(Math.Abs(bounds.X - local.X) < 1 && Math.Abs(bounds.Y - local.Y) < 1
+                        && Math.Abs(actual.X - bounds.X) < 1 && Math.Abs(actual.Y - bounds.Y) < 1
                         && layout.HorizontalAlignment == expectedHorizontal && layout.VerticalAlignment == expectedVertical
                         && layout.IsAutoWidth && layout.IsAutoHeight,
-                        $"Default {id} drop converts margins to {expectedHorizontal}/{expectedVertical} without moving ({actual.X}, {actual.Y})");
+                        $"Default {id} drop converts margins to {expectedHorizontal}/{expectedVertical} without moving ({actual.X}, {actual.Y}), " +
+                        $"requested=({local.X}, {local.Y}), before={bounds}, after={presenter.ActualWidth}×{presenter.ActualHeight}, " +
+                        $"align={layout.HorizontalAlignment}/{layout.VerticalAlignment}, auto={layout.IsAutoWidth}/{layout.IsAutoHeight}");
                 }
                 root.Children.Remove(inspector);
             }

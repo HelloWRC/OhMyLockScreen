@@ -22,6 +22,8 @@ Windows SDK 10.0.26100.8249 的 UWP XAML 编译器调用 `HashForWinMD` 计算�
 
 ## 托管属性源生成器与插件 API
 
+使用自动配置界面的元数据、模板注册或组合控件需要宿主插件 API `1.2.0.0`。使用配置项换绑回调、强类型编辑器基类或允许宿主复用插件专用面板时需要 `1.3.0.0`。仅使用原有托管属性的插件仍兼容 `1.1.0.0`。
+
 `OhMyLockScreen.Generators` 是编译期使用的 Roslyn 增量生成器。它在编译器进程中加载，目标为 `netstandard2.0` 和 `AnyCPU`，与应用的目标架构无关。生成器为标有 `[ManagedProperty]` 的 `partial` 属性生成访问器、描述符和基础值视图。
 
 直接编译[托管属性](scene-and-storage.md#托管属性)声明的项目均须加载生成器。主模块、Shared，以及链接模型源码的 `LockScreenLifecycle`、`ComponentBackgroundPreview` 通过 `OutputItemType="Analyzer"` 和 `ReferenceOutputAssembly="false"` 引用它。UWP 的 XAML 预编译和正式编译都需要生成的成员。

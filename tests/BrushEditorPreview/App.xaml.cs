@@ -67,7 +67,11 @@ public sealed partial class App : Application
         Add("Acrylic", new AcrylicBrush { TintColor = Color.FromArgb(255, 255, 255, 255), FallbackColor = Color.FromArgb(255, 255, 255, 255), TintOpacity = 1 });
         Window.Current.Content = root;
         Window.Current.Activate();
-        root.Loaded += async (_, _) => await VerifyAndCapture(root);
+        root.Loaded += async (_, _) =>
+        {
+            await VerifyAndCapture(root);
+            if (args.Arguments == "verify") Exit();
+        };
     }
 
     private void Add(string name, Brush? brush)
@@ -105,6 +109,7 @@ public sealed partial class App : Application
             var empty = _cases[0];
             var unsupported = new UnsupportedBrush();
             empty.Source.Value = unsupported;
+            await OpenAsync(empty.Editor);
             Check(ReferenceEquals(empty.Editor.Brush, unsupported)
                 && ((TextBlock)empty.Editor.FindName("SummaryText")).Text == "不支持"
                 && ((TextBlock)empty.Editor.FindName("ErrorText")).Visibility == Visibility.Visible,
@@ -113,6 +118,7 @@ public sealed partial class App : Application
             Check(empty.Source.Value is SolidColorBrush, "explicit type selection replaces an unsupported brush");
             ((CommunityToolkit.WinUI.Controls.Segmented)empty.Editor.FindName("TypeSelector")).SelectedIndex = 0;
             Check(empty.Source.Value == null, "selecting the null type writes null through TwoWay binding");
+            await InvokeAsync((Button)empty.Editor.FindName("ClosePopupButton"));
             var test = _cases[1];
             test.Source.Value = null;
             Check(test.Editor.Brush == null, "external null propagates");
@@ -122,6 +128,7 @@ public sealed partial class App : Application
             var initial = new SolidColorBrush(Color.FromArgb(100, 1, 2, 3));
             test.Source.Value = initial;
             Check(ReferenceEquals(test.Editor.Brush, initial), "native binding remains attached after editor write");
+            await OpenAsync(test.Editor);
             var picker = (Muxc.ColorPicker)test.Editor.FindName("Picker");
             var red = Color.FromArgb(120, 255, 0, 0);
             picker.Color = red;
@@ -138,7 +145,9 @@ public sealed partial class App : Application
             opacity.Value = 0.26;
             Check(opacity.Text == opacity.NumberFormatter.FormatDouble(0.26) && !opacity.Text.Contains('.'),
                 $"native opacity input displays 26% cleanly after UWP float round-trip (value={opacity.Value}, text={opacity.Text})");
+            await InvokeAsync((Button)test.Editor.FindName("ClosePopupButton"));
             var gradient = _cases[2];
+            await OpenAsync(gradient.Editor);
             var original = gradient.Source.Value;
             ((Muxc.NumberBox)gradient.Editor.FindName("OffsetInput")).Value = 0.25;
             Check(gradient.Source.Value is LinearGradientBrush linear && Math.Abs(linear.GradientStops[0].Offset - 0.25) < 0.00001 && !ReferenceEquals(original, linear),
@@ -152,10 +161,14 @@ public sealed partial class App : Application
             await Task.Delay(50);
             Check(gradient.Source.Value is LinearGradientBrush reversed && Math.Abs(reversed.GradientStops[0].Offset - 0.75) < 0.00001,
                 "native reverse button retains selected stop identity");
+            await InvokeAsync((Button)gradient.Editor.FindName("ClosePopupButton"));
             var image = _cases[4];
+            await OpenAsync(image.Editor);
             ((ComboBox)image.Editor.FindName("StretchSelector")).SelectedIndex = (int)Stretch.Uniform;
             Check(image.Source.Value is ImageBrush { Stretch: Stretch.Uniform, ImageSource: not null }, "image stretch preserves the image source");
+            await InvokeAsync((Button)image.Editor.FindName("ClosePopupButton"));
             var acrylic = _cases[5];
+            await OpenAsync(acrylic.Editor);
             var tintOpacity = (Muxc.NumberBox)acrylic.Editor.FindName("TintOpacityInput");
             tintOpacity.Value = 0.26;
             Check(tintOpacity.Text == tintOpacity.NumberFormatter.FormatDouble(0.26) && !tintOpacity.Text.Contains('.'),
@@ -164,7 +177,9 @@ public sealed partial class App : Application
             await Task.Delay(50);
             Check(acrylic.Source.Value is AcrylicBrush { AlwaysUseFallback: true },
                 $"acrylic fallback checkbox writes through binding (type={acrylic.Source.Value?.GetType().Name}, checked={((CheckBox)acrylic.Editor.FindName("FallbackCheckBox")).IsChecked}, fallback={(acrylic.Source.Value as AcrylicBrush)?.AlwaysUseFallback}, error={((TextBlock)acrylic.Editor.FindName("ErrorText")).Text})");
+            await InvokeAsync((Button)acrylic.Editor.FindName("ClosePopupButton"));
             var radial = _cases[3];
+            await OpenAsync(radial.Editor);
             ((Muxc.NumberBox)radial.Editor.FindName("OffsetInput")).Value = 0.3;
             Check(radial.Source.Value is RadialGradientBrush radialBrush && Math.Abs(radialBrush.GradientStops[0].Offset - 0.3) < 0.00001,
                 "radial color-stop editing supports native composition brushes");
@@ -176,6 +191,7 @@ public sealed partial class App : Application
                 var restored = JsonSerializer.Deserialize<Brush>(json, options);
                 Check(restored?.GetType() == sample.Source.Value?.GetType(), $"native {sample.Name} serialization round trip");
             }
+            await InvokeAsync((Button)radial.Editor.FindName("ClosePopupButton"));
             var lastColor = picker.Color;
             test.Panel.Children.Remove(test.Editor);
             await Task.Delay(50);
@@ -183,7 +199,10 @@ public sealed partial class App : Application
             Check(picker.Color == lastColor, "unload releases brush subscriptions");
             test.Panel.Children.Insert(1, test.Editor);
             await Task.Delay(50);
-            Check(picker.Color == red, "reload refreshes external values");
+            await OpenAsync(test.Editor);
+            Check(ReferenceEquals(picker, test.Editor.FindName("Picker")) && picker.Color == red,
+                "reopening after reload refreshes the original picker");
+            await InvokeAsync((Button)test.Editor.FindName("ClosePopupButton"));
 
             test.Source.Value = white;
             gradient.Source.Value = original;
@@ -387,6 +406,16 @@ public sealed partial class App : Application
         RadialGradientBrush radial => radial.GradientStops,
         _ => throw new InvalidOperationException("Expected a gradient brush.")
     };
+
+    private static async Task OpenAsync(BrushEditControl editor)
+    {
+        editor.StartBringIntoView(new BringIntoViewOptions { AnimationDesired = false });
+        await Task.Delay(100);
+        await InvokeAsync((Button)editor.FindName("TriggerButton"));
+        await Task.Delay(150);
+        if (((Popup)editor.FindName("EditorPopup"))?.IsOpen != true)
+            throw new InvalidOperationException("Brush editor did not open.");
+    }
 
     private static async Task InvokeAsync(Button button)
     {

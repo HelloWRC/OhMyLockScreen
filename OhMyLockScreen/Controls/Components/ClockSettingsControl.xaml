@@ -2,28 +2,21 @@
     x:Class="OhMyLockScreen.Controls.Components.ClockSettingsControl"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:edit="using:OhMyLockScreen.Shared.Controls.Editing"
     xmlns:local="using:OhMyLockScreen.Controls.Components">
-    <StackPanel
-        Spacing="4"
-        Margin="12,2,12,8">
-        <CheckBox
-            Content="显示小时"
-            IsChecked="{x:Bind Settings.BaseValues.ShowHours, Mode=TwoWay}" />
-        <CheckBox
-            Content="显示分钟"
-            IsChecked="{x:Bind Settings.BaseValues.ShowMinutes, Mode=TwoWay}" />
-        <CheckBox
-            Content="显示秒数"
-            IsChecked="{x:Bind Settings.BaseValues.ShowSeconds, Mode=TwoWay}" />
-        <CheckBox
-            Content="分隔符闪烁"
-            IsChecked="{x:Bind Settings.BaseValues.FlashSeparator, Mode=TwoWay}" />
-        <Rectangle
-            Height="1"
-            Margin="0,4"
-            Fill="{ThemeResource DividerStrokeColorDefaultBrush}" />
-        <local:TimeZoneSettingsControl
-            UseCustomTimeZone="{x:Bind Settings.BaseValues.UseCustomTimeZone, Mode=TwoWay}"
-            TimeZoneId="{x:Bind Settings.BaseValues.TimeZoneId, Mode=TwoWay}" />
-    </StackPanel>
+    <edit:PropertySection Source="{x:Bind Settings, Mode=OneWay}">
+        <StackPanel Style="{StaticResource EditorFormStyle}" Spacing="2">
+            <edit:PropertyEditorRow PropertyName="ShowHours" />
+            <edit:PropertyEditorRow PropertyName="ShowMinutes" />
+            <edit:PropertyEditorRow PropertyName="ShowSeconds" />
+            <edit:PropertyEditorRow PropertyName="FlashSeparator" />
+            <Rectangle
+                Height="1"
+                Margin="0,4"
+                Fill="{ThemeResource DividerStrokeColorDefaultBrush}" />
+            <local:TimeZoneSettingsControl
+                TimeZoneId="{x:Bind Settings.BaseValues.TimeZoneId, Mode=TwoWay}"
+                UseCustomTimeZone="{x:Bind Settings.BaseValues.UseCustomTimeZone, Mode=TwoWay}" />
+        </StackPanel>
+    </edit:PropertySection>
 </local:ClockSettingsControlBase>

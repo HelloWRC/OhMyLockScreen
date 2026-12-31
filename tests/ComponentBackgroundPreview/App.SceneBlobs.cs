@@ -128,6 +128,30 @@ public sealed partial class App
             var blobId = picker.BlobId!;
             Check(blobId.Length == 64 && scene.Background.BlobId == blobId, "Blob picker writes through its native two-way binding");
             var blobUri = converter.Resolve(blobId)!;
+            var generated = (OhMyLockScreen.Shared.Controls.Editing.GeneratedFeatureSettingsControl)
+                ((DataTemplate)Resources["GeneratedBlobFixture"]).LoadContent();
+            var file = new PreviewFileSettings();
+            generated.DataContext = file;
+            generated.BlobUriConverter = converter;
+            root.Children.Add(generated);
+            await Task.Delay(150);
+            var generatedPicker = FindDropVisual<BlobPicker>(generated)!;
+            Check(generatedPicker.FileTypes.SequenceEqual([".png"]) && generatedPicker.BlobUriConverter == converter,
+                "Generated picker uses the current scene and declared file types");
+            generatedPicker.SelectFileAsync = () => Task.FromResult<StorageFile?>(image);
+            var imported = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            generatedPicker.BlobPicked += (_, _) => imported.TrySetResult();
+            generatedPicker.PickFailed += (_, error) => imported.TrySetException(error);
+            var browse = new ButtonAutomationPeer(FindDropVisual<Button>(generatedPicker)!);
+            var import = (IInvokeProvider)browse.GetPattern(PatternInterface.Invoke);
+            import.Invoke();
+            await imported.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            Check(file.Image == blobId, "Generated picker writes the imported blob ID");
+            generatedPicker.SelectFileAsync = () => Task.FromResult<StorageFile?>(null);
+            import.Invoke();
+            await Task.Delay(100);
+            Check(file.Image == blobId, "Cancelling a generated picker preserves the previous selection");
+            root.Children.Remove(generated);
             var size = await SceneImageDecoder.ReadSizeAsync(blobUri);
             Check(size.Width > 0 && size.Height > 0, "WinRT decodes the file at an extensionless app-data URI");
 

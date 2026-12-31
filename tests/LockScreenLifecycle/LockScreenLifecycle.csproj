@@ -80,12 +80,9 @@
     <Compile Remove="../../OhMyLockScreen.Shared/Controls/Media/**/*.cs" />
     <Compile Remove="../../OhMyLockScreen/Controls/Components/MediaComponent.cs" />
     <Compile Remove="../../OhMyLockScreen/Controls/Components/MediaParts.cs" />
-    <Compile Remove="../../OhMyLockScreen/Controls/Components/MediaSettingsControls.cs" />
     <Compile Remove="../../OhMyLockScreen/Services/Media/WindowsMediaSessionSource.cs" />
     <Compile Remove="../../OhMyLockScreen/Services/Sensors/WindowsAccelerometerSource.cs" />
     <Compile Remove="../../OhMyLockScreen/Services/SystemStatus/AudioVolume*.cs" />
-    <Compile Remove="../../OhMyLockScreen/Controls/Components/SystemStatusSettingsControl.cs" />
-    <Compile Remove="../../OhMyLockScreen/Controls/Components/WeatherComponentSettingsControl.cs" />
     <Compile Remove="../../OhMyLockScreen/Controls/Components/WeatherComponent.cs" />
     <Compile Remove="../../OhMyLockScreen.Shared/Controls/Ruleset/*.cs" />
     <Compile Remove="../../OhMyLockScreen/Controls/Rules/*.cs" />
@@ -97,6 +94,10 @@
     <Compile Remove="../../OhMyLockScreen.Shared/Controls/UI/AccessibleSegmented.cs" />
     <Compile Remove="../../OhMyLockScreen.Shared/Controls/UI/BrushEditControl.xaml.cs" />
     <Compile Remove="../../OhMyLockScreen.Shared/Controls/UI/SecondaryViewShutdown.cs" />
+    <Compile Remove="../../OhMyLockScreen.Shared/Controls/Editing/*.xaml.cs" />
+    <Compile Remove="../../OhMyLockScreen.Shared/Controls/Editing/PropertySection.cs" />
+    <Compile Remove="../../OhMyLockScreen.Shared/Controls/Editing/PropertyEditorValue.cs" />
+    <Compile Remove="../../OhMyLockScreen.Shared/Controls/Editing/PropertyEditorLifecycle.cs" />
     <Compile Remove="../../OhMyLockScreen.Shared/Controls/UI/BlobPicker.xaml.cs" />
     <Compile Remove="../../OhMyLockScreen.Shared/Helpers/UI/SceneImageDecoder.cs" />
     <Compile Remove="../../OhMyLockScreen.Shared/Controls/UI/BrushGradientAdorner.cs" />

@@ -1,5 +1,8 @@
 // Storage, model editing and routing are tested here; native XAML is verified by the UWP build.
 using FluentIcons.Common;
+using OhMyLockScreen.Models.Features.Animation;
+using OhMyLockScreen.Models.Features.Appearance;
+using OhMyLockScreen.Models.Features.Layout;
 using OhMyLockScreen.Shared.Abstractions.Controls;
 using OhMyLockScreen.Shared.Attributes;
 
@@ -94,26 +97,26 @@ namespace OhMyLockScreen.Services.Display
 
 namespace OhMyLockScreen.Controls.Editor
 {
-    public sealed class BackgroundSettingsControl : BackgroundSettingsControlBase;
-    public sealed class BorderSettingsControl : BorderSettingsControlBase;
+    public sealed class BackgroundSettingsControl : FeatureSettingsControlBase<BackgroundFeatureSettings>;
+    public sealed class BorderSettingsControl : FeatureSettingsControlBase<BorderFeatureSettings>;
     public sealed class StrokeSettingsControl : StrokeSettingsControlBase;
     public sealed class ShadowSettingsControl : ShadowSettingsControlBase;
     public sealed class OpacitySettingsControl : OpacitySettingsControlBase;
-    public sealed class ForegroundSettingsControl : ForegroundSettingsControlBase;
-    public sealed class ThemeSettingsControl : ThemeSettingsControlBase;
-    public sealed class TextFeatureSettingsControl : TextFeatureSettingsControlBase;
-    public sealed class FontSettingsControl : FontSettingsControlBase;
+    public sealed class ForegroundSettingsControl : FeatureSettingsControlBase<ForegroundFeatureSettings>;
+    public sealed class ThemeSettingsControl : FeatureSettingsControlBase<ThemeFeatureSettings>;
+    public sealed class TextFeatureSettingsControl : FeatureSettingsControlBase<TextFeatureSettings>;
+    public sealed class FontSettingsControl : FeatureSettingsControlBase<FontFeatureSettings>;
     public sealed class LayoutSettingsControl : LayoutSettingsControlBase;
-    public sealed class GridLayoutSettingsControl : GridLayoutSettingsControlBase;
+    public sealed class GridLayoutSettingsControl : FeatureSettingsControlBase<GridLayoutFeatureSettings>;
     public sealed class TransformSettingsControl : TransformSettingsControlBase;
-    public sealed class CameraSettingsControl : CameraSettingsControlBase;
+    public sealed class CameraSettingsControl : FeatureSettingsControlBase<CameraFeatureSettings>;
     public sealed class ParallaxSettingsControl : ParallaxSettingsControlBase;
-    public sealed class LockScreenAnimationSettingsControl : LockScreenAnimationSettingsControlBase;
+    public sealed class LockScreenAnimationSettingsControl : FeatureSettingsControlBase<LockScreenAnimationFeatureSettings>;
 }
 
 namespace OhMyLockScreen.Controls.Components
 {
-    public sealed class TextSettingsControl : TextSettingsControlBase;
+    public sealed class GeneratedComponentSettingsControl : Windows.UI.Xaml.Controls.UserControl;
     public sealed class ClockSettingsControl : ClockSettingsControlBase;
     public sealed class DateSettingsControl : DateSettingsControlBase;
     public sealed class CountdownSettingsControl : CountdownSettingsControlBase;

@@ -1,3 +1,4 @@
+using OhMyLockScreen.Shared.Controls.Editing;
 using OhMyLockScreen.Shared.Controls.Scene;
 using Windows.Storage;
 using Windows.Storage.Pickers;
@@ -7,7 +8,7 @@ using Windows.UI.Xaml.Controls;
 
 namespace OhMyLockScreen.Shared.Controls.UI;
 
-public sealed partial class BlobPicker : UserControl
+public sealed partial class BlobPicker : UserControl, IPropertyEditor
 {
     public static readonly DependencyProperty BlobIdProperty = DependencyProperty.Register(
         nameof(BlobId), typeof(string), typeof(BlobPicker), new PropertyMetadata(null, OnBlobIdChanged));
@@ -64,6 +65,19 @@ public sealed partial class BlobPicker : UserControl
 
     public void InvalidateSelection() => _selection?.Cancel();
 
+    void IPropertyEditor.OnPropertyChanging(PropertyEditorContext oldContext)
+    {
+        InvalidateSelection();
+        _selection = null;
+    }
+
+    void IPropertyEditor.OnPropertyChanged(PropertyEditorContext newContext)
+    {
+        if (ReferenceEquals(DataContext, newContext.Value) || FileTypes.Count == 0)
+            FileTypes = newContext.Value.FileTypes;
+        UpdateButton();
+    }
+
     private static void OnBlobIdChanged(DependencyObject sender, DependencyPropertyChangedEventArgs args)
     {
         var picker = (BlobPicker)sender;
@@ -119,6 +133,7 @@ public sealed partial class BlobPicker : UserControl
 
         void Complete()
         {
+            if (!ReferenceEquals(_selection, selection)) return;
             var isCurrent = _loaded && IsEnabled && !selection.IsCancellationRequested;
             _selection = null;
             UpdateButton();

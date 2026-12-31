@@ -67,10 +67,10 @@ public sealed partial class App
                 services.AddComponent<TextComponent>();
                 services.AddFeature<StrokeFeature, StrokeSettingsControl>();
                 services.AddFeature<ShadowFeature, ShadowSettingsControl>();
-                services.AddFeature<BorderFeature, BorderSettingsControl>();
-                services.AddFeature<BackgroundFeature, BackgroundSettingsControl>();
-                services.AddFeature<ForegroundFeature, ForegroundSettingsControl>();
-                services.AddFeature<TextFeature, TextFeatureSettingsControl>();
+                services.AddFeature<BorderFeature>();
+                services.AddFeature<BackgroundFeature>();
+                services.AddFeature<ForegroundFeature>();
+                services.AddFeature<TextFeature>();
                 services.AddFeature<LayoutFeature, LayoutSettingsControl>();
                 services.AddFeature<TransformFeature>();
                 services.AddFeature<ParallaxFeature>();
@@ -762,11 +762,11 @@ public sealed partial class App
             control.Width = 320;
             await Task.Delay(150);
 
-            var positionCombo = (ComboBox)control.FindName("PositionComboBox");
-            positionCombo.SelectedIndex = 0; // Inside
-            var hollowCheck = (CheckBox)control.FindName("HollowCheckBox");
-            ((IToggleProvider)new CheckBoxAutomationPeer(hollowCheck).GetPattern(PatternInterface.Toggle)).Toggle();
-            var thicknessInput = (Microsoft.UI.Xaml.Controls.NumberBox)control.FindName("ThicknessInput");
+            var positionCombo = FindDropVisual<ComboBox>(control)!;
+            positionCombo.SelectedIndex = 0;
+            var hollowCheck = FindDropVisual<ToggleSwitch>(control)!;
+            hollowCheck.IsOn = true;
+            var thicknessInput = FindDropVisual<OhMyLockScreen.Shared.Controls.Editing.DraggableNumberBox>(control)!;
             thicknessInput.Value = 16;
             await Task.Delay(100);
 
@@ -778,8 +778,8 @@ public sealed partial class App
             ((IInvokeProvider)new ButtonAutomationPeer(resetButton).GetPattern(PatternInterface.Invoke)).Invoke();
             await Task.Delay(100);
             Check(editedStroke.Position == StrokePosition.Outside && !editedStroke.IsHollow && editedStroke.Thickness == 2
-                && positionCombo.SelectedIndex == 2 && hollowCheck.IsChecked == false,
-                $"StrokeSettingsControl reset button restores defaults and UI controls (pos={editedStroke.Position}, hollow={editedStroke.IsHollow}, thickness={editedStroke.Thickness}, combo={positionCombo.SelectedIndex}, check={hollowCheck.IsChecked})");
+                && positionCombo.SelectedIndex == 2 && hollowCheck.IsOn == false,
+                $"StrokeSettingsControl reset button restores defaults and UI controls (pos={editedStroke.Position}, hollow={editedStroke.IsHollow}, thickness={editedStroke.Thickness}, combo={positionCombo.SelectedIndex}, check={hollowCheck.IsOn})");
         }
         catch (Exception exception)
         {

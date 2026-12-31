@@ -1,3 +1,5 @@
+using OhMyLockScreen.Core.Properties;
+using OhMyLockScreen.Shared.Controls.Editing;
 using System.Reflection;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -90,6 +92,17 @@ public static class FeatureRegistryExtensions
             throw new ArgumentException($"特性 Id {info.Id} 已被占用。");
         }
 
+        if (settingsType == null && clientSettingsType != null && typeof(IManagedObject).IsAssignableFrom(clientSettingsType)
+            && ManagedProperty.GetRegistered(clientSettingsType).Count > 0)
+        {
+            settingsType = typeof(GeneratedFeatureSettingsControl);
+            services.TryAddTransient<GeneratedFeatureSettingsControl>();
+        }
+        else if (settingsType != null)
+        {
+            services.AddTransient(settingsType);
+        }
+
         services.TryAddSingleton<FeatureRegistryService>();
         services.AddSingleton(new FeatureRegisterInfo(
             info.Id, info.Name, info.Description, featureType, targetType, clientSettingsType, settingsType,
@@ -98,10 +111,6 @@ public static class FeatureRegistryExtensions
             RequiresContainer = info.RequiresContainer
         });
         services.AddTransient(featureType);
-        if (settingsType != null)
-        {
-            services.AddTransient(settingsType);
-        }
 
         return services;
     }

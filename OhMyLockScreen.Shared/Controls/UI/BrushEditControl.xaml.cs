@@ -14,6 +14,7 @@ using Windows.UI.Xaml.Controls.Primitives;
 using Windows.UI.Xaml.Input;
 using Windows.UI.Xaml.Media;
 using Windows.UI.Xaml.Media.Imaging;
+using OhMyLockScreen.Shared.Controls.Editing;
 using OhMyLockScreen.Shared.Controls.Scene;
 using OhMyLockScreen.Shared.Helpers.UI;
 using Muxc = Microsoft.UI.Xaml.Controls;
@@ -25,8 +26,19 @@ namespace OhMyLockScreen.Shared.Controls.UI;
 /// Edits static UWP brushes. Bind Brush with Mode=TwoWay; edits assign a new instance.
 /// TargetElement supplies only the painted bounds, and never has its brush changed directly.
 /// </summary>
-public sealed partial class BrushEditControl : UserControl
+public sealed partial class BrushEditControl : UserControl, IPropertyEditor
 {
+    void IPropertyEditor.OnPropertyChanging(PropertyEditorContext oldContext)
+    {
+        CloseEditor();
+        _selectedStop = -1;
+    }
+
+    void IPropertyEditor.OnPropertyChanged(PropertyEditorContext newContext)
+    {
+        if (_loaded) Sync();
+    }
+
     public static readonly DependencyProperty BrushProperty = DependencyProperty.Register(
         nameof(Brush), typeof(Brush), typeof(BrushEditControl), new PropertyMetadata(null, OnBrushChanged));
 
@@ -72,7 +84,7 @@ public sealed partial class BrushEditControl : UserControl
 
     private readonly DispatcherTimer _collectionTimer = new() { Interval = TimeSpan.FromMilliseconds(100) };
     private readonly List<(DependencyObject Source, DependencyProperty Property, long Token)> _subscriptions = [];
-    private readonly UISettings _uiSettings = new();
+    private UISettings? _uiSettings;
     private readonly PointerEventHandler _scopePointerPressedHandler;
     private GradientStop[] _observedStops = [];
     private BitmapImage? _observedImage;
@@ -82,7 +94,8 @@ public sealed partial class BrushEditControl : UserControl
     private ScrollViewer? _scrollHost;
     private FrameworkElement? _popupLayoutRoot;
     private BrushEditorPopupDirection _popupDirection = BrushEditorPopupDirection.Left;
-    private bool _ready;
+    private bool _popupReady;
+    private string? _imageError;
     private bool _loaded;
     private bool _synchronizing;
     private bool _publishing;
@@ -102,12 +115,22 @@ public sealed partial class BrushEditControl : UserControl
     private uint _dragPointer;
     private double _dragGrabOffset;
 
-    internal bool IsEditorOpen => EditorPopup.IsOpen;
+    internal bool IsEditorOpen => EditorPopup?.IsOpen == true;
+    internal bool IsPopupInitialized => EditorPopup != null;
 
     public BrushEditControl()
     {
         InitializeComponent();
         _scopePointerPressedHandler = OnDismissScopePointerPressed;
+        _collectionTimer.Tick += OnCollectionTick;
+    }
+
+    private void EnsurePopup()
+    {
+        if (_popupReady) return;
+        // x:Load 延迟创建整个弹窗。首次加载期间的控件事件不能回写当前画刷。
+        FindName(nameof(EditorPopup));
+        _uiSettings = new UISettings();
         if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 18362))
         {
             EditorPopupRoot.Shadow = new ThemeShadow();
@@ -115,7 +138,7 @@ public sealed partial class BrushEditControl : UserControl
         }
         ImagePicker.FileTypes = BrushImageImport.Extensions;
         ImagePicker.ValidateAsync = async uri => { await SceneImageDecoder.ReadSizeAsync(uri); };
-        ImagePicker.PickFailed += (_, exception) => ShowError(exception);
+        ImagePicker.PickFailed += (_, exception) => ShowError(exception.Message);
         // NumberBox supplies a local default formatter, so a style setter cannot replace it.
         var formatter = new PercentFormatter
         {
@@ -139,8 +162,7 @@ public sealed partial class BrushEditControl : UserControl
         };
         OpacityInput.NumberFormatter = formatter;
         TintOpacityInput.NumberFormatter = formatter;
-        _ready = true;
-        _collectionTimer.Tick += OnCollectionTick;
+        _popupReady = true;
     }
 
     private static void OnBrushChanged(DependencyObject sender, DependencyPropertyChangedEventArgs args)
@@ -183,6 +205,7 @@ public sealed partial class BrushEditControl : UserControl
     private static void OnTargetChanged(DependencyObject sender, DependencyPropertyChangedEventArgs args)
     {
         var editor = (BrushEditControl)sender;
+        if (args.NewValue == null && editor.IsEditorOpen) editor.CloseEditor();
         editor.ImagePicker?.InvalidateSelection();
         editor._adorner?.Dispose();
         editor._adorner = null;
@@ -211,19 +234,18 @@ public sealed partial class BrushEditControl : UserControl
         _loaded = false;
         ++_loadVersion;
         CloseEditor();
-        ImagePicker.InvalidateSelection();
         _collectionTimer.Stop();
         CancelStripDrag();
         Unobserve();
         FilledSwatch.Background = null;
-        ImagePreviewSurface.Fill = null;
+        if (_popupReady) ImagePreviewSurface.Fill = null;
         _adorner?.Dispose();
         _adorner = null;
     }
 
     private void OnActualThemeChanged(FrameworkElement sender, object args)
     {
-        if (EditorPopup.IsOpen)
+        if (IsEditorOpen)
         {
             EditorPopupRoot.RequestedTheme = ActualTheme;
         }
@@ -231,18 +253,20 @@ public sealed partial class BrushEditControl : UserControl
 
     internal void OpenEditor()
     {
-        if (!_ready || !_loaded)
+        if (!_loaded)
         {
             return;
         }
 
-        if (EditorPopup.IsOpen)
+        if (IsEditorOpen)
         {
             SchedulePopupPositionUpdate();
             return;
         }
 
+        EnsurePopup();
         EditorPopupRoot.RequestedTheme = ActualTheme;
+        Sync(opening: true);
         AttachPopupTracking();
         UpdatePopupPosition(useFallbackHeight: true);
         PreparePopupEntrance();
@@ -251,6 +275,7 @@ public sealed partial class BrushEditControl : UserControl
 
     internal void CloseEditor()
     {
+        if (!_popupReady) return;
         ++_popupOpenVersion;
         _popupPositionScheduled = false;
         _popupCloseScheduled = false;
@@ -269,7 +294,7 @@ public sealed partial class BrushEditControl : UserControl
 
     private void OnTriggerButtonClick(object sender, RoutedEventArgs args)
     {
-        if (EditorPopup.IsOpen)
+        if (IsEditorOpen)
         {
             CloseEditor();
         }
@@ -287,7 +312,7 @@ public sealed partial class BrushEditControl : UserControl
 
     private void OnPopupKeyDown(object sender, KeyRoutedEventArgs args)
     {
-        if (!args.Handled && args.Key == VirtualKey.Escape && EditorPopup.IsOpen)
+        if (!args.Handled && args.Key == VirtualKey.Escape && IsEditorOpen)
         {
             args.Handled = true;
             CloseEditor();
@@ -300,7 +325,6 @@ public sealed partial class BrushEditControl : UserControl
         var version = ++_popupOpenVersion;
         AttachPopupTracking();
         EditorPopupRoot.RequestedTheme = ActualTheme;
-        Sync();
         StartPopupEntrance();
 
         // Allow controls inside the newly opened popup (e.g. Segmented and StopStrip) to finish template and layout setup.
@@ -328,6 +352,7 @@ public sealed partial class BrushEditControl : UserControl
         DetachPopupTracking();
         CancelStripDrag();
         ImagePicker.InvalidateSelection();
+        ImagePreviewSurface.Fill = null;
         UpdateAdorner();
     }
 
@@ -469,7 +494,7 @@ public sealed partial class BrushEditControl : UserControl
     private void PreparePopupEntrance()
     {
         PopupEnterStoryboard.Stop();
-        if (!_uiSettings.AnimationsEnabled)
+        if (_uiSettings?.AnimationsEnabled != true)
         {
             EditorPopupRoot.Opacity = 1;
             EditorPopupTransform.X = 0;
@@ -487,7 +512,7 @@ public sealed partial class BrushEditControl : UserControl
 
     private void StartPopupEntrance()
     {
-        if (!_uiSettings.AnimationsEnabled)
+        if (_uiSettings?.AnimationsEnabled != true)
         {
             ResetPopupEntrance();
             return;
@@ -963,6 +988,7 @@ public sealed partial class BrushEditControl : UserControl
 
     private void Unobserve()
     {
+        _imageError = null;
         foreach (var (source, property, token) in _subscriptions)
         {
             source.UnregisterPropertyChangedCallback(property, token);
@@ -980,24 +1006,26 @@ public sealed partial class BrushEditControl : UserControl
 
     private void OnObservedPropertyChanged(DependencyObject sender, DependencyProperty property)
     {
-        ImagePicker.InvalidateSelection();
+        ImagePicker?.InvalidateSelection();
         Observe();
         Sync();
     }
 
-    private void OnImageOpened(object sender, RoutedEventArgs args) => Sync();
+    private void OnImageOpened(object sender, RoutedEventArgs args)
+    {
+        _imageError = null;
+        Sync();
+    }
 
     private void OnImageFailed(object sender, ExceptionRoutedEventArgs args)
     {
-        EmptyImageText.Text = "无法显示图片";
-        EmptyImageText.Visibility = Visibility.Visible;
-        ShowError(new InvalidDataException(args.ErrorMessage));
+        _imageError = args.ErrorMessage;
+        Sync();
     }
 
-    private void Sync()
+    private void Sync(bool opening = false)
     {
-        // The containing settings control can still be loading its XAML.
-        if (!_ready || !_loaded || _synchronizing)
+        if (!_loaded || _synchronizing)
         {
             return;
         }
@@ -1005,8 +1033,6 @@ public sealed partial class BrushEditControl : UserControl
         try
         {
             var kind = BrushEditorOperations.Kind(Brush);
-            TypeSelector.SelectedIndex = (int)kind;
-            var supported = kind is not BrushEditorKind.None and not BrushEditorKind.Unsupported;
             var gradient = kind is BrushEditorKind.Linear or BrushEditorKind.Radial;
             if (gradient)
             {
@@ -1016,6 +1042,12 @@ public sealed partial class BrushEditControl : UserControl
             {
                 _collectionTimer.Stop();
             }
+            ImageBlobId = Brush is ImageBrush source ? SceneImageBrush.GetBlobId(source) : null;
+            UpdateTriggerSummary();
+            if (!opening && !IsEditorOpen) return;
+
+            TypeSelector.SelectedIndex = (int)kind;
+            var supported = kind is not BrushEditorKind.None and not BrushEditorKind.Unsupported;
             Picker.Visibility = Visible(kind is BrushEditorKind.Solid or BrushEditorKind.Acrylic || gradient);
             GradientPanel.Visibility = Visible(gradient);
             ImagePanel.Visibility = Visible(kind == BrushEditorKind.Image);
@@ -1047,18 +1079,16 @@ public sealed partial class BrushEditControl : UserControl
             }
             if (Brush is ImageBrush image)
             {
-                ImageBlobId = SceneImageBrush.GetBlobId(image);
                 ImagePreviewSurface.Fill = _previewImage;
                 EmptyImageText.Text = ImageBlobId == null ? "请选择图片" : "无法显示图片";
-                EmptyImageText.Visibility = Visible(_previewImage?.ImageSource == null);
+                EmptyImageText.Visibility = Visible(_previewImage?.ImageSource == null || _imageError != null);
+                if (_imageError != null) ShowError(_imageError);
                 StretchSelector.SelectedIndex = (int)image.Stretch;
             }
             else
             {
-                ImageBlobId = null;
                 ImagePreviewSurface.Fill = null;
             }
-            UpdateTriggerSummary();
             foreach (var child in EditorPanel.Children.OfType<FrameworkElement>().Where(child => child != TypeSelector))
             {
                 // UWP StackPanel.Spacing also leaves gaps for collapsed sections.
@@ -1105,7 +1135,7 @@ public sealed partial class BrushEditControl : UserControl
 
     internal void Edit(Action<Brush> change)
     {
-        if (!_loaded || _synchronizing || Brush == null || BrushEditorOperations.Kind(Brush) == BrushEditorKind.Unsupported)
+        if (!_loaded || !IsEditorOpen || _synchronizing || Brush == null || BrushEditorOperations.Kind(Brush) == BrushEditorKind.Unsupported)
         {
             return;
         }
@@ -1115,13 +1145,13 @@ public sealed partial class BrushEditControl : UserControl
         }
         catch (Exception exception) when (exception is ArgumentException or NotSupportedException)
         {
-            ShowError(exception);
+            ShowError(exception.Message);
         }
     }
 
     private void OnTypeChanged(object sender, SelectionChangedEventArgs args)
     {
-        if (_synchronizing || !_ready || !_loaded || TypeSelector.SelectedIndex < 0
+        if (_synchronizing || !IsEditorOpen || !_loaded || TypeSelector.SelectedIndex < 0
             || (int)BrushEditorOperations.Kind(Brush) == TypeSelector.SelectedIndex)
         {
             return;
@@ -1180,7 +1210,7 @@ public sealed partial class BrushEditControl : UserControl
     }
     private void OnStretchChanged(object sender, SelectionChangedEventArgs args)
     {
-        if (_ready && Brush is ImageBrush && StretchSelector.SelectedIndex >= 0)
+        if (_popupReady && Brush is ImageBrush && StretchSelector.SelectedIndex >= 0)
         {
             Edit(copy => ((ImageBrush)copy).Stretch = (Stretch)StretchSelector.SelectedIndex);
         }
@@ -1289,7 +1319,7 @@ public sealed partial class BrushEditControl : UserControl
 
     private void UpdateStopStrip()
     {
-        if (!_ready)
+        if (!_popupReady)
         {
             return;
         }
@@ -1464,16 +1494,16 @@ public sealed partial class BrushEditControl : UserControl
         }
     }
 
-    private void ShowError(Exception exception)
+    private void ShowError(string message)
     {
-        ErrorText.Text = $"无法更新笔刷：{exception.Message}";
+        ErrorText.Text = $"无法更新笔刷：{message}";
         ErrorText.Margin = new Thickness(0, 8, 0, 0);
         ErrorText.Visibility = Visibility.Visible;
     }
 
     private void UpdateAdorner()
     {
-        if (!_ready || !_loaded || !EditorPopup.IsOpen || TargetElement == null || BrushEditorOperations.Stops(Brush) == null)
+        if (!_loaded || !IsEditorOpen || TargetElement == null || BrushEditorOperations.Stops(Brush) == null)
         {
             _adorner?.Hide();
             return;

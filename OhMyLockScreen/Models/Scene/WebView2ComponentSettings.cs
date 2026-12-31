@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using OhMyLockScreen.Core.Properties;
+using OhMyLockScreen.Shared.Attributes.Editing;
 using OhMyLockScreen.Shared.Models;
 using OhMyLockScreen.Shared.Abstractions.Models.Scene;
 using OhMyLockScreen.Shared.Attributes.Schema;
@@ -54,45 +55,56 @@ public partial class WebView2ComponentSettings : ManagedObject, IComponentSettin
 
     [ManagedProperty(DefaultValue = "")]
     [SchemaAnnotation("目标网页地址；仅接受 http:// 或 https:// 绝对 URI。", Format = "uri")]
+    [EditorProperty("网页地址", Description = "输入完整的网页地址，离开输入框后应用。")]
     public partial string Uri { get; set; }
 
     [ManagedProperty]
     [SchemaAnnotation("本地网页 ZIP 资源包在当前场景中的 SHA-256 Blob ID。")]
+    [EditorProperty(Hidden = true)]
     public partial string? PackageBlobId { get; set; }
 
     [ManagedProperty]
     [SchemaAnnotation("本地网页 ZIP 资源包的原始文件名，仅用于界面展示。")]
+    [EditorProperty(Hidden = true)]
     public partial string? PackageFileName { get; set; }
 
     [ManagedProperty(DefaultValue = DefaultEntryFile)]
     [SchemaAnnotation("本地网页 ZIP 资源包内的入口文件相对路径（使用 / 分隔），默认为 index.html。")]
+    [EditorProperty(Hidden = true)]
     public partial string EntryFile { get; set; }
 
     [ManagedProperty]
     [SchemaAnnotation("默认 false 禁用指针与键盘输入以免阻挡锁屏滑动/点击解锁；开启后仅在全屏预览与锁屏运行态生效，编辑器画布始终屏蔽网页输入。")]
+    [EditorProperty("允许与页面交互", Description = "允许在全屏预览和锁屏时操作网页，编辑画布始终屏蔽网页输入。")]
     public partial bool AllowInteraction { get; set; }
 
     [ManagedProperty(DefaultValue = WallpaperEngineLifecycleMode.Screensaver)]
     [SchemaAnnotation("向 Wallpaper Engine 网页壁纸报告的运行模式（生命周期），默认为 Screensaver。")]
+    [EditorProperty("报告运行模式", Description = "选择向网页壁纸报告的运行环境。", OptionsProvider = typeof(WallpaperEngineLifecycleModeOptions))]
     public partial WallpaperEngineLifecycleMode WallpaperEngineLifecycleMode { get; set; }
 
     [ManagedProperty(DefaultValue = DefaultWallpaperEngineFpsLimit, Coerce = nameof(NormalizeFpsLimit))]
     [SchemaAnnotation("向 Wallpaper Engine 网页壁纸报告的 FPS 限制（10–240），默认 60。")]
+    [EditorProperty("FPS 限制", Description = "限制网页壁纸的每秒帧数。")]
+    [NumberEditor(Minimum = MinWallpaperEngineFpsLimit, Maximum = MaxWallpaperEngineFpsLimit, Step = 5)]
     public partial int WallpaperEngineFpsLimit { get; set; }
 
     [ManagedProperty]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     [SchemaAnnotation("向 Wallpaper Engine 网页壁纸报告的语言代码（如 zh-chs、en-us）；为空时跟随系统语言。")]
+    [EditorProperty("壁纸语言", Description = "选择网页壁纸支持的语言。")]
     public partial string? WallpaperEngineLanguage { get; set; }
 
     [ManagedProperty]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     [SchemaAnnotation("Wallpaper Engine 网页壁纸的自定义属性覆盖值映射（键为 project.json 属性键名）。")]
+    [EditorProperty(Hidden = true)]
     public partial Dictionary<string, JsonElement>? WallpaperEngineProperties { get; set; }
 
     [ManagedProperty]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     [SchemaAnnotation("Wallpaper Engine 网页壁纸的 file 类型属性对应的场景 Blob 资产映射。")]
+    [EditorProperty(Hidden = true)]
     public partial Dictionary<string, WallpaperEngineFileAsset>? WallpaperEngineFileProperties { get; set; }
 
     internal bool IsUpdatingWallpaperEngineProperty { get; private set; }

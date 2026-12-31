@@ -7,6 +7,7 @@ using Windows.Foundation;
 using Windows.UI.Xaml.Media.Imaging;
 using Windows.UI.Xaml.Media.Media3D;
 using OhMyLockScreen.Shared.Controls.UI;
+using OhMyLockScreen.Shared.Controls.Editing;
 using Windows.Storage;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
@@ -35,7 +36,7 @@ public sealed partial class App
             using var camera = new CameraFeature();
             camera.SetSettings(cameraSettings);
             camera.Attach(cameraHost);
-            ((CameraSettingsControl)root.FindName("CameraEditor")).SetSettings(cameraSettings);
+            ((OhMyLockScreen.Shared.Controls.Editing.PropertyEditor)root.FindName("CameraEditor")).Source = cameraSettings;
             var flat = new TransformFeatureSettings();
             using var three = new Transform3DFeature();
             using var two = new TransformFeature();
@@ -47,6 +48,63 @@ public sealed partial class App
             Window.Current.Content = root;
             Window.Current.Activate();
             await Task.Delay(400);
+
+            double RightEdge(string name)
+            {
+                var element = (FrameworkElement)editor.FindName(name);
+                return element.TransformToVisual(editor).TransformPoint(new Point(element.ActualWidth, 0)).X;
+            }
+
+            var right = RightEdge("TranslateYInput");
+            foreach (var name in new[] { "ResetTransformButton", "ScaleLockButton", "TranslateXInput",
+                "TranslateZInput", "ScaleXInput", "ScaleYInput", "ScaleZInput" })
+            {
+                if (Math.Abs(RightEdge(name) - right) > 1)
+                    throw new InvalidOperationException($"{name} is not aligned with the right edge of the sliders.");
+            }
+
+            foreach (var name in new[] { "TranslateXInput", "TranslateZInput", "RotationYInput", "ScaleXInput",
+                "ScaleZInput", "OriginYInput", "OriginZInput" })
+            {
+                VerifySliderTravel((DraggableNumberBox)editor.FindName(name), -40);
+            }
+
+            foreach (var name in new[] { "ScaleXInput", "ScaleYInput", "ScaleZInput" })
+            {
+                var input = (DraggableNumberBox)editor.FindName(name);
+                var fill = (Border)input.FindName("Progress");
+                var track = (Grid)input.FindName("DragArea");
+                if (input.SnapDragValue(-50, false) != 0 || input.SnapDragValue(250, true) != 200 ||
+                    input.Value != 1 || Math.Abs(fill.ActualWidth - track.ActualWidth / 2) > 1)
+                    throw new InvalidOperationException($"{name} should show 100% halfway through the 0–200% slider.");
+
+                input.Value = -0.5;
+                root.UpdateLayout();
+                if (input.Minimum > -0.5 || input.Value != -0.5 || fill.ActualWidth != 0)
+                    throw new InvalidOperationException($"{name} should retain a negative scale with an empty slider.");
+                input.Value = 1;
+                root.UpdateLayout();
+            }
+
+            foreach (var name in new[] { "RotationXInput", "RotationYInput", "RotationInput" })
+            {
+                var input = (DraggableNumberBox)editor.FindName(name);
+                var fill = (Border)input.FindName("Progress");
+                var track = (Grid)input.FindName("DragArea");
+                var previous = input.Value;
+                if (input.SnapDragValue(-720, false) != -360 || input.SnapDragValue(720, true) != 360)
+                    throw new InvalidOperationException($"{name} drag range must be ±360°.");
+
+                foreach (var angle in new[] { -720, -360, -180, 0, 180, 360, 720 })
+                {
+                    input.Value = angle;
+                    root.UpdateLayout();
+                    var fraction = Math.Clamp((angle + 360) / 720d, 0, 1);
+                    if (input.Value != angle || Math.Abs(fill.ActualWidth - track.ActualWidth * fraction) > 1)
+                        throw new InvalidOperationException($"{name} should keep {angle}° and show {fraction:P0} fill.");
+                }
+                input.Value = previous;
+            }
 
             Point Map(double x, double y)
             {
@@ -85,7 +143,7 @@ public sealed partial class App
             }
 
             await VerifyPixelsAsync("Depth");
-            var depthInput = (Microsoft.UI.Xaml.Controls.NumberBox)editor.FindName("TranslateZInput");
+            var depthInput = (OhMyLockScreen.Shared.Controls.Editing.DraggableNumberBox)editor.FindName("TranslateZInput");
             projection.SetTemporaryValue(Transform3DFeatureSettings.TranslateZProperty, 0);
             await VerifyPixelsAsync("Temporary orthogonal depth");
             var temporaryWidth = Map(200, 0).X - Map(0, 0).X;
@@ -134,7 +192,7 @@ public sealed partial class App
             }
 
             projection.SetTemporaryValue(TransformSettingsBase.ScaleXProperty, 2);
-            var scaleInput = (Microsoft.UI.Xaml.Controls.NumberBox)editor.FindName("ScaleXInput");
+            var scaleInput = (OhMyLockScreen.Shared.Controls.Editing.DraggableNumberBox)editor.FindName("ScaleXInput");
             scaleInput.Value = 3;
             await Task.Delay(80);
             if (projection.ScaleX != 2 || projection.BaseValues.ScaleX != 3 || projection.ScaleY != 3)
@@ -193,6 +251,7 @@ public sealed partial class App
             projection.TranslateY = -22;
             projection.OriginX = 0.4;
             await Task.Delay(100);
+            await CaptureAsync(editor, "transform-progress.png");
             if (!SceneProjection.TryCapture(clock, root, out _, out var tiltedOuter))
             {
                 throw new InvalidOperationException("Cannot capture tilted plane.");
@@ -340,10 +399,11 @@ public sealed partial class App
                 || editor.Values.Rotation != 15 || clock.RenderTransform == null
                 || editor.HandleMode != TransformHandleMode.None || !editor.IsScaleFieldFocused)
             {
-                throw new InvalidOperationException("2D editor or transform changed after detaching 3D.");
+                throw new InvalidOperationException($"2D editor changed after detaching 3D. Rotation={editor.Values?.Rotation}, " +
+                    $"mode={editor.HandleMode}, scaleFocus={editor.IsScaleFieldFocused}, 3D={editor.Values?.Is3D}.");
             }
 
-            File.WriteAllText(report, "PASS " + details + " temporary depth, rotated X drag, linked base scale, pixel alignment, depth drag, orthographic, nested, reattached, 9 axis fields and labels, 2D");
+            File.WriteAllText(report, "PASS " + details + " transform slider fills, temporary depth, rotated X drag, linked base scale, pixel alignment, depth drag, orthographic, nested, reattached, 9 axis fields and labels, 2D");
         }
         catch (Exception exception)
         {

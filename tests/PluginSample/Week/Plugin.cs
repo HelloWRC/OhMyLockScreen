@@ -4,6 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using OhMyLockScreen.Core.Extensions.Rpc;
 using OhMyLockScreen.Core.Plugins;
+using OhMyLockScreen.Shared.Controls.Editing;
 using OhMyLockScreen.Shared.Extensions.FeatureHost;
 using OhMyLockScreen.Shared.Extensions.Registry;
 using OhMyLockScreen.Shared.Extensions.Scene;
@@ -18,7 +19,8 @@ public sealed class Plugin : PluginBase
         services.AddSingleton(new WeekFormatter(Info.Manifest.Id));
         services.AddSettingsPage<WeekSettingsPage>();
         services.AddEditorPanel<WeekEditorPanel>();
-        services.AddComponent<WeekComponent>();
+        services.AddPropertyEditorTemplate<double>("week.badgeOpacity", "WeekBadgeOpacityTemplate");
+        services.AddComponent<WeekComponent, WeekProperties>();
         services.AddFeature<WeekHintFeature>();
         services.AddRule("dev.example.week.weekday", "周一至周五",
             onHandle: _ => DateTime.Today.DayOfWeek is not (DayOfWeek.Saturday or DayOfWeek.Sunday));

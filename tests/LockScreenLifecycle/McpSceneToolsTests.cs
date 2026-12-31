@@ -593,7 +593,7 @@ internal static class McpSceneToolsTests
                 services.AddSingleton<IRulesetService, RulesetService>();
 
                 // Compiled components
-                services.AddComponent<TextComponent, TextSettingsControl>();
+                services.AddComponent<TextComponent, GeneratedComponentSettingsControl>();
                 services.AddComponent<ClockComponent, ClockSettingsControl>();
                 services.AddComponent<DateComponent, DateSettingsControl>();
                 services.AddComponent<ContainerComponent, ContainerSettingsControl>();

@@ -128,7 +128,7 @@ internal static class MarketTests
 
             await CheckIncompatibleApiAsync(client, handler);
             await CheckMixedIdentifiersAsync(client, handler);
-            Check(logger.Contains(LogLevel.Information, "展示 3 项（API 兼容 2，API 不兼容 1）") &&
+            Check(logger.Contains(LogLevel.Information, "展示 5 项（API 兼容 4，API 不兼容 1）") &&
                   logger.Contains(LogLevel.Warning, "ID 无效 3") &&
                   !logger.Contains(LogLevel.Warning, "解析索引失败"), "Incorrect index rejection diagnostics.");
             var unavailable = await client.LoadAsync([new PluginSource("https://missing.invalid/private-key?auth=secret")], true);
@@ -157,13 +157,17 @@ internal static class MarketTests
     {
         var source = new PluginSource("https://mixed.invalid/index.zip");
         var newer = Manifest("example.new", "3.0");
-        newer.ApiVersion = "1.2.0.0";
+        newer.ApiVersion = "1.4.0.0";
         var different = Manifest("example.other", "2.0");
         different.ApiVersion = "2.0.0.0";
         var compatible = Manifest("example.compatible", "1.0");
         compatible.ApiVersion = "1.0.0.0";
         var managed = Manifest("example.managed", "1.0");
         managed.ApiVersion = "1.1.0.0";
+        var editor = Manifest("example.editor", "1.0");
+        editor.ApiVersion = "1.2.0.0";
+        var lifecycle = Manifest("example.lifecycle", "1.0");
+        lifecycle.ApiVersion = "1.3.0.0";
         static byte[] CreateIndex(params PluginManifest[] manifests) => Index(new
         {
             Plugins = manifests.Select(manifest => new
@@ -174,10 +178,11 @@ internal static class MarketTests
             })
         });
 
-        handler.Content[source.Url] = CreateIndex(compatible, managed, different);
+        handler.Content[source.Url] = CreateIndex(compatible, managed, editor, lifecycle, different);
         var mixed = await client.LoadAsync([source], true);
-        Check(mixed.Errors.Count == 0 && mixed.Plugins.Count == 3 &&
+        Check(mixed.Errors.Count == 0 && mixed.Plugins.Count == 5 &&
               mixed.Plugins[compatible.Id].IsApiCompatible && mixed.Plugins[managed.Id].IsApiCompatible &&
+              mixed.Plugins[editor.Id].IsApiCompatible && mixed.Plugins[lifecycle.Id].IsApiCompatible &&
               mixed.Plugins[different.Id].ApiIncompatibilityReason?.Contains("主版本不同") == true,
             "An API mismatch should be visible without becoming a source error.");
 

@@ -71,7 +71,7 @@ public sealed partial class App
         }
 
         var surface = new ScenePresenter { Scene = scene, Width = 600, Height = 400 };
-        var editor = (ForegroundSettingsControl)IAppHost.GetRequiredService<IFeatureService>()
+        var editor = IAppHost.GetRequiredService<IFeatureService>()
             .CreateSettingsControl(onLayer ? scene.Layers[0].Features[0] : container.Features[0])!;
         root.Children.Insert(0, surface);
         root.Children.Add(editor);
@@ -119,8 +119,13 @@ public sealed partial class App
         async Task VerifyAsync(string stage, bool checkSettings = true)
         {
             Check(ReferenceEquals(presenter.Foreground, brush), $"Container presenter retains {(onLayer ? "layer" : "container")} {brush.GetType().Name} foreground {stage}");
-            var texts = Descendants(presenter).OfType<TextBlock>().ToArray();
-            Check(texts.Length == 2 && texts.All(text => text.Foreground?.GetType() == brush.GetType()
+            // 取两个组件公开的文本目标，避免渲染时钟中已折叠的秒数与分隔符。
+            TextBlock[] texts =
+            [
+                (TextBlock)Descendants(presenter).OfType<TextComponent>().Single().TextElement,
+                (TextBlock)Descendants(presenter).OfType<ClockComponent>().Single().TextElement
+            ];
+            Check(texts.All(text => text.Foreground?.GetType() == brush.GetType()
                 && (brush is XamlCompositionBrushBase ? !ReferenceEquals(text.Foreground, brush) : ReferenceEquals(text.Foreground, brush))),
                 $"Both container children inherit {brush.GetType().Name} foreground {stage}; expected {(brush as SolidColorBrush)?.Color}, actual {string.Join(", ", texts.Select(text => (text.Foreground as SolidColorBrush)?.Color.ToString() ?? text.Foreground?.GetType().Name ?? "null"))}");
             foreach (var text in texts)

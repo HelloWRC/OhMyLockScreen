@@ -460,7 +460,7 @@ public sealed partial class App
             await Task.Delay(100);
             var shadowTexts = Descendants(shadowEditor).OfType<TextBlock>().ToArray();
             var shadowLabel = shadowTexts.First(tb => tb.Text == "颜色");
-            var shadowAxisLabel = shadowTexts.First(tb => tb.Text == "X");
+            var shadowAxisLabel = shadowTexts.First(tb => tb.Text == "水平偏移");
             var shadowBorders = Descendants(shadowEditor).OfType<Border>().Where(b => b.BorderBrush != null).ToArray();
             var shadowSwatchBorder = shadowBorders[0];
             var shadowDivider = Descendants(shadowEditor).OfType<Windows.UI.Xaml.Shapes.Rectangle>().First(r => r.Height == 1);

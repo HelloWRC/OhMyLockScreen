@@ -2,6 +2,10 @@ using System.ComponentModel;
 using Windows.UI.Xaml.Controls;
 
 namespace OhMyLockScreen.Shared.Abstractions.Controls;
+
+/// <summary>插件专用配置面板可显式声明支持在同一视图内重复注入同类型的设置对象。</summary>
+public interface IReusableSettingsControl;
+
 /// <summary>支持设置注入的控件基类。设置在构造完成后、加入视觉树前由服务注入。</summary>
 public abstract class ControlWithSettingsBase : UserControl, INotifyPropertyChanged
 {

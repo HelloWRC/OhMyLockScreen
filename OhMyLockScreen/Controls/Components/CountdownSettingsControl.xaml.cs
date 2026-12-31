@@ -17,12 +17,6 @@ public sealed partial class CountdownSettingsControl : CountdownSettingsControlB
     private Visibility IsCycle(CountdownSource source) =>
         source == CountdownSource.Cycle ? Visibility.Visible : Visibility.Collapsed;
 
-    private Visibility IsWeek(CountdownSource source) =>
-        source == CountdownSource.Week ? Visibility.Visible : Visibility.Collapsed;
-
-    private Visibility HasProgress(CountdownProgressMode mode) =>
-        mode == CountdownProgressMode.None ? Visibility.Collapsed : Visibility.Visible;
-
     private Visibility ConnectorVisibility(bool compact) =>
         compact ? Visibility.Collapsed : Visibility.Visible;
 

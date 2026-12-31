@@ -49,7 +49,7 @@ public sealed partial class App
                 services.AddSingleton<IAudioSpectrumService>(source);
                 services.AddSingleton<IMediaStateService>(media);
                 services.AddSingleton<IComponentsService, ComponentsService>();
-                services.AddComponent<AudioSpectrumComponent, AudioSpectrumSettingsControl>();
+                services.AddComponent<AudioSpectrumComponent, GeneratedComponentSettingsControl>();
             }).Build();
             var components = IAppHost.GetRequiredService<IComponentsService>();
             var root = new StackPanel { Spacing = 12, Padding = new Thickness(20), Background = new SolidColorBrush(Colors.Black) };
@@ -128,7 +128,7 @@ public sealed partial class App
             await Task.Delay(100);
             Check(ReferenceEquals(((Rectangle)target.Content).Fill, gradient), "Missing artwork falls back to foreground");
             var editor = components.CreateSettingsControl(new ComponentSettings { Id = AudioSpectrumComponent.Id, Settings = target.Settings });
-            Check(editor is AudioSpectrumSettingsControl, "Component settings control resolves");
+            Check(editor is GeneratedComponentSettingsControl, "Component settings control resolves");
             root.Children.Add(editor!);
             for (var repeat = 0; repeat < 3; ++repeat)
             {

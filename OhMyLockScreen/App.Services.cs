@@ -1,3 +1,4 @@
+using OhMyLockScreen.Shared.Controls.Editing;
 // GPLv3 第 7 条的独立插件链接例外见仓库根目录 LICENSING.md。
 using OhMyLockScreen.Core.Helpers.Serialization;
 using OhMyLockScreen.Core.Abstractions.Services.Plugins;
@@ -244,6 +245,7 @@ public sealed partial class App
         services.AddSingleton<IMediaStateService>(provider => provider.GetRequiredService<MediaStateService>());
         services.AddSingleton<IHostedService>(provider => provider.GetRequiredService<MediaStateService>());
         services.AddSingleton<FontCatalogService>();
+        services.AddSingleton<IEditorFontCatalog>(provider => provider.GetRequiredService<FontCatalogService>());
         services.AddSingleton<IPrimaryDisplayService, WindowsPrimaryDisplayService>();
         services.AddSingleton<IDisplayTopologyService, WindowsDisplayTopologyService>();
         services.AddSingleton<MonitorSceneBindingService>();
@@ -253,22 +255,22 @@ public sealed partial class App
         services.AddSingleton<IFeatureService, FeatureService>();
         services.AddSingleton<IComponentsService, ComponentsService>();
         // Components
-        services.AddComponent<TextComponent, TextSettingsControl>();
+        services.AddComponent<TextComponent, GeneratedComponentSettingsControl>();
         services.AddComponent<ClockComponent, ClockSettingsControl>();
         services.AddComponent<DateComponent, DateSettingsControl>();
         services.AddComponent<CountdownComponent, CountdownSettingsControl>();
-        services.AddComponent<WeatherComponent, WeatherComponentSettingsControl>();
-        services.AddComponent<SystemStatusComponent, SystemStatusSettingsControl>();
-        services.AddComponent<AudioSpectrumComponent, AudioSpectrumSettingsControl>();
+        services.AddComponent<WeatherComponent, GeneratedComponentSettingsControl>();
+        services.AddComponent<SystemStatusComponent, GeneratedComponentSettingsControl>();
+        services.AddComponent<AudioSpectrumComponent, GeneratedComponentSettingsControl>();
         services.AddComponent<VideoComponent, VideoSettingsControl>();
         services.AddComponent<WebView2Component, WebView2SettingsControl>();
         services.AddComponent<ContainerComponent, ContainerSettingsControl>();
         services.AddComponent<ViewboxComponent, ViewboxSettingsControl>();
-        services.AddComponent<MediaComponent, MediaSettingsControl>();
-        services.AddComponent<MediaTextComponent, MediaTextSettingsControl>();
-        services.AddComponent<MediaControllerComponent, MediaControllerSettingsControl>();
-        services.AddComponent<MediaCoverComponent, MediaCoverSettingsControl>();
-        services.AddComponent<MediaProgressComponent, MediaProgressSettingsControl>();
+        services.AddComponent<MediaComponent, GeneratedComponentSettingsControl>();
+        services.AddComponent<MediaTextComponent, GeneratedComponentSettingsControl>();
+        services.AddComponent<MediaControllerComponent, GeneratedComponentSettingsControl>();
+        services.AddComponent<MediaCoverComponent, GeneratedComponentSettingsControl>();
+        services.AddComponent<MediaProgressComponent, GeneratedComponentSettingsControl>();
         services.AddSingleton<IRulesetService, RulesetService>();
         services.AddRule<CurrentWeatherRuleSettings, CurrentWeatherRuleControl>(BuiltinRules.WeatherId, "当前天气是", "\uE706");
         services.AddRule<RainTimeRuleSettings, RainTimeRuleControl>(BuiltinRules.RainId, "距离降水开始/结束还剩", BuiltinRules.RainIcon);
@@ -279,21 +281,21 @@ public sealed partial class App
         services.AddFeature<HideByRulesFeature, HideByRulesSettingsControl>();
         // Features
         services.AddFeature<LayoutFeature, LayoutSettingsControl>();
-        services.AddFeature<GridLayoutFeature, GridLayoutSettingsControl>();
+        services.AddFeature<GridLayoutFeature>();
         services.AddFeature<TransformFeature, TransformSettingsControl>();
         services.AddFeature<Transform3DFeature, TransformSettingsControl>();
-        services.AddFeature<CameraFeature, CameraSettingsControl>();
+        services.AddFeature<CameraFeature>();
         services.AddFeature<ParallaxFeature, ParallaxSettingsControl>();
         services.AddFeature<Parallax3DFeature, ParallaxSettingsControl>();
-        services.AddFeature<LockScreenAnimationFeature, LockScreenAnimationSettingsControl>();
-        services.AddFeature<BackgroundFeature, BackgroundSettingsControl>();
-        services.AddFeature<BorderFeature, BorderSettingsControl>();
+        services.AddFeature<LockScreenAnimationFeature>();
+        services.AddFeature<BackgroundFeature>();
+        services.AddFeature<BorderFeature>();
         services.AddFeature<StrokeFeature, StrokeSettingsControl>();
         services.AddFeature<ShadowFeature, ShadowSettingsControl>();
         services.AddFeature<OpacityFeature, OpacitySettingsControl>();
-        services.AddFeature<ForegroundFeature, ForegroundSettingsControl>();
-        services.AddFeature<ThemeFeature, ThemeSettingsControl>();
-        services.AddFeature<TextFeature, TextFeatureSettingsControl>();
-        services.AddFeature<FontFeature, FontSettingsControl>();
+        services.AddFeature<ForegroundFeature>();
+        services.AddFeature<ThemeFeature>();
+        services.AddFeature<TextFeature>();
+        services.AddFeature<FontFeature>();
     }
 }

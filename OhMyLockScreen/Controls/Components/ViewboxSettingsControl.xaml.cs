@@ -5,7 +5,6 @@ using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
 using AlignmentX = Windows.UI.Xaml.Media.AlignmentX;
 using AlignmentY = Windows.UI.Xaml.Media.AlignmentY;
-using Stretch = Windows.UI.Xaml.Media.Stretch;
 
 namespace OhMyLockScreen.Controls.Components;
 
@@ -14,30 +13,6 @@ public sealed partial class ViewboxSettingsControl : ViewboxSettingsControlBase
     private bool _loaded;
     private bool _updatingAlignment;
     private ViewboxComponentSettings? _subscribedSettings;
-
-    public int StretchIndex
-    {
-        get => (int)Settings.BaseValues.Stretch;
-        set
-        {
-            if (Enum.IsDefined(typeof(Stretch), value) && (int)Settings.BaseValues.Stretch != value)
-            {
-                Settings.BaseValues.Stretch = (Stretch)value;
-            }
-        }
-    }
-
-    public int StretchDirectionIndex
-    {
-        get => (int)Settings.BaseValues.StretchDirection;
-        set
-        {
-            if (Enum.IsDefined(typeof(StretchDirection), value) && (int)Settings.BaseValues.StretchDirection != value)
-            {
-                Settings.BaseValues.StretchDirection = (StretchDirection)value;
-            }
-        }
-    }
 
     public int AlignmentXIndex => (int)Settings.BaseValues.AlignmentX;
 
@@ -131,8 +106,6 @@ public sealed partial class ViewboxSettingsControl : ViewboxSettingsControlBase
         _updatingAlignment = true;
         try
         {
-            OnPropertyChanged(nameof(StretchIndex));
-            OnPropertyChanged(nameof(StretchDirectionIndex));
             OnPropertyChanged(nameof(AlignmentXIndex));
             OnPropertyChanged(nameof(AlignmentYIndex));
         }
@@ -144,16 +117,6 @@ public sealed partial class ViewboxSettingsControl : ViewboxSettingsControlBase
 
     private void OnSettingsPropertyChanged(object? sender, PropertyChangedEventArgs args)
     {
-        if (string.IsNullOrEmpty(args.PropertyName) || args.PropertyName == nameof(ViewboxComponentSettings.Stretch))
-        {
-            OnPropertyChanged(nameof(StretchIndex));
-        }
-
-        if (string.IsNullOrEmpty(args.PropertyName) || args.PropertyName == nameof(ViewboxComponentSettings.StretchDirection))
-        {
-            OnPropertyChanged(nameof(StretchDirectionIndex));
-        }
-
         if (string.IsNullOrEmpty(args.PropertyName)
             || args.PropertyName is nameof(ViewboxComponentSettings.AlignmentX) or nameof(ViewboxComponentSettings.AlignmentY))
         {

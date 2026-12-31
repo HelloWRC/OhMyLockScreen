@@ -1,0 +1,15 @@
+<UserControl
+    x:Class="OhMyLockScreen.Controls.Components.GeneratedComponentSettingsControl"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:edit="using:OhMyLockScreen.Shared.Controls.Editing">
+    <StackPanel Style="{StaticResource EditorFormStyle}">
+        <edit:PropertyEditor Source="{Binding}" />
+        <TextBlock
+            x:Name="Hint"
+            Visibility="Collapsed"
+            Style="{ThemeResource CaptionTextBlockStyle}"
+            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+            TextWrapping="Wrap" />
+    </StackPanel>
+</UserControl>

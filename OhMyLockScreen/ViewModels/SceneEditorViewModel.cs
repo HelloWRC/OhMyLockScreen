@@ -1367,7 +1367,7 @@ public sealed record CanvasGuideBadge(
 
 public sealed class InspectorSection : ObservableObject, IDisposable
 {
-    private readonly IFeatureContainer? _owner;
+    private IFeatureContainer? _owner;
     private bool _disposed;
 
     public InspectorSection(string title, UserControl? editor, object model, object? settings, IFeatureContainer? owner = null, FeatureInfo? feature = null)
@@ -1394,19 +1394,11 @@ public sealed class InspectorSection : ObservableObject, IDisposable
     public UserControl? Editor
     {
         get;
+        private set => SetProperty(ref field, value);
     }
-    public object Model
-    {
-        get;
-    }
-    public object? Settings
-    {
-        get;
-    }
-    public FeatureInfo? Feature
-    {
-        get;
-    }
+    public object Model { get; private set; }
+    public object? Settings { get; private set; }
+    public FeatureInfo? Feature { get; private set; }
     public bool CanRemove => _owner != null && Feature != null;
     public bool CanExpand => Editor != null;
     public bool IsExpanded
@@ -1430,6 +1422,24 @@ public sealed class InspectorSection : ObservableObject, IDisposable
     {
         get;
     }
+
+    internal void Rebind(object model, object settings, FeatureInfo? feature)
+    {
+        var wasEnabled = IsFeatureEnabled;
+        if (Feature != null) Feature.BaseValues.PropertyChanged -= OnFeaturePropertyChanged;
+        Model = model;
+        Settings = settings;
+        Feature = feature;
+        _owner = feature == null ? null : (IFeatureContainer)model;
+        if (feature != null) feature.BaseValues.PropertyChanged += OnFeaturePropertyChanged;
+
+        OnPropertyChanged(nameof(Model));
+        OnPropertyChanged(nameof(Settings));
+        OnPropertyChanged(nameof(Feature));
+        if (wasEnabled != IsFeatureEnabled) RefreshEnabledState();
+    }
+
+    internal void DetachEditor() => Editor = null;
 
     public void Dispose()
     {
@@ -1457,13 +1467,18 @@ public sealed class InspectorSection : ObservableObject, IDisposable
     {
         if (string.IsNullOrEmpty(args.PropertyName) || args.PropertyName == nameof(FeatureInfo.IsEnabled))
         {
-            IsExpanded = IsFeatureEnabled;
-            OnPropertyChanged(nameof(IsFeatureEnabled));
-            OnPropertyChanged(nameof(EditorOpacity));
-            OnPropertyChanged(nameof(HeaderDecorations));
-            OnPropertyChanged(nameof(ToggleEnabledIcon));
-            OnPropertyChanged(nameof(ToggleEnabledToolTip));
+            RefreshEnabledState();
         }
+    }
+
+    private void RefreshEnabledState()
+    {
+        IsExpanded = IsFeatureEnabled;
+        OnPropertyChanged(nameof(IsFeatureEnabled));
+        OnPropertyChanged(nameof(EditorOpacity));
+        OnPropertyChanged(nameof(HeaderDecorations));
+        OnPropertyChanged(nameof(ToggleEnabledIcon));
+        OnPropertyChanged(nameof(ToggleEnabledToolTip));
     }
 
     private void RemoveFeature()

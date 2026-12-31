@@ -1,3 +1,4 @@
+using OhMyLockScreen.Shared.Controls.Editing;
 using System.Net.Http;
 using System.Runtime.InteropServices.WindowsRuntime;
 using Microsoft.Extensions.DependencyInjection;
@@ -191,6 +192,10 @@ public sealed partial class App : Application
             services.AddSingleton<IComponentsService, ComponentsService>();
             services.AddSingleton(TimeProvider.System);
             services.AddSingleton<FontCatalogService>();
+            services.AddSingleton<IEditorFontCatalog>(provider => provider.GetRequiredService<FontCatalogService>());
+            services.AddPropertyEditorTemplate<PreviewValue>("preview.value", "PreviewValueTemplate");
+            services.AddPropertyEditorTemplate<string>("preview.text", "PreviewValueTemplate");
+            services.AddPropertyEditorTemplate<string>("preview.lifecycle", "LifecycleEditorTemplate");
             services.AddSingleton(mediaSource);
             services.AddSingleton<IMediaSessionSource>(mediaSource);
             services.AddSingleton<MediaStateService>();
@@ -208,27 +213,44 @@ public sealed partial class App : Application
                 provider.GetRequiredService<ILogger<WeatherService>>()));
             services.AddSingleton<IWeatherService>(provider => provider.GetRequiredService<WeatherService>());
             services.AddWeatherIconTemplate(WeatherIconIds.Lucide, "Lucide（默认）", "LucideWeatherIconTemplate");
-            services.AddFeature<BackgroundFeature, BackgroundSettingsControl>();
-            services.AddFeature<BorderFeature, BorderSettingsControl>();
-            services.AddFeature<TextFeature, TextFeatureSettingsControl>();
-            services.AddFeature<FontFeature, FontSettingsControl>();
-            services.AddFeature<ForegroundFeature, ForegroundSettingsControl>();
+            services.AddFeature<BackgroundFeature>();
+            services.AddFeature<BorderFeature>();
+            services.AddFeature<TextFeature>();
+            services.AddFeature<FontFeature>();
+            services.AddFeature<ForegroundFeature>();
             services.AddFeature<ShadowFeature, ShadowSettingsControl>();
-            services.AddFeature<ThemeFeature, ThemeSettingsControl>();
+            services.AddFeature<ThemeFeature>();
             services.AddFeature<LayoutFeature>();
             services.AddFeature<GridLayoutFeature>();
-            services.AddComponent<TextComponent>();
-            services.AddComponent<ClockComponent>();
-            services.AddComponent<DateComponent>();
-            services.AddComponent<ContainerComponent>();
-            services.AddComponent<MediaComponent, MediaSettingsControl>();
-            services.AddComponent<MediaTextComponent, MediaTextSettingsControl>();
-            services.AddComponent<MediaControllerComponent, MediaControllerSettingsControl>();
-            services.AddComponent<MediaCoverComponent, MediaCoverSettingsControl>();
-            services.AddComponent<MediaProgressComponent, MediaProgressSettingsControl>();
-            services.AddComponent<WeatherComponent>();
-            services.AddComponent<SystemStatusComponent, SystemStatusSettingsControl>();
+            services.AddComponent<TextComponent, GeneratedComponentSettingsControl>();
+            services.AddComponent<ClockComponent, ClockSettingsControl>();
+            services.AddComponent<DateComponent, DateSettingsControl>();
+            services.AddComponent<CountdownComponent, CountdownSettingsControl>();
+            services.AddComponent<WeatherComponent, GeneratedComponentSettingsControl>();
+            services.AddComponent<SystemStatusComponent, GeneratedComponentSettingsControl>();
+            services.AddComponent<AudioSpectrumComponent, GeneratedComponentSettingsControl>();
+            services.AddComponent<VideoComponent, VideoSettingsControl>();
+            services.AddComponent<WebView2Component, WebView2SettingsControl>();
+            services.AddComponent<ContainerComponent, ContainerSettingsControl>();
+            services.AddComponent<ViewboxComponent, ViewboxSettingsControl>();
+            services.AddComponent<MediaComponent, GeneratedComponentSettingsControl>();
+            services.AddComponent<MediaTextComponent, GeneratedComponentSettingsControl>();
+            services.AddComponent<MediaControllerComponent, GeneratedComponentSettingsControl>();
+            services.AddComponent<MediaCoverComponent, GeneratedComponentSettingsControl>();
+            services.AddComponent<MediaProgressComponent, GeneratedComponentSettingsControl>();
+            services.AddSingleton(new OhMyLockScreen.Services.WebView.WebPackageCacheService(
+                Path.Combine(ApplicationData.Current.TemporaryFolder.Path, "component-preview")));
         }).Build();
+        if (args.Arguments == "component-editors")
+        {
+            LaunchComponentEditors();
+            return;
+        }
+        if (args.Arguments == "property-editor")
+        {
+            LaunchPropertyPreview();
+            return;
+        }
         if (args.Arguments == "theme")
         {
             LaunchThemePreview();
@@ -244,7 +266,11 @@ public sealed partial class App : Application
         var root = new StackPanel { Background = new SolidColorBrush(Colors.Black), Spacing = 16 };
         root.Children.Add(_status);
         root.Children.Add(_presenter);
-        root.Loaded += async (_, _) => await VerifyAsync(root);
+        root.Loaded += async (_, _) =>
+        {
+            await VerifyAsync(root);
+            if (args.Arguments == "features") Exit();
+        };
         Window.Current.Content = root;
         Window.Current.Activate();
     }
@@ -373,30 +399,44 @@ public sealed partial class App : Application
         var brush = new SolidColorBrush(Colors.Black) { Opacity = 0.25 };
         feature.Settings.Background = brush;
 
-        var editor = (BackgroundSettingsControl)features.CreateSettingsControl(info)!;
-        var brushEditor = (BrushEditControl)editor.Content;
-        var opacity = (Microsoft.UI.Xaml.Controls.NumberBox)brushEditor.FindName("OpacityInput");
-        Check(ReferenceEquals(brushEditor.Brush, brush) && double.IsNaN(opacity.Value),
+        var generated = features.CreateSettingsControl(info)!;
+        root.Children.Add(generated);
+        await Task.Delay(150);
+        var generatedBrush = FindDropVisual<BrushEditControl>(generated)!;
+        Check(ReferenceEquals(generatedBrush.Brush, brush) && !generatedBrush.IsPopupInitialized,
+            "Generated background binds its brush without constructing popup content");
+        root.Children.Remove(generated);
+
+        var brushEditor = (BrushEditControl)((DataTemplate)Resources["BrushLoadFixture"]).LoadContent();
+        brushEditor.DataContext = feature.Settings.BaseValues;
+        var editor = brushEditor;
+        Check(ReferenceEquals(brushEditor.Brush, brush) && !brushEditor.IsPopupInitialized,
             "The XAML-created background editor binds the brush before initializing its input");
 
         var replacement = new AcrylicBrush { TintColor = Colors.Red, TintOpacity = 0.1, Opacity = 0.75 };
         brushEditor.Loaded += ReplaceBrushOnFirstLoad;
         root.Children.Add(editor);
         await Task.Delay(100);
+        var summary = (TextBlock)brushEditor.FindName("SummaryText");
+        Check(!brushEditor.IsPopupInitialized && summary.Text == "亚克力",
+            "Brush replacement updates the collapsed trigger without creating the popup");
+        var triggerButton = (Button)brushEditor.FindName("TriggerButton");
+        ((IInvokeProvider)new ButtonAutomationPeer(triggerButton).GetPattern(PatternInterface.Invoke)).Invoke();
+        await Task.Delay(150);
+        Check(brushEditor.IsPopupInitialized && brushEditor.IsEditorOpen, "First open realizes the deferred popup");
+        var opacity = (Microsoft.UI.Xaml.Controls.NumberBox)brushEditor.FindName("OpacityInput");
         var picker = (Microsoft.UI.Xaml.Controls.ColorPicker)brushEditor.FindName("Picker");
         var selector = (CommunityToolkit.WinUI.Controls.Segmented)brushEditor.FindName("TypeSelector");
         Check(ReferenceEquals(feature.Settings.Background, replacement) && selector.SelectedIndex == 5
             && picker.Visibility == Visibility.Visible && picker.Color == Colors.Red
-            && opacity.Value == 0.75 && opacity.Text.Contains('%'),
-            "The inspector displays the latest bound brush after its native controls load");
+            && opacity.Value == 0.75,
+            $"The inspector displays the latest bound brush after its native controls load (index={selector.SelectedIndex}, color={picker.Color}, opacity={opacity.Value}, text={opacity.Text})");
         Check(FrameworkElementAutomationPeer.CreatePeerForElement(selector) is SelectorAutomationPeer peer
             && peer.GetPattern(PatternInterface.Selection) is ISelectionProvider,
             "The brush type selector exposes a native SelectorAutomationPeer for UI Automation");
-        var triggerButton = (Button)brushEditor.FindName("TriggerButton");
         var editorPopup = (Windows.UI.Xaml.Controls.Primitives.Popup)brushEditor.FindName("EditorPopup");
-        ((IInvokeProvider)new ButtonAutomationPeer(triggerButton).GetPattern(PatternInterface.Invoke)).Invoke();
-        await Task.Delay(150);
         Check(editorPopup.IsOpen
+            && opacity.Text.Contains('%')
             && selector.ItemsPanelRoot is CommunityToolkit.WinUI.Controls.EqualPanel { HorizontalAlignment: HorizontalAlignment.Stretch }
             && selector.ActualWidth >= 300,
             "Opening the brush editor popup preserves stretched EqualPanel layout");
@@ -409,7 +449,7 @@ public sealed partial class App : Application
         {
             brushEditor.Loaded -= ReplaceBrushOnFirstLoad;
             feature.Settings.Background = replacement;
-            Check(double.IsNaN(opacity.Value), "A binding change during Loaded does not update partially loaded inputs");
+            Check(!brushEditor.IsPopupInitialized, "A binding change during Loaded does not realize the popup");
         }
 
         root.Children.Remove(editor);
@@ -417,8 +457,12 @@ public sealed partial class App : Application
         feature.Settings.Background = new SolidColorBrush(Colors.White) { Opacity = 0.5 };
         root.Children.Add(editor);
         await Task.Delay(100);
-        Check(ReferenceEquals(brushEditor.Brush, feature.Settings.Background) && opacity.Value == 0.5,
-            "The background editor displays the current brush when reloaded");
+        brushEditor.OpenEditor();
+        await Task.Delay(100);
+        Check(ReferenceEquals(brushEditor.Brush, feature.Settings.Background) && opacity.Value == 0.5 &&
+            ReferenceEquals(picker, brushEditor.FindName("Picker")) && picker.Color == Colors.White,
+            "Reopening reuses the popup and displays the latest brush after reload");
+        brushEditor.CloseEditor();
         root.Children.Remove(editor);
     }
 
@@ -437,7 +481,7 @@ public sealed partial class App : Application
             "Attaching BorderFeature acquires the shared decoration border");
         Check(border!.BorderThickness.Equals(new Thickness(1)), "The native default border is one unit thick");
 
-        var editor = (BorderSettingsControl)service.CreateSettingsControl(info)!;
+        var editor = service.CreateSettingsControl(info)!;
         editor.Width = 325;
         editor.TargetElement = border;
             var scroll = new ScrollViewer { Content = editor, MaxHeight = 680 };
@@ -445,13 +489,13 @@ public sealed partial class App : Application
             root.UpdateLayout();
             await Task.Delay(150);
 
-            var inputs = Descendants(editor).OfType<Microsoft.UI.Xaml.Controls.NumberBox>()
+            var inputs = Descendants(editor).OfType<DraggableNumberBox>()
                 .Where(input => AutomationProperties.GetName(input) is var name
-                    && (name.EndsWith("框线粗细") || name.EndsWith("圆角半径") || name.EndsWith("内边距")))
+                    && (name.EndsWith("边框粗细") || name.EndsWith("圆角") || name.EndsWith("内边距")))
                 .ToDictionary(AutomationProperties.GetName);
             Check(inputs.Count == 12, "The native editor presents all twelve named geometry inputs");
-            string[] names = ["左框线粗细", "上框线粗细", "右框线粗细", "下框线粗细",
-                "左上圆角半径", "右上圆角半径", "右下圆角半径", "左下圆角半径",
+            string[] names = ["左边框粗细", "上边框粗细", "右边框粗细", "下边框粗细",
+                "左上圆角", "右上圆角", "右下圆角", "左下圆角",
                 "左内边距", "上内边距", "右内边距", "下内边距"];
             for (var index = 0; index < names.Length; index++)
             {
@@ -463,11 +507,11 @@ public sealed partial class App : Application
                 && border.Padding.Equals(new Thickness(10.5, 11.5, 12.5, 13.5)),
                 "All native NumberBox bindings preserve asymmetric border geometry");
             settings.BorderThickness = new Thickness(10, 11, 12, 13);
-            Check(inputs["左框线粗细"].Value == 10 && inputs["下框线粗细"].Value == 13,
+            Check(inputs["左边框粗细"].Value == 10 && inputs["下边框粗细"].Value == 13,
                 "External geometry changes refresh the native editor fields");
-            inputs["左框线粗细"].Value = double.NaN;
+            inputs["左边框粗细"].Value = double.NaN;
             Check(settings.BorderThickness.Left == 10, "Clearing a native NumberBox preserves the saved value");
-            inputs["左框线粗细"].Value = 10;
+            inputs["左边框粗细"].Value = 10;
 
             settings.BorderBrush = new SolidColorBrush(Colors.Yellow);
             var image = await RenderAsync();

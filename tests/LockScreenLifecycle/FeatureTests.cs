@@ -1,5 +1,9 @@
 using Microsoft.Extensions.DependencyInjection;
 using OhMyLockScreen;
+using OhMyLockScreen.Models.Features.Appearance;
+using OhMyLockScreen.Models.Features.Layout;
+using OhMyLockScreen.Services.Features.Appearance;
+using OhMyLockScreen.Shared.Controls.Editing;
 using OhMyLockScreen.Services.FeatureHost;
 using OhMyLockScreen.Shared;
 using OhMyLockScreen.Shared.Abstractions.Controls;
@@ -18,6 +22,35 @@ internal static class FeatureTests
 {
     internal static void Run(Action<string, Action> run)
     {
+        run("Managed features default to generated settings without overriding specialized controls", () =>
+        {
+            var services = new ServiceCollection();
+            services.AddLogging();
+            services.AddSingleton<IFeatureService, FeatureService>();
+            services.AddFeature<OpacityFeature>();
+            using var provider = services.BuildServiceProvider();
+            var settings = new OpacityFeatureSettings();
+            var info = new FeatureInfo { Id = OpacityFeature.Id, Settings = settings };
+            var control = provider.GetRequiredService<IFeatureService>().CreateSettingsControl(info);
+            Check(control is GeneratedFeatureSettingsControl && ReferenceEquals(control.DataContext, settings),
+                "Automatic feature editing lost the original settings instance.");
+            var rows = EditorField.Enumerate(typeof(Transform3DFeatureSettings)).ToArray();
+            Check(rows.Any(item => item.Property.Name == "TranslateX") && rows.Any(item => item.Property.Name == "TranslateZ"),
+                "Automatic editing omitted inherited properties.");
+        });
+        run("Editor templates cannot replace built-ins, another registration or a duplicate id", () =>
+        {
+            var services = new ServiceCollection();
+            services.AddPropertyEditorTemplate<string>("text.alt", "TextAlternative");
+            services.AddPropertyEditorTemplate<ProbeSettings>("probe", "First");
+            services.AddPropertyEditorTemplate<ProbeSettings>("probe.alt", "Second");
+            Throws<ArgumentException>(() => services.AddPropertyEditorTemplate<string>("probe", "Duplicate"));
+            Throws<ArgumentException>(() => services.AddPropertyEditorTemplate<string>(PropertyEditorTemplates.Text, "Duplicate"));
+            using var provider = services.BuildServiceProvider();
+            var templates = provider.GetServices<PropertyEditorTemplates.Registration>().ToArray();
+            Check(templates.Length == 3 && templates.Single(item => item.IsDefault).Id == "probe",
+                "Template registration changed an existing type default.");
+        });
         run("Feature registration rejects invalid types and metadata without partial registration", () =>
         {
             var services = new ServiceCollection();

@@ -90,12 +90,9 @@ public sealed partial class TimeZoneSettingsControl : UserControl, INotifyProper
         control.OnPropertyChanged(nameof(SelectedTimeZoneId));
     }
 
-    private bool? ToNullable(bool value) => value;
-
-    private void SetUseCustomTimeZone(bool? value) => UseCustomTimeZone = value == true;
-
-    private void OnUseCustomTimeZoneChecked(object sender, RoutedEventArgs args)
+    private void OnUseCustomTimeZoneToggled(object sender, RoutedEventArgs args)
     {
+        if (sender is not ToggleSwitch { IsOn: true }) return;
         if (string.IsNullOrWhiteSpace(TimeZoneId))
         {
             TimeZoneId = TimeZoneInfo.Local.Id;

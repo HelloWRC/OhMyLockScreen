@@ -2,7 +2,6 @@ using System.ComponentModel;
 using OhMyLockScreen.Models.Scene;
 using OhMyLockScreen.Services.Scene;
 using Windows.UI.Xaml;
-using Stretch = Windows.UI.Xaml.Media.Stretch;
 
 namespace OhMyLockScreen.Controls.Components;
 
@@ -16,15 +15,13 @@ public sealed partial class VideoSettingsControl : VideoSettingsControlBase
         VideoPicker.FileTypes = SceneMediaImport.VideoExtensions;
     }
 
-    public int StretchIndex
+    protected override void OnSettingsChanged()
     {
-        get => (int)Settings.BaseValues.Stretch;
-        set
+        VideoPicker.InvalidateSelection();
+        if (IsLoaded)
         {
-            if (Enum.IsDefined(typeof(Stretch), value) && (int)Settings.BaseValues.Stretch != value)
-            {
-                Settings.BaseValues.Stretch = (Stretch)value;
-            }
+            ObserveSettings(Settings);
+            SyncFromSettings();
         }
     }
 
@@ -61,11 +58,6 @@ public sealed partial class VideoSettingsControl : VideoSettingsControlBase
 
     private void OnSettingsPropertyChanged(object? sender, PropertyChangedEventArgs args)
     {
-        if (string.IsNullOrEmpty(args.PropertyName) || args.PropertyName == nameof(VideoComponentSettings.Stretch))
-        {
-            OnPropertyChanged(nameof(StretchIndex));
-        }
-
         if (string.IsNullOrEmpty(args.PropertyName)
             || args.PropertyName is nameof(VideoComponentSettings.BlobId) or nameof(VideoComponentSettings.FileName))
         {
@@ -75,7 +67,6 @@ public sealed partial class VideoSettingsControl : VideoSettingsControlBase
 
     private void SyncFromSettings()
     {
-        OnPropertyChanged(nameof(StretchIndex));
         ClearError();
         UpdateVideoStatus();
     }

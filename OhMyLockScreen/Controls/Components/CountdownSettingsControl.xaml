@@ -2,185 +2,152 @@
     x:Class="OhMyLockScreen.Controls.Components.CountdownSettingsControl"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:edit="using:OhMyLockScreen.Shared.Controls.Editing"
     xmlns:local="using:OhMyLockScreen.Controls.Components"
-    xmlns:muxc="using:Microsoft.UI.Xaml.Controls"
     xmlns:ui="using:OhMyLockScreen.Shared.Controls.UI">
-    <StackPanel Style="{StaticResource EditorFormStyle}">
-        <TextBox
-            Header="事件名称"
-            Text="{x:Bind Settings.BaseValues.EventName, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
-        <ComboBox
-            Header="倒计时来源"
-            HorizontalAlignment="Stretch"
-            SelectedIndex="{x:Bind Settings.BaseValues.Source, Mode=TwoWay, Converter={StaticResource EnumIndexConverter}}">
-            <ComboBoxItem Content="固定时间" />
-            <ComboBoxItem Content="周期" />
-            <ComboBoxItem Content="今天" />
-            <ComboBoxItem Content="本周" />
-        </ComboBox>
+    <edit:PropertySection Source="{x:Bind Settings, Mode=OneWay}">
+        <StackPanel Style="{StaticResource EditorFormStyle}" Spacing="4">
+            <edit:PropertyEditorRow PropertyName="EventName" />
+            <edit:PropertyEditorRow PropertyName="Source" />
 
-        <StackPanel Spacing="8" Visibility="{x:Bind IsFixed(Settings.BaseValues.Source), Mode=OneWay}">
-            <CalendarDatePicker
-                Header="开始时间"
-                HorizontalAlignment="Stretch"
-                Date="{x:Bind DatePart(Settings.BaseValues.StartTime), Mode=TwoWay, BindBack=SetStartDate}" />
-            <TimePicker
-                HorizontalAlignment="Stretch"
-                ClockIdentifier="24HourClock"
-                AutomationProperties.Name="开始时刻"
-                Time="{x:Bind TimePart(Settings.BaseValues.StartTime), Mode=TwoWay, BindBack=SetStartTime}" />
-            <CalendarDatePicker
-                Header="结束时间"
-                HorizontalAlignment="Stretch"
-                Date="{x:Bind DatePart(Settings.BaseValues.EndTime), Mode=TwoWay, BindBack=SetEndDate}" />
-            <TimePicker
-                HorizontalAlignment="Stretch"
-                ClockIdentifier="24HourClock"
-                AutomationProperties.Name="结束时刻"
-                Time="{x:Bind TimePart(Settings.BaseValues.EndTime), Mode=TwoWay, BindBack=SetEndTime}" />
+            <StackPanel Spacing="8" Visibility="{x:Bind IsFixed(Settings.BaseValues.Source), Mode=OneWay}">
+                <CalendarDatePicker
+                    Header="开始时间"
+                    HorizontalAlignment="Stretch"
+                    Date="{x:Bind DatePart(Settings.BaseValues.StartTime), Mode=TwoWay, BindBack=SetStartDate}" />
+                <TimePicker
+                    HorizontalAlignment="Stretch"
+                    ClockIdentifier="24HourClock"
+                    AutomationProperties.Name="开始时刻"
+                    Time="{x:Bind TimePart(Settings.BaseValues.StartTime), Mode=TwoWay, BindBack=SetStartTime}" />
+                <CalendarDatePicker
+                    Header="结束时间"
+                    HorizontalAlignment="Stretch"
+                    Date="{x:Bind DatePart(Settings.BaseValues.EndTime), Mode=TwoWay, BindBack=SetEndDate}" />
+                <TimePicker
+                    HorizontalAlignment="Stretch"
+                    ClockIdentifier="24HourClock"
+                    AutomationProperties.Name="结束时刻"
+                    Time="{x:Bind TimePart(Settings.BaseValues.EndTime), Mode=TwoWay, BindBack=SetEndTime}" />
+            </StackPanel>
+
+            <StackPanel Spacing="8" Visibility="{x:Bind IsCycle(Settings.BaseValues.Source), Mode=OneWay}">
+                <CalendarDatePicker
+                    Header="周期起点"
+                    HorizontalAlignment="Stretch"
+                    Date="{x:Bind DatePart(Settings.BaseValues.CycleStartTime), Mode=TwoWay, BindBack=SetCycleDate}" />
+                <TimePicker
+                    HorizontalAlignment="Stretch"
+                    ClockIdentifier="24HourClock"
+                    AutomationProperties.Name="周期开始时刻"
+                    Time="{x:Bind TimePart(Settings.BaseValues.CycleStartTime), Mode=TwoWay, BindBack=SetCycleTime}" />
+                <edit:PropertyEditorRow PropertyName="AdvancedCycleTiming" />
+                <edit:PropertyEditorRow PropertyName="CycleBeforeDuration">
+                    <edit:PropertyEditorRow.Editor>
+                        <TextBox
+                            x:Name="BeforeDuration"
+                            MinWidth="0"
+                            AutomationProperties.Name="周期前时长"
+                            Text="{x:Bind DurationText(Settings.BaseValues.CycleBeforeDuration), Mode=OneWay}"
+                            LostFocus="OnDurationLostFocus" />
+                    </edit:PropertyEditorRow.Editor>
+                </edit:PropertyEditorRow>
+                <edit:PropertyEditorRow PropertyName="CycleDuration">
+                    <edit:PropertyEditorRow.Editor>
+                        <TextBox
+                            x:Name="Duration"
+                            MinWidth="0"
+                            AutomationProperties.Name="计时时长"
+                            Text="{x:Bind DurationText(Settings.BaseValues.CycleDuration), Mode=OneWay}"
+                            LostFocus="OnDurationLostFocus" />
+                    </edit:PropertyEditorRow.Editor>
+                </edit:PropertyEditorRow>
+                <edit:PropertyEditorRow PropertyName="CycleAfterDuration">
+                    <edit:PropertyEditorRow.Editor>
+                        <TextBox
+                            x:Name="AfterDuration"
+                            MinWidth="0"
+                            AutomationProperties.Name="周期后时长"
+                            Text="{x:Bind DurationText(Settings.BaseValues.CycleAfterDuration), Mode=OneWay}"
+                            LostFocus="OnDurationLostFocus" />
+                    </edit:PropertyEditorRow.Editor>
+                </edit:PropertyEditorRow>
+                <TextBlock
+                    Text="时长格式为 [天.]时:分:秒，例如 1.02:30:00。"
+                    TextWrapping="Wrap"
+                    Style="{ThemeResource CaptionTextBlockStyle}"
+                    Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                <edit:PropertyEditorRow PropertyName="LimitCycles" />
+                <edit:PropertyEditorRow PropertyName="CycleCount" />
+            </StackPanel>
+            <edit:PropertyEditorRow PropertyName="WeekStart" />
+
+            <Rectangle
+                Height="1"
+                Margin="0,4"
+                Fill="{ThemeResource DividerStrokeColorDefaultBrush}" />
+
+            <Grid>
+                <TextBlock Text="显示格式" FontWeight="SemiBold" VerticalAlignment="Center" />
+                <Button
+                    HorizontalAlignment="Right"
+                    Style="{StaticResource EditorTransparentIconButtonStyle}"
+                    AutomationProperties.Name="格式变量说明"
+                    ToolTipService.ToolTip="格式变量说明">
+                    <SymbolIcon Symbol="Help" />
+                    <Button.Flyout>
+                        <Flyout>
+                            <StackPanel Spacing="8">
+                                <TextBlock Text="格式变量" Style="{ThemeResource BodyStrongTextBlockStyle}" />
+                                <TextBlock Text="单位依次为天、小时、分钟、秒、毫秒" />
+                                <TextBlock Text="%D %H %M %S %X　总量，向上取整" />
+                                <TextBlock Text="%d %h %m %s %x　相应时间分量" />
+                                <TextBlock Text="%P 已过百分比，%p 保留两位小数" />
+                                <TextBlock Text="%L 剩余百分比" />
+                                <TextBlock Text="示例　%d天 %h:%m:%s" IsTextSelectionEnabled="True" />
+                            </StackPanel>
+                        </Flyout>
+                    </Button.Flyout>
+                </Button>
+            </Grid>
+            <edit:PropertyEditorRow PropertyName="Compact" />
+            <edit:PropertyEditorRow PropertyName="Multiline" />
+            <edit:PropertyEditorRow PropertyName="Connector" />
+            <edit:PropertyEditorRow PropertyName="Format" />
+            <edit:PropertyEditorRow PropertyName="ProgressMode" />
+            <edit:PropertyEditorRow PropertyName="InvertProgress" />
+            <local:CountdownTextStyleSettingsControl
+                x:Name="EventNameTextStyleControl"
+                Label="事件名"
+                IsCustomizing="{x:Bind Settings.BaseValues.CustomizeEventNameText, Mode=TwoWay}"
+                FontSizeValue="{x:Bind Settings.BaseValues.EventNameFontSize, Mode=TwoWay}"
+                IsBold="{x:Bind Settings.BaseValues.IsEventNameBold, Mode=TwoWay}"
+                IsEmphasized="{x:Bind Settings.BaseValues.EmphasizeEventName, Mode=TwoWay}" />
+            <local:CountdownTextStyleSettingsControl
+                x:Name="CountdownTextStyleControl"
+                Label="倒计时文本"
+                IsCustomizing="{x:Bind Settings.BaseValues.CustomizeCountdownText, Mode=TwoWay}"
+                FontSizeValue="{x:Bind Settings.BaseValues.EffectiveCountdownFontSize, Mode=TwoWay}"
+                IsBold="{x:Bind Settings.BaseValues.IsCountdownBold, Mode=TwoWay}"
+                IsEmphasized="{x:Bind Settings.BaseValues.EmphasizeCountdown, Mode=TwoWay}" />
+            <local:CountdownTextStyleSettingsControl
+                x:Name="ConnectorsTextStyleControl"
+                Label="连接词"
+                Visibility="{x:Bind ConnectorVisibility(Settings.BaseValues.Compact), Mode=OneWay}"
+                IsCustomizing="{x:Bind Settings.BaseValues.CustomizeConnectorsText, Mode=TwoWay}"
+                FontSizeValue="{x:Bind Settings.BaseValues.ConnectorsFontSize, Mode=TwoWay}"
+                IsBold="{x:Bind Settings.BaseValues.IsConnectorsBold, Mode=TwoWay}"
+                IsEmphasized="{x:Bind Settings.BaseValues.EmphasizeConnectors, Mode=TwoWay}" />
+
+            <edit:PropertyEditorRow PropertyName="AccentBrush">
+                <edit:PropertyEditorRow.Editor>
+                    <ui:BrushEditControl
+                        FontSize="12"
+                        BlobUriConverter="{x:Bind BlobUriConverter, Mode=OneWay}"
+                        Brush="{x:Bind Settings.BaseValues.AccentBrush, Mode=TwoWay}" />
+                </edit:PropertyEditorRow.Editor>
+            </edit:PropertyEditorRow>
+            <edit:PropertyEditorRow PropertyName="EmphasizeProgress" />
         </StackPanel>
-
-        <StackPanel Spacing="8" Visibility="{x:Bind IsCycle(Settings.BaseValues.Source), Mode=OneWay}">
-            <CalendarDatePicker
-                Header="周期起点"
-                HorizontalAlignment="Stretch"
-                Date="{x:Bind DatePart(Settings.BaseValues.CycleStartTime), Mode=TwoWay, BindBack=SetCycleDate}" />
-            <TimePicker
-                HorizontalAlignment="Stretch"
-                ClockIdentifier="24HourClock"
-                AutomationProperties.Name="周期开始时刻"
-                Time="{x:Bind TimePart(Settings.BaseValues.CycleStartTime), Mode=TwoWay, BindBack=SetCycleTime}" />
-            <CheckBox Content="高级计时" IsChecked="{x:Bind Settings.BaseValues.AdvancedCycleTiming, Mode=TwoWay}" />
-            <TextBox
-                x:Name="BeforeDuration"
-                Header="周期前时长"
-                Visibility="{x:Bind Settings.BaseValues.AdvancedCycleTiming, Mode=OneWay}"
-                Text="{x:Bind DurationText(Settings.BaseValues.CycleBeforeDuration), Mode=OneWay}"
-                LostFocus="OnDurationLostFocus" />
-            <TextBox
-                x:Name="Duration"
-                Header="计时时长"
-                Text="{x:Bind DurationText(Settings.BaseValues.CycleDuration), Mode=OneWay}"
-                LostFocus="OnDurationLostFocus" />
-            <TextBox
-                x:Name="AfterDuration"
-                Header="周期后时长"
-                Visibility="{x:Bind Settings.BaseValues.AdvancedCycleTiming, Mode=OneWay}"
-                Text="{x:Bind DurationText(Settings.BaseValues.CycleAfterDuration), Mode=OneWay}"
-                LostFocus="OnDurationLostFocus" />
-            <TextBlock
-                Text="时长格式为 [天.]时:分:秒，例如 1.02:30:00。"
-                TextWrapping="Wrap"
-                Style="{ThemeResource CaptionTextBlockStyle}"
-                Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-            <CheckBox Content="限制周期次数" IsChecked="{x:Bind Settings.BaseValues.LimitCycles, Mode=TwoWay}" />
-            <muxc:NumberBox
-                Header="周期次数"
-                Style="{StaticResource EditorNumberStyle}"
-                Minimum="1"
-                Maximum="33550336"
-                Visibility="{x:Bind Settings.BaseValues.LimitCycles, Mode=OneWay}"
-                DataContext="{x:Bind Settings.BaseValues, Mode=OneWay}"
-                Value="{Binding CycleCount, Mode=TwoWay, Converter={StaticResource FiniteNumberConverter}}" />
-        </StackPanel>
-
-        <ComboBox
-            Header="每周的第一天"
-            HorizontalAlignment="Stretch"
-            Visibility="{x:Bind IsWeek(Settings.BaseValues.Source), Mode=OneWay}"
-            SelectedIndex="{x:Bind Settings.BaseValues.WeekStart, Mode=TwoWay, Converter={StaticResource EnumIndexConverter}}">
-            <ComboBoxItem Content="星期日" />
-            <ComboBoxItem Content="星期一" />
-            <ComboBoxItem Content="星期二" />
-            <ComboBoxItem Content="星期三" />
-            <ComboBoxItem Content="星期四" />
-            <ComboBoxItem Content="星期五" />
-            <ComboBoxItem Content="星期六" />
-        </ComboBox>
-
-        <Rectangle
-            Height="1"
-            Margin="0,4"
-            Fill="{ThemeResource DividerStrokeColorDefaultBrush}" />
-
-        <CheckBox Content="紧凑模式" IsChecked="{x:Bind Settings.BaseValues.Compact, Mode=TwoWay}" />
-        <CheckBox Content="多行显示" IsChecked="{x:Bind Settings.BaseValues.Multiline, Mode=TwoWay}" />
-        <TextBox
-            Header="连接词"
-            Visibility="{x:Bind ConnectorVisibility(Settings.BaseValues.Compact), Mode=OneWay}"
-            Text="{x:Bind Settings.BaseValues.Connector, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
-        <Grid ColumnSpacing="4">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="Auto" />
-            </Grid.ColumnDefinitions>
-            <TextBox
-                Header="倒计时格式"
-                Text="{x:Bind Settings.BaseValues.Format, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
-            <Button
-                Grid.Column="1"
-                VerticalAlignment="Bottom"
-                Style="{StaticResource EditorTransparentIconButtonStyle}"
-                AutomationProperties.Name="格式变量说明"
-                ToolTipService.ToolTip="格式变量说明">
-                <SymbolIcon Symbol="Help" />
-                <Button.Flyout>
-                    <Flyout>
-                        <StackPanel Spacing="8">
-                            <TextBlock Text="格式变量" Style="{ThemeResource BodyStrongTextBlockStyle}" />
-                            <TextBlock Text="单位依次为天、小时、分钟、秒、毫秒" />
-                            <TextBlock Text="%D %H %M %S %X　总量，向上取整" />
-                            <TextBlock Text="%d %h %m %s %x　相应时间分量" />
-                            <TextBlock Text="%P 已过百分比，%p 保留两位小数" />
-                            <TextBlock Text="%L 剩余百分比" />
-                            <TextBlock Text="示例　%d天 %h:%m:%s" IsTextSelectionEnabled="True" />
-                        </StackPanel>
-                    </Flyout>
-                </Button.Flyout>
-            </Button>
-        </Grid>
-        <ComboBox
-            Header="进度显示"
-            HorizontalAlignment="Stretch"
-            SelectedIndex="{x:Bind Settings.BaseValues.ProgressMode, Mode=TwoWay, Converter={StaticResource EnumIndexConverter}}">
-            <ComboBoxItem Content="进度条" />
-            <ComboBoxItem Content="进度环" />
-            <ComboBoxItem Content="无" />
-        </ComboBox>
-        <CheckBox
-            Content="反转进度"
-            Visibility="{x:Bind HasProgress(Settings.BaseValues.ProgressMode), Mode=OneWay}"
-            IsChecked="{x:Bind Settings.BaseValues.InvertProgress, Mode=TwoWay}" />
-        <local:CountdownTextStyleSettingsControl
-            x:Name="EventNameTextStyleControl"
-            Label="事件名"
-            IsCustomizing="{x:Bind Settings.BaseValues.CustomizeEventNameText, Mode=TwoWay}"
-            FontSizeValue="{x:Bind Settings.BaseValues.EventNameFontSize, Mode=TwoWay}"
-            IsBold="{x:Bind Settings.BaseValues.IsEventNameBold, Mode=TwoWay}"
-            IsEmphasized="{x:Bind Settings.BaseValues.EmphasizeEventName, Mode=TwoWay}" />
-        <local:CountdownTextStyleSettingsControl
-            x:Name="CountdownTextStyleControl"
-            Label="倒计时文本"
-            IsCustomizing="{x:Bind Settings.BaseValues.CustomizeCountdownText, Mode=TwoWay}"
-            FontSizeValue="{x:Bind Settings.BaseValues.EffectiveCountdownFontSize, Mode=TwoWay}"
-            IsBold="{x:Bind Settings.BaseValues.IsCountdownBold, Mode=TwoWay}"
-            IsEmphasized="{x:Bind Settings.BaseValues.EmphasizeCountdown, Mode=TwoWay}" />
-        <local:CountdownTextStyleSettingsControl
-            x:Name="ConnectorsTextStyleControl"
-            Label="连接词"
-            Visibility="{x:Bind ConnectorVisibility(Settings.BaseValues.Compact), Mode=OneWay}"
-            IsCustomizing="{x:Bind Settings.BaseValues.CustomizeConnectorsText, Mode=TwoWay}"
-            FontSizeValue="{x:Bind Settings.BaseValues.ConnectorsFontSize, Mode=TwoWay}"
-            IsBold="{x:Bind Settings.BaseValues.IsConnectorsBold, Mode=TwoWay}"
-            IsEmphasized="{x:Bind Settings.BaseValues.EmphasizeConnectors, Mode=TwoWay}" />
-
-        <TextBlock Text="强调画刷" />
-        <ui:BrushEditControl
-            BlobUriConverter="{x:Bind BlobUriConverter, Mode=OneWay}"
-            Brush="{x:Bind Settings.BaseValues.AccentBrush, Mode=TwoWay}" />
-        <CheckBox
-            Content="进度使用强调色"
-            Visibility="{x:Bind HasProgress(Settings.BaseValues.ProgressMode), Mode=OneWay}"
-            IsChecked="{x:Bind Settings.BaseValues.EmphasizeProgress, Mode=TwoWay}" />
-    </StackPanel>
+    </edit:PropertySection>
 </local:CountdownSettingsControlBase>

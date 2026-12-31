@@ -28,14 +28,4 @@ public sealed partial class ParallaxSettingsControl : ParallaxSettingsControlBas
             ? Visibility.Visible
             : Visibility.Collapsed;
     }
-
-    private string FormatPointerStrength(double strength)
-    {
-        return $"鼠标视差强度 {strength:0}%";
-    }
-
-    private string FormatAttitudeStrength(double strength)
-    {
-        return $"姿态视差强度 {strength:0}%";
-    }
 }

@@ -1,3 +1,4 @@
+using OhMyLockScreen.Shared.Controls.Editing;
 using System.Net.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -65,10 +66,10 @@ public sealed partial class App
                 services.AddFeature<OpacityFeature, OpacitySettingsControl>();
                 services.AddFeature<ShadowFeature, ShadowSettingsControl>();
                 services.AddFeature<StrokeFeature, StrokeSettingsControl>();
-                services.AddFeature<BorderFeature, BorderSettingsControl>();
-                services.AddFeature<BackgroundFeature, BackgroundSettingsControl>();
-                services.AddFeature<ForegroundFeature, ForegroundSettingsControl>();
-                services.AddFeature<TextFeature, TextFeatureSettingsControl>();
+                services.AddFeature<BorderFeature>();
+                services.AddFeature<BackgroundFeature>();
+                services.AddFeature<ForegroundFeature>();
+                services.AddFeature<TextFeature>();
                 services.AddFeature<LayoutFeature, LayoutSettingsControl>();
                 services.AddFeature<TransformFeature>();
                 services.AddFeature<ParallaxFeature>();
@@ -458,12 +459,12 @@ public sealed partial class App
             control.Width = 320;
             await Task.Delay(150);
 
-            var opacityInput = (Microsoft.UI.Xaml.Controls.NumberBox)control.FindName("OpacityInput");
-            var opacitySlider = (Slider)control.FindName("OpacitySlider");
-            var blendCombo = (ComboBox)control.FindName("BlendModeComboBox");
+            var opacityInput = FindDropVisual<DraggableNumberBox>(control)!;
+            var blendCombo = FindDropVisual<ComboBox>(control)!;
+            var readout = (TextBlock)opacityInput.FindName("Readout");
 
-            Check(blendCombo.Items.Count == 22 && blendCombo.SelectedIndex == 0 && opacitySlider.Value == 100,
-                $"OpacitySettingsControl initialized with all 22 blend modes (count={blendCombo.Items.Count}, index={blendCombo.SelectedIndex}, slider={opacitySlider.Value})");
+            Check(blendCombo.Items.Count == 22 && blendCombo.SelectedIndex == 0 && readout.Text == "100%",
+                $"OpacitySettingsControl initialized with all 22 blend modes (count={blendCombo.Items.Count}, index={blendCombo.SelectedIndex}, readout={readout.Text})");
 
             opacityInput.Value = 0.42;
             blendCombo.SelectedIndex = 7; // Screen
@@ -472,35 +473,35 @@ public sealed partial class App
             var edited = editorInfo.GetSettings<OpacityFeatureSettings>();
             Check(Math.Abs(edited.Opacity - 0.42) < 0.001
                 && edited.BlendMode == OpacityBlendMode.Screen
-                && opacitySlider.Value == 42,
-                $"OpacitySettingsControl edits synchronize to settings and slider (opacity={edited.Opacity}, mode={edited.BlendMode}, slider={opacitySlider.Value})");
+                && readout.Text == "42%",
+                $"OpacitySettingsControl edits synchronize to settings and readout (opacity={edited.Opacity}, mode={edited.BlendMode}, readout={readout.Text})");
 
             var resetButton = (Button)control.FindName("ResetButton");
             ((IInvokeProvider)new ButtonAutomationPeer(resetButton).GetPattern(PatternInterface.Invoke)).Invoke();
             await Task.Delay(100);
             Check(edited.Opacity == 1.0 && edited.BlendMode == OpacityBlendMode.Normal
-                && blendCombo.SelectedIndex == 0 && opacitySlider.Value == 100 && opacityInput.Value == 1.0,
-                $"OpacitySettingsControl reset button restores defaults and UI controls (opacity={edited.Opacity}, mode={edited.BlendMode}, combo={blendCombo.SelectedIndex}, slider={opacitySlider.Value})");
+                && blendCombo.SelectedIndex == 0 && readout.Text == "100%" && opacityInput.Value == 1.0,
+                $"OpacitySettingsControl reset button restores defaults and UI controls (opacity={edited.Opacity}, mode={edited.BlendMode}, combo={blendCombo.SelectedIndex}, readout={readout.Text})");
 
             sceneModel.Features.Add(editorInfo);
             opacityInput.Value = 0.8;
             edited.SetTemporaryValue(OpacityFeatureSettings.OpacityProperty, 0.3);
             await Task.Delay(200);
             var temporary = SampleDip(await CaptureComposedPixelsAsync(captureRoot), captureRoot, 120, 85);
-            Check(NearColor(temporary, 121, 166, 211, 10) && opacityInput.Value == 0.8 && opacitySlider.Value == 80,
+            Check(NearColor(temporary, 121, 166, 211, 10) && opacityInput.Value == 0.8 && readout.Text == "80%",
                 $"Temporary 30% affects the white box while the panel displays 80% (center={temporary})");
 
-            opacitySlider.Value = 60;
+            opacityInput.Value = 0.6;
             await Task.Delay(100);
             var copy = ConfigureFileHelper.CopyObject(editorInfo).GetSettings<OpacityFeatureSettings>();
             Check(edited.Opacity == 0.3 && edited.BaseValues.Opacity == 0.6 && opacityInput.Value == 0.6
                 && copy.Opacity == 0.6 && !copy.HasTemporaryValues,
-                "A slider edit during an override updates the input and the copied feature, leaving the override active");
+                "A number edit during an override updates the input and the copied feature, leaving the override active");
 
             edited.ClearTemporaryValue(OpacityFeatureSettings.OpacityProperty);
             await Task.Delay(200);
             var restored = SampleDip(await CaptureComposedPixelsAsync(captureRoot), captureRoot, 120, 85);
-            Check(NearColor(restored, 179, 204, 230, 10) && edited.Opacity == 0.6 && opacitySlider.Value == 60,
+            Check(NearColor(restored, 179, 204, 230, 10) && edited.Opacity == 0.6 && readout.Text == "60%",
                 $"Clearing the override renders the latest 60% base value (center={restored})");
             windowRoot.Children.Remove(control);
 
@@ -513,8 +514,8 @@ public sealed partial class App
             windowRoot.Children.Add(textPanel);
             windowRoot.Children.Add(layoutPanel);
             await Task.Delay(100);
-            var sizeInput = FindDropVisual<Microsoft.UI.Xaml.Controls.NumberBox>(textPanel)!;
-            var widthInput = FindDropVisual<Microsoft.UI.Xaml.Controls.NumberBox>(layoutPanel)!;
+            var sizeInput = FindDropVisual<DraggableNumberBox>(textPanel)!;
+            var widthInput = FindDropVisual<DraggableNumberBox>(layoutPanel)!;
             Check(sizeInput.Value == 24 && widthInput.Value == 120,
                 $"Text and layout panels read base values (size={sizeInput.Value}, width={widthInput.Value})");
             sizeInput.Value = 28;

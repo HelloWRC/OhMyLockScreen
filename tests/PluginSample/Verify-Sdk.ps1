@@ -119,7 +119,7 @@ function Test-PluginPackage([string] $Id) {
     if (!$xml.Contains("ms-resource://$Id/Files/Week/Themes/Generic.xbf")) {
         throw "资源映射未更新为 $Id。"
     }
-    foreach ($page in 'WeekComponent', 'WeekEditorPanel') {
+    foreach ($page in 'WeekComponent', 'WeekEditorPanel', 'WeekProperties', 'BadgeOpacityEditor') {
         $generated = Get-Content -LiteralPath (Join-Path $obj "$page.g.i.cs") -Raw
         if (!$xml.Contains("ms-resource://$Id/Files/Week/$page.xbf") -or
             !$generated.Contains("ms-appx://$Id/Week/$page.xaml")) {

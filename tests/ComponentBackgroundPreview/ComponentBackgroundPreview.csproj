@@ -38,8 +38,6 @@
     <Compile Include="../../OhMyLockScreen/Services/Features/Layout/GridLayoutFeature.cs" Link="Services/GridLayoutFeature.cs" />
     <Compile Include="../../OhMyLockScreen/Services/Features/Layout/TransformFeature.cs" Link="Services/TransformFeature.cs" />
     <Compile Include="../../OhMyLockScreen/Services/Features/Layout/CameraFeature.cs" Link="Services/CameraFeature.cs" />
-    <Compile Include="../../OhMyLockScreen/Controls/Editor/CameraSettingsControl.xaml.cs" Link="Controls/Editor/CameraSettingsControl.xaml.cs" />
-    <Page Include="../../OhMyLockScreen/Controls/Editor/CameraSettingsControl.xaml" Link="Controls/Editor/CameraSettingsControl.xaml" />
     <Compile Include="../../OhMyLockScreen/Services/Features/Layout/Transform3DFeature.cs" Link="Services/Transform3DFeature.cs" />
     <Compile Include="../../OhMyLockScreen/Services/Scene/SceneProjection.cs" Link="Services/SceneProjection.cs" />
     <Compile Include="../../OhMyLockScreen/Services/Scene/ScenePlane.cs" Link="Services/ScenePlane.cs" />
@@ -76,11 +74,12 @@
     <Compile Include="../../OhMyLockScreen/Services/Scene/ComponentsService.cs" Link="Services/ComponentsService.cs" />
     <Compile Include="../../OhMyLockScreen/Models/Scene/*.cs" Link="Models/Scene/%(Filename)%(Extension)" />
     <Compile Include="../../OhMyLockScreen/Controls/Components/*Component.xaml.cs" Link="Controls/Components/%(Filename)%(Extension)" />
-    <Compile Include="../../OhMyLockScreen/Controls/Components/CountdownSettingsControl.xaml.cs" Link="Controls/Components/CountdownSettingsControl.xaml.cs" />
-    <Page Include="../../OhMyLockScreen/Controls/Components/CountdownSettingsControl.xaml" Link="Controls/Components/CountdownSettingsControl.xaml" />
-    <Compile Include="../../OhMyLockScreen/Controls/Components/CountdownTextStyleSettingsControl.xaml.cs" Link="Controls/Components/CountdownTextStyleSettingsControl.xaml.cs" />
-    <Page Include="../../OhMyLockScreen/Controls/Components/CountdownTextStyleSettingsControl.xaml" Link="Controls/Components/CountdownTextStyleSettingsControl.xaml" />
+    <Compile Include="../../OhMyLockScreen/Controls/Components/*SettingsControl.xaml.cs" Exclude="../../OhMyLockScreen/Controls/Components/WebView2SettingsControl.xaml.cs" Link="Controls/Components/%(Filename)%(Extension)" />
+    <Page Include="../../OhMyLockScreen/Controls/Components/*SettingsControl.xaml" Link="Controls/Components/%(Filename)%(Extension)" />
     <Compile Include="../../OhMyLockScreen/Controls/Components/ComponentViewBases.cs" Link="Controls/Components/ComponentViewBases.cs" />
+    <Compile Include="../../OhMyLockScreen/Controls/Editor/GridDefinitionsControl.xaml.cs" Link="Controls/Editor/GridDefinitionsControl.xaml.cs" />
+    <Page Include="../../OhMyLockScreen/Controls/Editor/GridDefinitionsControl.xaml" Link="Controls/Editor/GridDefinitionsControl.xaml" />
+    <Compile Include="../../OhMyLockScreen/Services/Scene/SceneMediaImport.cs" Link="Services/SceneMediaImport.cs" />
     <Compile Include="../../OhMyLockScreen/Controls/Components/TextDefaultFeaturesProviders.cs" Link="Controls/Components/TextDefaultFeaturesProviders.cs" />
     <Compile Include="../../OhMyLockScreen/Controls/Components/Media*.cs" Link="Controls/Components/%(Filename)%(Extension)" />
     <Compile Include="../../OhMyLockScreen/Services/Media/*.cs" Link="Services/Media/%(Filename)%(Extension)" />
@@ -98,7 +97,6 @@
     <Compile Include="../../OhMyLockScreen/Services/WebView/*.cs" Exclude="../../OhMyLockScreen/Services/WebView/WallpaperEngineLibrary*.cs" Link="Services/WebView/%(Filename)%(Extension)" />
     <Compile Include="../../OhMyLockScreen/ViewModels/WallpaperEngineSettingsViewModel.cs" Link="ViewModels/WallpaperEngineSettingsViewModel.cs" />
     <Compile Include="../../OhMyLockScreen/Controls/Components/WallpaperEnginePropertyTemplateSelector.cs" Link="Controls/Components/WallpaperEnginePropertyTemplateSelector.cs" />
-    <Page Include="../../OhMyLockScreen/Controls/Components/WebView2SettingsControl.xaml" Link="Controls/Components/WebView2SettingsControl.xaml" />
     <Compile Include="../../OhMyLockScreen/Helpers/UI/WebView2SecurityState.cs" Link="Helpers/UI/WebView2SecurityState.cs" />
     <Compile Include="../../OhMyLockScreen/Helpers/UI/WebView2SecurityOverlayLayout.cs" Link="Helpers/UI/WebView2SecurityOverlayLayout.cs" />
     <Page Include="../../OhMyLockScreen/Controls/Components/*Component.xaml" Link="Controls/Components/%(Filename)%(Extension)" />
@@ -112,25 +110,12 @@
     <Page Include="../../OhMyLockScreen/Controls/Editor/LayoutSettingsControl.xaml" Link="Controls/Editor/LayoutSettingsControl.xaml" />
     <Compile Include="../../OhMyLockScreen/Controls/Editor/EditorViewBases.cs" Link="Controls/Editor/EditorViewBases.cs" />
     <Compile Include="../../OhMyLockScreen/Controls/Editor/EditorConverters.cs" Link="Controls/Editor/EditorConverters.cs" />
-    <Compile Include="../../OhMyLockScreen/Controls/Editor/EditorChoice.cs" Link="Controls/Editor/EditorChoice.cs" />
-    <Compile Include="../../OhMyLockScreen/Controls/Editor/TextFeatureSettingsControl.xaml.cs" Link="Controls/Editor/TextFeatureSettingsControl.xaml.cs" />
-    <Page Include="../../OhMyLockScreen/Controls/Editor/TextFeatureSettingsControl.xaml" Link="Controls/Editor/TextFeatureSettingsControl.xaml" />
-    <Compile Include="../../OhMyLockScreen/Controls/Editor/FontSettingsControl.xaml.cs" Link="Controls/Editor/FontSettingsControl.xaml.cs" />
-    <Page Include="../../OhMyLockScreen/Controls/Editor/FontSettingsControl.xaml" Link="Controls/Editor/FontSettingsControl.xaml" />
-    <Compile Include="../../OhMyLockScreen/Controls/Editor/BorderSettingsControl.xaml.cs" Link="Controls/Editor/BorderSettingsControl.xaml.cs" />
-    <Page Include="../../OhMyLockScreen/Controls/Editor/BorderSettingsControl.xaml" Link="Controls/Editor/BorderSettingsControl.xaml" />
     <Compile Include="../../OhMyLockScreen/Controls/Editor/StrokeSettingsControl.xaml.cs" Link="Controls/Editor/StrokeSettingsControl.xaml.cs" />
     <Page Include="../../OhMyLockScreen/Controls/Editor/StrokeSettingsControl.xaml" Link="Controls/Editor/StrokeSettingsControl.xaml" />
     <Compile Include="../../OhMyLockScreen/Controls/Editor/ShadowSettingsControl.xaml.cs" Link="Controls/Editor/ShadowSettingsControl.xaml.cs" />
     <Page Include="../../OhMyLockScreen/Controls/Editor/ShadowSettingsControl.xaml" Link="Controls/Editor/ShadowSettingsControl.xaml" />
     <Compile Include="../../OhMyLockScreen/Controls/Editor/OpacitySettingsControl.xaml.cs" Link="Controls/Editor/OpacitySettingsControl.xaml.cs" />
     <Page Include="../../OhMyLockScreen/Controls/Editor/OpacitySettingsControl.xaml" Link="Controls/Editor/OpacitySettingsControl.xaml" />
-    <Compile Include="../../OhMyLockScreen/Controls/Editor/BackgroundSettingsControl.xaml.cs" Link="Controls/Editor/BackgroundSettingsControl.xaml.cs" />
-    <Page Include="../../OhMyLockScreen/Controls/Editor/BackgroundSettingsControl.xaml" Link="Controls/Editor/BackgroundSettingsControl.xaml" />
-    <Compile Include="../../OhMyLockScreen/Controls/Editor/ForegroundSettingsControl.xaml.cs" Link="Controls/Editor/ForegroundSettingsControl.xaml.cs" />
-    <Page Include="../../OhMyLockScreen/Controls/Editor/ForegroundSettingsControl.xaml" Link="Controls/Editor/ForegroundSettingsControl.xaml" />
-    <Compile Include="../../OhMyLockScreen/Controls/Editor/ThemeSettingsControl.xaml.cs" Link="Controls/Editor/ThemeSettingsControl.xaml.cs" />
-    <Page Include="../../OhMyLockScreen/Controls/Editor/ThemeSettingsControl.xaml" Link="Controls/Editor/ThemeSettingsControl.xaml" />
     <Page Include="../../OhMyLockScreen/Controls/Editor/EditorResources.xaml" Link="Controls/Editor/EditorResources.xaml" />
     <Compile Include="../../OhMyLockScreen/Helpers/UI/SceneListMotion.cs" Link="Helpers/UI/SceneListMotion.cs" />
     <Compile Include="../../OhMyLockScreen/Helpers/UI/SceneListMotionController.cs" Link="Helpers/UI/SceneListMotionController.cs" />

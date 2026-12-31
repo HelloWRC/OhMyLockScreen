@@ -1,6 +1,5 @@
 using System.ComponentModel;
 using OhMyLockScreen.ViewModels;
-using Windows.Globalization.NumberFormatting;
 using Windows.UI;
 using Windows.UI.Xaml;
 using Muxc = Microsoft.UI.Xaml.Controls;
@@ -17,31 +16,6 @@ public sealed partial class ShadowSettingsControl : ShadowSettingsControlBase
     public ShadowSettingsControl()
     {
         InitializeComponent();
-
-        // NumberBox 自带本地默认格式化器，样式 Setter 无法替换它。
-        OpacityInput.NumberFormatter = new PercentFormatter
-        {
-            FractionDigits = 0,
-            NumberRounder = new IncrementNumberRounder
-            {
-                Increment = 0.001,
-                RoundingAlgorithm = RoundingAlgorithm.RoundHalfAwayFromZero
-            }
-        };
-
-        var decimalFormatter = new DecimalFormatter
-        {
-            FractionDigits = 0,
-            IsGrouped = false,
-            NumberRounder = new IncrementNumberRounder
-            {
-                Increment = 0.01,
-                RoundingAlgorithm = RoundingAlgorithm.RoundHalfAwayFromZero
-            }
-        };
-        BlurRadiusInput.NumberFormatter = decimalFormatter;
-        OffsetXInput.NumberFormatter = decimalFormatter;
-        OffsetYInput.NumberFormatter = decimalFormatter;
     }
 
     protected override void OnSettingsChanged()

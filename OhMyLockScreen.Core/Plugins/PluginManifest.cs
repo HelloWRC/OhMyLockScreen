@@ -18,7 +18,7 @@ public sealed class PluginDependency
 
 public sealed partial class PluginManifest
 {
-    public const string CurrentApiVersion = "1.1.0.0";
+    public const string CurrentApiVersion = "1.3.0.0";
     public const string FileName = "manifest.yml";
     private const int MaximumBytes = 128 * 1024;
     private static readonly System.Version SupportedApi = System.Version.Parse(CurrentApiVersion);

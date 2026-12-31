@@ -92,6 +92,7 @@
                 </Grid>
                 <TextBlock
                     x:Name="SummaryText"
+                    FontSize="{x:Bind FontSize, Mode=OneWay}"
                     Grid.Column="1"
                     Text="空"
                     VerticalAlignment="Center"
@@ -107,6 +108,7 @@
 
         <Popup
             x:Name="EditorPopup"
+            x:Load="False"
             IsLightDismissEnabled="False"
             Opened="OnEditorPopupOpened"
             Closed="OnEditorPopupClosed">

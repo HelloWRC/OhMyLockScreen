@@ -2,6 +2,8 @@
     x:Class="ComponentBackgroundPreview.App"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:edit="using:OhMyLockScreen.Shared.Controls.Editing"
+    xmlns:preview="using:ComponentBackgroundPreview"
     xmlns:editor="using:OhMyLockScreen.Controls.Editor"
     xmlns:ui="using:OhMyLockScreen.Shared.Controls.UI"
     xmlns:scene="using:OhMyLockScreen.Shared.Controls.Scene"
@@ -21,6 +23,56 @@
                 <Setter Property="MaxWidth" Value="960" />
                 <Setter Property="Margin" Value="16,12,16,16" />
             </Style>
+            <DataTemplate x:Key="PreviewValueTemplate">
+                <TextBlock Text="{Binding Label}" Tag="custom" />
+            </DataTemplate>
+            <DataTemplate x:Key="LifecycleEditorTemplate">
+                <preview:LifecycleTextEditor />
+            </DataTemplate>
+            <DataTemplate x:Key="LifecyclePreview">
+                <StackPanel>
+                    <edit:PropertyEditor x:Name="Automatic" />
+                    <edit:PropertyEditorRow x:Name="Manual" PropertyName="Note">
+                        <edit:PropertyEditorRow.Editor>
+                            <preview:LifecycleProbe />
+                        </edit:PropertyEditorRow.Editor>
+                        <edit:PropertyEditorRow.Suffix>
+                            <preview:LifecycleProbe />
+                        </edit:PropertyEditorRow.Suffix>
+                    </edit:PropertyEditorRow>
+                </StackPanel>
+            </DataTemplate>
+            <DataTemplate x:Key="GeneratedBlobFixture">
+                <edit:GeneratedFeatureSettingsControl />
+            </DataTemplate>
+            <DataTemplate x:Key="ComponentEditorPreview">
+                <Grid Background="{ThemeResource ApplicationPageBackgroundThemeBrush}">
+                    <StackPanel x:Name="Editors" Orientation="Horizontal" Spacing="12" Padding="12" VerticalAlignment="Top"
+                                Background="{ThemeResource ApplicationPageBackgroundThemeBrush}">
+                        <ContentControl Width="325" HorizontalContentAlignment="Stretch" VerticalAlignment="Top" />
+                        <ContentControl Width="256" HorizontalContentAlignment="Stretch" VerticalAlignment="Top" />
+                        <ContentControl Width="325" HorizontalContentAlignment="Stretch" VerticalAlignment="Top" />
+                    </StackPanel>
+                </Grid>
+            </DataTemplate>
+            <DataTemplate x:Key="PropertyEditorPreview">
+                <ScrollViewer Background="{ThemeResource ApplicationPageBackgroundThemeBrush}">
+                    <StackPanel Margin="16" Spacing="16" Orientation="Horizontal" VerticalAlignment="Top">
+                        <StackPanel Width="325" Spacing="8">
+                            <edit:PropertyEditor x:Name="Generated" />
+                            <editor:OpacitySettingsControl x:Name="Mixed" />
+                        </StackPanel>
+                        <StackPanel Width="256" Spacing="8">
+                            <edit:PropertyEditor x:Name="Narrow" Section="外观" />
+                            <editor:LayoutSettingsControl x:Name="Layout" />
+                        </StackPanel>
+                        <edit:PropertyEditor x:Name="Typography" Width="256" />
+                    </StackPanel>
+                </ScrollViewer>
+            </DataTemplate>
+            <DataTemplate x:Key="BrushLoadFixture">
+                <ui:BrushEditControl Brush="{Binding Background, Mode=TwoWay}" />
+            </DataTemplate>
             <DataTemplate x:Key="PreviewCaptureHost">
                 <Canvas Opacity="0" IsHitTestVisible="False" />
             </DataTemplate>
@@ -44,7 +96,7 @@
                     </Canvas>
                     <ScrollViewer x:Name="Inspector" Grid.Column="1" Padding="12">
                         <StackPanel Spacing="16">
-                            <editor:CameraSettingsControl x:Name="CameraEditor" />
+                            <edit:PropertyEditor x:Name="CameraEditor" />
                             <editor:TransformSettingsControl x:Name="TransformEditor" />
                         </StackPanel>
                     </ScrollViewer>

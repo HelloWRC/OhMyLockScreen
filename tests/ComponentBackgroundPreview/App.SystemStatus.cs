@@ -44,7 +44,7 @@ public sealed partial class App
                 services.AddSingleton<IComponentsService, ComponentsService>();
                 services.AddSingleton<IFeatureService, FeatureService>();
                 services.AddFeature<TextFeature>();
-                services.AddComponent<SystemStatusComponent, SystemStatusSettingsControl>();
+                services.AddComponent<SystemStatusComponent, GeneratedComponentSettingsControl>();
             }).Build();
             var service = IAppHost.GetRequiredService<ISystemStatusService>();
             var components = IAppHost.GetRequiredService<IComponentsService>();
@@ -115,7 +115,7 @@ public sealed partial class App
             await Task.Delay(60);
             Check(Math.Abs(icon.FontSize - 24) < 0.1 && Math.Abs(text.FontSize - 32) < 0.1,
                 $"Text font size changes leave icon size independent: {icon.FontSize}, {text.FontSize}");
-            var sizeInput = ((StackPanel)options.Content).Children.OfType<Microsoft.UI.Xaml.Controls.NumberBox>().Single();
+            var sizeInput = Descendants(options).OfType<OhMyLockScreen.Shared.Controls.Editing.DraggableNumberBox>().Single();
             Check(sizeInput.Value == 24, "Icon size editor initially displays the default 24");
             sizeInput.Value = 40;
             await Task.Delay(60);

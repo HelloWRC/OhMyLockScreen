@@ -47,6 +47,8 @@ public sealed partial class App
             services.AddSingleton<ILogger<WebView2Component>>(new WebPreviewLogger(_report));
             services.AddSingleton<IFeatureService, FeatureService>();
             services.AddSingleton<IComponentsService, ComponentsService>();
+            services.AddSingleton(new OhMyLockScreen.Services.WebView.WebPackageCacheService(
+                Path.Combine(ApplicationData.Current.TemporaryFolder.Path, "webview-preview")));
             services.AddFeature<LayoutFeature>();
             services.AddComponent<WebView2Component, WebView2SettingsControl>();
         }).Build();
@@ -98,17 +100,16 @@ public sealed partial class App
                 writer.DetachStream();
                 html.Seek(0);
 
-                var fields = ((StackPanel)options.Content).Children;
-                var input = fields.OfType<TextBox>().Single();
-                var allowInteraction = fields.OfType<CheckBox>().Single();
-                Check(allowInteraction.IsChecked == false, "The interaction checkbox defaults to off");
+                var input = (TextBox)options.FindName("AddressTextBox");
+                var allowInteraction = Descendants(options).OfType<ToggleSwitch>().Single();
+                Check(allowInteraction.IsOn == false, "The interaction switch defaults to off");
                 var loaded = ObserveNextWebPage(component, html);
                 Check(input.Focus(FocusState.Programmatic), "The address field can take focus");
                 await Task.Delay(100);
                 input.SelectAll();
                 input.SelectedText = WebPreviewAddress + "first";
                 Check(string.IsNullOrEmpty(settings.Uri), "Editing does not commit the address before leaving the field");
-                Check(allowInteraction.Focus(FocusState.Programmatic), "The interaction checkbox can take focus");
+                Check(allowInteraction.Focus(FocusState.Programmatic), "The interaction switch can take focus");
                 for (var attempt = 0; string.IsNullOrEmpty(settings.Uri) && attempt < 30; attempt++)
                 {
                     await Task.Delay(100);

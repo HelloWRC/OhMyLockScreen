@@ -2,28 +2,40 @@
     x:Class="OhMyLockScreen.Controls.Components.TimeZoneSettingsControl"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:edit="using:OhMyLockScreen.Shared.Controls.Editing"
     xmlns:local="using:OhMyLockScreen.Controls.Components">
-    <StackPanel Spacing="8">
-        <CheckBox
-            Content="自定义时区"
-            IsChecked="{x:Bind ToNullable(UseCustomTimeZone), Mode=TwoWay, BindBack=SetUseCustomTimeZone}"
-            Checked="OnUseCustomTimeZoneChecked" />
-        <ComboBox
-            Header="时区"
-            HorizontalAlignment="Stretch"
-            Visibility="{x:Bind UseCustomTimeZone, Mode=OneWay}"
-            ItemsSource="{x:Bind TimeZones}"
-            SelectedValuePath="Id"
-            SelectedValue="{x:Bind SelectedTimeZoneId, Mode=TwoWay}">
-            <ComboBox.ItemTemplate>
-                <DataTemplate x:DataType="local:TimeZoneChoice">
-                    <TextBlock
-                        Text="{x:Bind DisplayName}"
-                        TextTrimming="CharacterEllipsis"
-                        ToolTipService.ToolTip="{x:Bind DisplayName}"
-                        AutomationProperties.Name="{x:Bind DisplayName}" />
-                </DataTemplate>
-            </ComboBox.ItemTemplate>
-        </ComboBox>
+    <StackPanel Spacing="2">
+        <edit:PropertyEditorRow PropertyName="UseCustomTimeZone">
+            <edit:PropertyEditorRow.Editor>
+                <ToggleSwitch
+                    MinWidth="0"
+                    OffContent=""
+                    OnContent=""
+                    AutomationProperties.Name="自定义时区"
+                    IsOn="{x:Bind UseCustomTimeZone, Mode=TwoWay}"
+                    Toggled="OnUseCustomTimeZoneToggled" />
+            </edit:PropertyEditorRow.Editor>
+        </edit:PropertyEditorRow>
+        <edit:PropertyEditorRow PropertyName="TimeZoneId">
+            <edit:PropertyEditorRow.Editor>
+                <ComboBox
+                    AutomationProperties.Name="时区"
+                    HorizontalAlignment="Stretch"
+                    ItemsSource="{x:Bind TimeZones}"
+                    SelectedValuePath="Id"
+                    SelectedValue="{x:Bind SelectedTimeZoneId, Mode=TwoWay}">
+                    <ComboBox.ItemTemplate>
+                        <DataTemplate x:DataType="local:TimeZoneChoice">
+                            <TextBlock
+                                Style="{ThemeResource CaptionTextBlockStyle}"
+                                Text="{x:Bind DisplayName}"
+                                TextTrimming="CharacterEllipsis"
+                                ToolTipService.ToolTip="{x:Bind DisplayName}"
+                                AutomationProperties.Name="{x:Bind DisplayName}" />
+                        </DataTemplate>
+                    </ComboBox.ItemTemplate>
+                </ComboBox>
+            </edit:PropertyEditorRow.Editor>
+        </edit:PropertyEditorRow>
     </StackPanel>
 </UserControl>

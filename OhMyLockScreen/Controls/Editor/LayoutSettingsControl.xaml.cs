@@ -2,7 +2,6 @@ using System.ComponentModel;
 using CommunityToolkit.WinUI.Controls;
 using OhMyLockScreen.Models.Features.Layout;
 using OhMyLockScreen.Services.Scene;
-using OhMyLockScreen.ViewModels;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
 
@@ -13,12 +12,9 @@ public sealed partial class LayoutSettingsControl : LayoutSettingsControlBase
     private bool _loaded;
     private bool _settingsAttached;
     private bool _updatingAlignment;
+    private bool _alignmentReady;
     private LayoutFeatureSettings? _settings;
     private FrameworkElement? _sizeTarget;
-    public LayoutMarginsViewModel? Margins
-    {
-        get; private set;
-    }
     public int HorizontalAlignmentIndex => _settings == null
         ? -1
         : GetEnumIndex(_settings.BaseValues.HorizontalAlignment);
@@ -36,16 +32,12 @@ public sealed partial class LayoutSettingsControl : LayoutSettingsControlBase
     {
         DetachSettings();
         _settings = Settings;
-        Margins?.Dispose();
-        Margins = new LayoutMarginsViewModel(Settings);
         if (_loaded)
         {
-            Margins.Attach();
             AttachSettings();
             SynchronizeAutoSize();
         }
 
-        OnPropertyChanged(nameof(Margins));
         RefreshAlignmentControls();
         Bindings.Update();
     }
@@ -53,18 +45,24 @@ public sealed partial class LayoutSettingsControl : LayoutSettingsControlBase
     private void OnLoaded(object sender, RoutedEventArgs args)
     {
         _loaded = true;
-        Margins?.Attach();
         AttachSettings();
         RefreshSizeTarget();
         RefreshAlignmentControls();
+        // Segmented 在子控件加载时会恢复缓存选择，不能用它覆盖刚完成的画布拖放。
+        _ = Dispatcher.RunAsync(Windows.UI.Core.CoreDispatcherPriority.Normal, () =>
+        {
+            if (!_loaded || !IsLoaded) return;
+            RefreshAlignmentControls();
+            _alignmentReady = true;
+        });
     }
 
     private void OnUnloaded(object sender, RoutedEventArgs args)
     {
         _loaded = false;
+        _alignmentReady = false;
         RefreshSizeTarget();
         DetachSettings();
-        Margins?.Dispose();
     }
 
     private void AttachSettings()
@@ -166,7 +164,7 @@ public sealed partial class LayoutSettingsControl : LayoutSettingsControlBase
 
     private void OnHorizontalAlignmentSelectionChanged(object sender, SelectionChangedEventArgs args)
     {
-        if (_loaded && !_updatingAlignment
+        if (_alignmentReady && !_updatingAlignment
             && sender is Segmented { SelectedIndex: var index }
             && DataContext is LayoutFeatureSettings settings
             && TryGetEnumValue<HorizontalAlignment>(index, out var alignment))
@@ -177,7 +175,7 @@ public sealed partial class LayoutSettingsControl : LayoutSettingsControlBase
 
     private void OnVerticalAlignmentSelectionChanged(object sender, SelectionChangedEventArgs args)
     {
-        if (_loaded && !_updatingAlignment
+        if (_alignmentReady && !_updatingAlignment
             && sender is Segmented { SelectedIndex: var index }
             && DataContext is LayoutFeatureSettings settings
             && TryGetEnumValue<VerticalAlignment>(index, out var alignment))

@@ -50,11 +50,11 @@ public sealed partial class App
                 services.AddSingleton<FeatureRegistryService>();
                 services.AddSingleton<IComponentsService, ComponentsService>();
                 services.AddComponent<ContainerComponent>();
-                services.AddComponent<MediaComponent, MediaSettingsControl>();
-                services.AddComponent<MediaTextComponent, MediaTextSettingsControl>();
-                services.AddComponent<MediaControllerComponent, MediaControllerSettingsControl>();
-                services.AddComponent<MediaCoverComponent, MediaCoverSettingsControl>();
-                services.AddComponent<MediaProgressComponent, MediaProgressSettingsControl>();
+                services.AddComponent<MediaComponent, GeneratedComponentSettingsControl>();
+                services.AddComponent<MediaTextComponent, GeneratedComponentSettingsControl>();
+                services.AddComponent<MediaControllerComponent, GeneratedComponentSettingsControl>();
+                services.AddComponent<MediaCoverComponent, GeneratedComponentSettingsControl>();
+                services.AddComponent<MediaProgressComponent, GeneratedComponentSettingsControl>();
             }).Build();
             var service = IAppHost.GetRequiredService<MediaStateService>();
             await service.StartAsync(default);
@@ -275,8 +275,8 @@ public sealed partial class App
             textSettings.HideWhenNoMedia = true;
             await Task.Delay(50);
             Check(fieldSelector.SelectedIndex == (int)MediaTextField.Duration
-                && Descendants(settingsPanel).OfType<CheckBox>().Single().IsChecked == true,
-                "External settings changes refresh the native selector and hide checkbox");
+                && Descendants(settingsPanel).OfType<ToggleSwitch>().Single().IsOn == true,
+                "External settings changes refresh the native selector and hide switch");
             root.Children.Remove(settingsPanel);
             root.Children.Remove(parts);
 

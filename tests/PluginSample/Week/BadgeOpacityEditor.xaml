@@ -1,0 +1,12 @@
+<local:BadgeOpacityEditorBase
+    x:Class="Week.BadgeOpacityEditor"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="using:Week">
+    <Slider
+        Minimum="0"
+        Maximum="1"
+        StepFrequency="0.01"
+        AutomationProperties.Name="周数标记不透明度"
+        Value="{x:Bind Value, Mode=TwoWay}" />
+</local:BadgeOpacityEditorBase>

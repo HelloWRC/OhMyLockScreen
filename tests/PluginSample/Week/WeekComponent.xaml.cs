@@ -5,6 +5,7 @@ using OhMyLockScreen.Core.Properties;
 using OhMyLockScreen.Shared.Abstractions.Controls.Scene;
 using OhMyLockScreen.Shared.Abstractions.Models.Scene;
 using OhMyLockScreen.Shared.Attributes.Scene;
+using OhMyLockScreen.Shared.Attributes.Editing;
 using OhMyLockScreen.Shared.Attributes.Schema;
 using OhMyLockScreen.Shared.Controls.UI;
 using OhMyLockScreen.Shared.Models;
@@ -16,6 +17,7 @@ namespace Week;
 public sealed partial class WeekSettings : ManagedObject, IComponentSettings
 {
     [ManagedProperty(DefaultValue = 1d, Coerce = nameof(CoerceOpacity))]
+    [EditorProperty("不透明度", Description = "调整周数标记的不透明度。", Template = "week.badgeOpacity")]
     [SchemaAnnotation("周数标记的不透明度。", Minimum = 0, Maximum = 1)]
     public partial double BadgeOpacity { get; set; }
 

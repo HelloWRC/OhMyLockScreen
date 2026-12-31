@@ -64,10 +64,10 @@ public sealed partial class App
                 services.AddSingleton<IComponentsService, ComponentsService>();
                 services.AddComponent<TextComponent>();
                 services.AddFeature<ShadowFeature, ShadowSettingsControl>();
-                services.AddFeature<BorderFeature, BorderSettingsControl>();
-                services.AddFeature<BackgroundFeature, BackgroundSettingsControl>();
-                services.AddFeature<ForegroundFeature, ForegroundSettingsControl>();
-                services.AddFeature<TextFeature, TextFeatureSettingsControl>();
+                services.AddFeature<BorderFeature>();
+                services.AddFeature<BackgroundFeature>();
+                services.AddFeature<ForegroundFeature>();
+                services.AddFeature<TextFeature>();
                 services.AddFeature<LayoutFeature, LayoutSettingsControl>();
                 services.AddFeature<TransformFeature>();
                 services.AddFeature<ParallaxFeature>();

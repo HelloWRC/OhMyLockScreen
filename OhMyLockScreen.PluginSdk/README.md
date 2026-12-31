@@ -55,6 +55,87 @@ public sealed partial class WeekSettings : ManagedObject, IComponentSettings
 
 在仓库根目录使用 PowerShell 7 运行 `./tests/PluginSample/Verify-Sdk.ps1 -VersionSuffix managed`，可从当前源码打包两个 SDK，并用临时 NuGet 源构建示例。脚本将本次打包的版本传给 `OmlsSdkVersion`。单独编译示例时，需通过该属性和 NuGet 源指定对应的本地包，已发布的旧版 SDK 不含此生成器。
 
+## 自动生成特性配置界面
+
+使用编辑器 API 时声明 `apiVersion: 1.2.0.0`。调用 `services.AddFeature<MyFeature>()` 后，宿主为具有托管属性的特性设置生成面板。已通过第二个泛型参数注册的专用控件保持优先。
+
+在设置类中使用 `OhMyLockScreen.Shared.Attributes.Editing` 的标注。未指定顺序时按基类到派生类的属性声明顺序排列，同名小节自动合并。面向用户的描述会在悬停时显示。
+
+```csharp
+[ManagedProperty(DefaultValue = true)]
+[EditorProperty("启用", Section = "外观")]
+public partial bool Enabled { get; set; }
+
+[ManagedProperty(DefaultValue = 0.55)]
+[SchemaAnnotation(Minimum = 0, Maximum = 1)]
+[EditorProperty("不透明度", Description = "调整内容的透明程度。", Section = "外观")]
+[EditorEnabledWhen(nameof(Enabled), true)]
+[NumberEditor(Multiplier = 100, Unit = "%", Step = 1, Precision = 1)]
+public partial double Opacity { get; set; }
+```
+
+上下界使用存储单位，步长和精度使用显示单位。上例中 0.55 显示为 55%，步进一次变为 56%。`Step` 控制箭头、方向键和 Ctrl 拖动的步长，默认为 1。有界滑块默认按轨道实际宽度换算相对位移，使填充边缘跟随鼠标移动。仅在需要固定速度时设置 `Sensitivity`，它指定每个水平逻辑像素对应的显示值增量。
+
+`SliderMinimum` 和 `SliderMaximum` 用存储单位指定滑块的拖动与填充范围，省略时沿用属性上下界。例如 `[NumberEditor(SliderMinimum = -360, SliderMaximum = 360, Unit = "°")]` 将旋转滑块限制在正负一圈以内。键盘输入和箭头步进仍使用 `Minimum` 和 `Maximum`。
+
+普通拖动默认按整数调节，小数步长或不足 10 个显示单位的范围会自动细分。`DragPrecision` 可以单独指定拖动的小数位数，不能超过 `Precision`。例如 `[NumberEditor(Step = 1, DragPrecision = 0, Precision = 2)]` 让字号拖动时只取整数，手动输入仍可保留两位小数。
+
+用 `EditorVisibleWhen` 控制显隐，两种条件均支持 `NotEqual = true`。用 `EditorProperty(Hidden = true)` 排除内部字段。
+
+通过 `OhMyLockScreen.Shared.Controls.Editing.PropertyEditorTemplates` 中的标识选择非默认模板。例如多行文本用 `Template = PropertyEditorTemplates.Multiline`，枚举分段选择用 `Segmented`，字符串文件标识用 `Blob` 并可设置 `FileTypes = new[] { ".png", ".jpg" }`。静态或动态列表使用 `OptionsProvider = typeof(MyOptions)`，提供者实现 `IEditorOptionsProvider`，返回 `EditorOption` 序列，值类型需与属性一致。
+
+在插件初始化时引入 `OhMyLockScreen.Shared.Controls.Editing` 并注册模板。将同名资源放进插件的 `Themes/Generic.xaml`，模板数据上下文为 `PropertyEditorValue`，可双向绑定 `Value`。
+
+```csharp
+services.AddPropertyEditorTemplate<string>("dev.example.note", "ExampleNoteTemplate");
+```
+
+```xml
+<DataTemplate x:Key="ExampleNoteTemplate">
+    <TextBox Text="{Binding Value, Mode=TwoWay}" MaxLength="80" />
+</DataTemplate>
+```
+
+通过 `[EditorProperty("备注", Template = "dev.example.note")]` 使用该编辑器。已有默认模板的类型不会被覆盖。新类型首个默认注册按类型匹配，传入 `useAsDefault: false` 可仅按标识使用。指定模板缺失时保留不可编辑的提示行。
+
+专用 XAML 中可使用 `xmlns:edit="using:OhMyLockScreen.Shared.Controls.Editing"`。省略 `Section` 会生成整个对象。手动插入单行时用 `PropertySection` 共享上下文和列宽，不要再次生成同一属性。
+
+```xml
+<edit:PropertyEditor Source="{x:Bind Settings, Mode=OneWay}" Section="外观" />
+```
+
+```xml
+<edit:PropertySection Source="{x:Bind Settings, Mode=OneWay}">
+    <StackPanel>
+        <edit:PropertyEditorRow PropertyName="Enabled" />
+        <edit:PropertyEditorRow PropertyName="Opacity" />
+    </StackPanel>
+</edit:PropertySection>
+```
+
+### 配置项换绑生命周期
+
+使用下列 API 时在清单声明 `apiVersion: 1.3.0.0`。普通双向绑定模板可以继续使用原有 API。需要取消异步操作、关闭弹窗或自行管理订阅时，可在注册的 DataTemplate 根控件、`PropertyEditorRow.Editor` 或 `Suffix` 上实现 `OhMyLockScreen.Shared.Controls.Editing.IPropertyEditor`。
+
+1. 首次绑定后收到 `OnPropertyChanged(newContext)`。控件可以读取 `Source`、`Property` 和 `Value`，建立本次绑定的订阅。
+2. 切换对象、替换编辑器或卸载前收到 `OnPropertyChanging(oldContext)`。在这里解除订阅、关闭弹窗并丢弃未提交的临时输入。回调结束后，宿主取消旧的 `CancellationToken`。
+3. 换绑完成后收到新的 `OnPropertyChanged`。同一属性的普通值变化仅更新绑定，不触发生命周期回调。
+
+异步工作启动时捕获当前 `PropertyEditorContext` 和控件的 `Dispatcher`，传递该上下文的取消令牌。完成时切回所属 UI 线程，调用捕获的 `context.TrySetValue(result)`。即使用户从 A 切到 B 再切回 A，过期上下文也会返回 `false`。不要跨异步操作缓存可复用的 `PropertyEditorValue`，或在完成时通过控件当前的 `Context` 提交。
+
+强类型控件可继承 `PropertyEditorBase<T>`，其中 `T` 与托管属性的声明类型一致。使用非泛型中间类作为 UWP XAML 根类型，直接双向绑定 `Value`，宿主会更新基础值并保留临时覆盖。
+
+```csharp
+public abstract class OpacityEditorBase : PropertyEditorBase<double>;
+
+public sealed partial class OpacityEditor : OpacityEditorBase
+{
+    public OpacityEditor() => InitializeComponent();
+}
+```
+
+允许宿主跨选择复用整个专用配置面板时，面板可实现 `OhMyLockScreen.Shared.Abstractions.Controls.IReusableSettingsControl`。同一面板可能多次收到新的 `DataContext`，继承 `ControlWithSettingsBase<TSettings>` 的面板还会通过 `OnSettingsChanged()` 收到设置替换通知。面板应能清理自己管理的订阅和任务。自动生成的特性面板已由宿主管理。
+
 ## 全信任入口（可选）
 
 可选的全信任入口使用独立的项目，引用同版通用 SDK。将 `futarinoAssemblyEntrance: Week.FutariNo.dll` 添加到清单，在 UWP 项目中添加以下构建依赖。两端均可引用同一个 RPC 契约项目。

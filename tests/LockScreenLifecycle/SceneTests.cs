@@ -2351,18 +2351,19 @@ internal static class SceneTests
             var services = new ServiceCollection();
             services.AddLogging();
             services.AddSingleton<IComponentsService, ComponentsService>();
-            OhMyLockScreen.Shared.Extensions.Scene.ComponentRegistryExtensions.AddComponent<TextComponent, OhMyLockScreen.Controls.Components.TextSettingsControl>(services);
+            OhMyLockScreen.Shared.Extensions.Scene.ComponentRegistryExtensions.AddComponent<TextComponent, OhMyLockScreen.Controls.Components.GeneratedComponentSettingsControl>(services);
             using var provider = services.BuildServiceProvider();
             var factory = provider.GetRequiredService<IComponentsService>();
             var component = new ComponentSettings
             {
                 Id = TextComponent.Id
             };
-            var first = (OhMyLockScreen.Controls.Components.TextSettingsControl)factory.CreateSettingsControl(component)!;
-            var second = (OhMyLockScreen.Controls.Components.TextSettingsControl)factory.CreateSettingsControl(component)!;
-            Check(!ReferenceEquals(first, second) && ReferenceEquals(first.Settings, component.Settings) && ReferenceEquals(first.Settings, second.Settings), "Settings controls forked the editable model or were shared across views.");
-            first.Settings.Text = "共享模型，独立控件";
-            Check(((TextComponent)factory.CreateComponent(component)!).Settings.Text == first.Settings.Text, "The renderer did not receive the edited settings instance.");
+            var first = (OhMyLockScreen.Controls.Components.GeneratedComponentSettingsControl)factory.CreateSettingsControl(component)!;
+            var second = (OhMyLockScreen.Controls.Components.GeneratedComponentSettingsControl)factory.CreateSettingsControl(component)!;
+            Check(!ReferenceEquals(first, second) && ReferenceEquals(first.DataContext, component.Settings) && ReferenceEquals(first.DataContext, second.DataContext), "Settings controls forked the editable model or were shared across views.");
+            var edited = (OhMyLockScreen.Models.Scene.TextComponentSettings)first.DataContext;
+            edited.BaseValues.Text = "共享模型，独立控件";
+            Check(((TextComponent)factory.CreateComponent(component)!).Settings.Text == edited.BaseValues.Text, "The renderer did not receive the edited settings instance.");
         });
         run("FeatureInfo.IsEnabled defaults to true, updates InspectorSection and ViewModel state, and protects disabled layout helpers", () =>
         {

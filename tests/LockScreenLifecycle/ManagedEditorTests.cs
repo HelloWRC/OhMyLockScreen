@@ -19,6 +19,29 @@ internal static class ManagedEditorTests
 {
     internal static void Run(Action<string, Action> run)
     {
+        run("Reused inspector commands and subscriptions move to the selected component", () =>
+        {
+            var oldFeature = new FeatureInfo { Settings = new OpacityFeatureSettings() };
+            var nextFeature = new FeatureInfo { Settings = new OpacityFeatureSettings() };
+            var first = new ComponentSettings { Features = [oldFeature] };
+            var second = new ComponentSettings { Features = [nextFeature] };
+            using var section = new InspectorSection("Opacity", null, first, oldFeature.Settings, first, oldFeature);
+            section.IsExpanded = false;
+            section.Rebind(second, nextFeature.Settings, nextFeature);
+            var notifications = 0;
+            section.PropertyChanged += (_, _) => notifications++;
+            oldFeature.IsEnabled = false;
+            Check(notifications == 0 && section.IsFeatureEnabled && !section.IsExpanded,
+                "A previous owner changed the reused section or lost the collapsed state.");
+            nextFeature.IsEnabled = false;
+            Check(notifications > 0 && !section.IsFeatureEnabled, "The new settings were not observed.");
+            section.ToggleEnabledCommand.Execute(null);
+            Check(!oldFeature.IsEnabled && nextFeature.IsEnabled && section.IsExpanded,
+                "The toggle did not apply to the new feature.");
+            section.RemoveCommand.Execute(null);
+            Check(first.Features.Contains(oldFeature) && second.Features.Count == 0, "Removed a feature on the wrong node.");
+        });
+
         run("Opacity editor receives only base changes while the renderer sees overrides", () =>
         {
             var model = new OpacityFeatureSettings { Opacity = 0.8 };

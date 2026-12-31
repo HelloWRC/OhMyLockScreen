@@ -1,0 +1,7 @@
+<UserControl
+    x:Class="Week.WeekProperties"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:edit="using:OhMyLockScreen.Shared.Controls.Editing">
+    <edit:PropertyEditor Margin="12,2,12,8" Source="{Binding}" />
+</UserControl>

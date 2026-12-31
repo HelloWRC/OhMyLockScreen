@@ -10,8 +10,6 @@ using OhMyLockScreen.Shared.Enums.SettingsPages;
 
 namespace OhMyLockScreen.Controls.Components
 {
-    public sealed class WeatherComponentSettingsControl : ControlWithSettingsBase<WeatherComponentSettings>;
-
     [ComponentInfo(Id, "天气简报", Icon.WeatherSunny)]
     public sealed class WeatherComponent : ComponentBase<WeatherComponentSettings>
     {

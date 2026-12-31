@@ -42,12 +42,6 @@ namespace OhMyLockScreen.Controls.Components
         public const string Id = "omls.components.mediaProgress";
         protected override void UpdateMedia() { }
     }
-
-    public sealed class MediaSettingsControl : ControlWithSettingsBase<MediaComponentSettings>;
-    public sealed class MediaTextSettingsControl : ControlWithSettingsBase<MediaTextComponentSettings>;
-    public sealed class MediaControllerSettingsControl : ControlWithSettingsBase<MediaControllerComponentSettings>;
-    public sealed class MediaCoverSettingsControl : ControlWithSettingsBase<MediaCoverComponentSettings>;
-    public sealed class MediaProgressSettingsControl : ControlWithSettingsBase<MediaProgressComponentSettings>;
 }
 
 namespace OhMyLockScreen.Services.Media

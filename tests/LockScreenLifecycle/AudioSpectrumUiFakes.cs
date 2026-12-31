@@ -19,8 +19,6 @@ namespace OhMyLockScreen.Controls.Components
             ArgumentNullException.ThrowIfNull(media);
         }
     }
-
-    public sealed class AudioSpectrumSettingsControl : ControlWithSettingsBase<AudioSpectrumComponentSettings>;
 }
 
 namespace OhMyLockScreen.FutariNo.Hosting

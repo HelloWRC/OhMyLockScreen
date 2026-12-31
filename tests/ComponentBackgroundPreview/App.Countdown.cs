@@ -174,8 +174,8 @@ public sealed partial class App
             var nameEmphasize = (Windows.UI.Xaml.Controls.Primitives.ToggleButton)nameControl.FindName("EmphasizeButton");
             var valueEmphasize = (Windows.UI.Xaml.Controls.Primitives.ToggleButton)valueControl.FindName("EmphasizeButton");
             var connectorsEmphasize = (Windows.UI.Xaml.Controls.Primitives.ToggleButton)connectorsControl.FindName("EmphasizeButton");
-            var eventSize = (Muxc.NumberBox)nameControl.FindName("FontSizeBox");
-            var valueSize = (Muxc.NumberBox)valueControl.FindName("FontSizeBox");
+            var eventSize = (OhMyLockScreen.Shared.Controls.Editing.DraggableNumberBox)nameControl.FindName("FontSizeBox");
+            var valueSize = (OhMyLockScreen.Shared.Controls.Editing.DraggableNumberBox)valueControl.FindName("FontSizeBox");
             var configuredSize = modelSettings.EffectiveCountdownFontSize;
             modelSettings.SetTemporaryValue(CountdownComponentSettings.CountdownFontSizeProperty, 60d);
             await WaitClockLayoutAsync(root, 100);
@@ -273,7 +273,7 @@ public sealed partial class App
             await WaitClockLayoutAsync(root, 100);
             Check(name.Foreground is not LinearGradientBrush && prefix.Foreground is not LinearGradientBrush
                 && modelSettings.AccentBrush != null, "disabling emphasis restores inherited foreground");
-            var source = Descendants(editor).OfType<ComboBox>().Single(c => c.Header as string == "倒计时来源");
+            var source = Descendants(editor).OfType<ComboBox>().Single(c => Windows.UI.Xaml.Automation.AutomationProperties.GetName(c) == "倒计时来源");
             var endPicker = Descendants(editor).OfType<TimePicker>().ElementAt(1);
             modelSettings.SetTemporaryValue(CountdownComponentSettings.EndTimeProperty, now.Date.AddDays(30));
             endPicker.Time = new TimeSpan(13, 45, 0);

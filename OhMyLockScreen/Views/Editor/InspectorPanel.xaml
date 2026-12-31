@@ -159,7 +159,7 @@
                 Template="{StaticResource InspectorExpanderTemplate}"
                 AutomationProperties.Name="{x:Bind Title}"
                 IsExpanded="{x:Bind IsExpanded, Mode=TwoWay}"
-                Content="{x:Bind Editor}" />
+                Content="{x:Bind Editor, Mode=OneWay}" />
         </DataTemplate>
         <editor:InspectorEditorTemplateSelector
             x:Key="InspectorEditorTemplateSelector"

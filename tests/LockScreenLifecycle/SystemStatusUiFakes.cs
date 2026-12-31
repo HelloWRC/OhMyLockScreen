@@ -1,11 +1,4 @@
-using OhMyLockScreen.Models.Scene;
-using OhMyLockScreen.Shared.Abstractions.Controls;
 using OhMyLockScreen.Shared.Models.SystemStatus;
-
-namespace OhMyLockScreen.Controls.Components
-{
-    public sealed class SystemStatusSettingsControl : ControlWithSettingsBase<SystemStatusComponentSettings>;
-}
 
 namespace OhMyLockScreen.Services.SystemStatus
 {

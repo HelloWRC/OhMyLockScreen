@@ -2,6 +2,7 @@
     x:Class="OhMyLockScreen.Controls.Components.WebView2SettingsControl"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:edit="using:OhMyLockScreen.Shared.Controls.Editing"
     xmlns:local="using:OhMyLockScreen.Controls.Components"
     xmlns:muxc="using:Microsoft.UI.Xaml.Controls"
     xmlns:toolkit="using:CommunityToolkit.WinUI.Controls"
@@ -294,93 +295,98 @@
             </toolkit:SegmentedItem>
         </ui:AccessibleSegmented>
 
-        <StackPanel
-            x:Name="WebsitePanel"
-            Spacing="8">
-            <TextBox
-                x:Name="AddressTextBox"
-                Header="网页地址"
-                PlaceholderText="https://example.com"
-                TextChanged="OnAddressTextChanged"
-                LostFocus="OnAddressLostFocus" />
-            <TextBlock
-                x:Name="AddressErrorText"
-                Text="请输入完整的 HTTP 或 HTTPS 地址。"
-                Foreground="{ThemeResource SystemFillColorCriticalBrush}"
-                TextWrapping="Wrap"
-                Visibility="Collapsed" />
-        </StackPanel>
-
-        <StackPanel
-            x:Name="LocalPackagePanel"
-            Spacing="8"
-            Visibility="Collapsed">
-            <StackPanel Spacing="4">
-                <TextBlock Text="网页资源包（ZIP）" />
-                <TextBlock
-                    x:Name="PackageStatusText"
-                    Text="尚未选择网页资源包"
-                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                    TextTrimming="CharacterEllipsis" />
+        <edit:PropertySection Source="{x:Bind Settings, Mode=OneWay}">
+            <StackPanel Spacing="6">
                 <StackPanel
-                    x:Name="WallpaperEngineHintPanel"
-                    Orientation="Horizontal"
-                    Spacing="6"
-                    Visibility="Collapsed">
-                    <ui:ViewFluentIcon
-                        Icon="Window"
-                        FontSize="14"
-                        VerticalAlignment="Center"
-                        Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+                    x:Name="WebsitePanel"
+                    Spacing="8">
+                    <edit:PropertyEditorRow PropertyName="Uri">
+                        <edit:PropertyEditorRow.Editor>
+                            <TextBox
+                                x:Name="AddressTextBox"
+                                MinWidth="0"
+                                AutomationProperties.Name="网页地址"
+                                PlaceholderText="https://example.com"
+                                TextChanged="OnAddressTextChanged"
+                                LostFocus="OnAddressLostFocus" />
+                        </edit:PropertyEditorRow.Editor>
+                    </edit:PropertyEditorRow>
                     <TextBlock
-                        x:Name="WallpaperEngineHintText"
-                        Text="已检测到 Wallpaper Engine 网页壁纸"
-                        FontSize="12"
-                        VerticalAlignment="Center"
-                        Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
-                        TextTrimming="CharacterEllipsis" />
+                        x:Name="AddressErrorText"
+                        Text="请输入完整的 HTTP 或 HTTPS 地址。"
+                        Foreground="{ThemeResource SystemFillColorCriticalBrush}"
+                        TextWrapping="Wrap"
+                        Visibility="Collapsed" />
                 </StackPanel>
-                <ui:BlobPicker
-                    x:Name="PackagePicker"
-                    BlobUriConverter="{x:Bind BlobUriConverter, Mode=OneWay}"
-                    SuggestedStartLocation="DocumentsLibrary"
-                    BlobPicked="OnPackageBlobPicked"
-                    PickFailed="OnPackagePickFailed" />
-            </StackPanel>
 
-            <StackPanel
-                x:Name="EntryFilePanel"
-                Spacing="4"
-                Visibility="Collapsed">
-                <TextBlock Text="入口文件" />
-                <TextBlock
-                    x:Name="EntryFileText"
-                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                    TextTrimming="CharacterEllipsis" />
-                <Button
-                    x:Name="SelectEntryFileButton"
-                    HorizontalAlignment="Stretch"
-                    HorizontalContentAlignment="Center"
-                    Click="OnSelectEntryFileClick">
-                    <StackPanel Orientation="Horizontal" Spacing="8">
-                        <ui:ViewFluentIcon Icon="DocumentSearch" FontSize="16" />
-                        <TextBlock Text="选择入口文件…" />
+                <StackPanel
+                    x:Name="LocalPackagePanel"
+                    Spacing="8"
+                    Visibility="Collapsed">
+                    <StackPanel Spacing="4">
+                        <TextBlock Text="网页资源包（ZIP）" />
+                        <TextBlock
+                            x:Name="PackageStatusText"
+                            Text="尚未选择网页资源包"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            TextTrimming="CharacterEllipsis" />
+                        <StackPanel
+                            x:Name="WallpaperEngineHintPanel"
+                            Orientation="Horizontal"
+                            Spacing="6"
+                            Visibility="Collapsed">
+                            <ui:ViewFluentIcon
+                                Icon="Window"
+                                FontSize="14"
+                                VerticalAlignment="Center"
+                                Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+                            <TextBlock
+                                x:Name="WallpaperEngineHintText"
+                                Text="已检测到 Wallpaper Engine 网页壁纸"
+                                FontSize="12"
+                                VerticalAlignment="Center"
+                                Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
+                                TextTrimming="CharacterEllipsis" />
+                        </StackPanel>
+                        <ui:BlobPicker
+                            x:Name="PackagePicker"
+                            BlobUriConverter="{x:Bind BlobUriConverter, Mode=OneWay}"
+                            SuggestedStartLocation="DocumentsLibrary"
+                            BlobPicked="OnPackageBlobPicked"
+                            PickFailed="OnPackagePickFailed" />
                     </StackPanel>
-                </Button>
+
+                    <StackPanel
+                        x:Name="EntryFilePanel"
+                        Spacing="4"
+                        Visibility="Collapsed">
+                        <TextBlock Text="入口文件" />
+                        <TextBlock
+                            x:Name="EntryFileText"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            TextTrimming="CharacterEllipsis" />
+                        <Button
+                            x:Name="SelectEntryFileButton"
+                            HorizontalAlignment="Stretch"
+                            HorizontalContentAlignment="Center"
+                            Click="OnSelectEntryFileClick">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <ui:ViewFluentIcon Icon="DocumentSearch" FontSize="16" />
+                                <TextBlock Text="选择入口文件…" />
+                            </StackPanel>
+                        </Button>
+                    </StackPanel>
+
+                    <TextBlock
+                        x:Name="LocalPackageErrorText"
+                        Foreground="{ThemeResource SystemFillColorCriticalBrush}"
+                        TextWrapping="Wrap"
+                        Visibility="Collapsed" />
+                </StackPanel>
+
+                <edit:PropertyEditorRow PropertyName="AllowInteraction" />
             </StackPanel>
-
-            <TextBlock
-                x:Name="LocalPackageErrorText"
-                Foreground="{ThemeResource SystemFillColorCriticalBrush}"
-                TextWrapping="Wrap"
-                Visibility="Collapsed" />
-        </StackPanel>
-
-        <CheckBox
-            x:Name="AllowInteractionCheckBox"
-            Content="允许与页面交互"
-            Checked="OnAllowInteractionToggled"
-            Unchecked="OnAllowInteractionToggled" />
+        </edit:PropertySection>
 
         <!-- Wallpaper Engine 网页壁纸附加选项（与组件基础设置以分割线区分） -->
         <StackPanel
@@ -416,35 +422,24 @@
                 </Button>
             </Grid>
 
-            <ComboBox
-                x:Name="WallpaperLifecycleComboBox"
-                Header="报告运行模式（生命周期）"
-                HorizontalAlignment="Stretch"
-                SelectedIndex="{x:Bind WallpaperEngine.LifecycleModeIndex, Mode=TwoWay}"
-                AutomationProperties.Name="报告运行模式">
-                <ComboBoxItem Content="屏保（Screensaver）" />
-                <ComboBoxItem Content="壁纸（Wallpaper）" />
-            </ComboBox>
-
-            <muxc:NumberBox
-                x:Name="WallpaperFpsNumberBox"
-                Header="FPS 限制"
-                Style="{StaticResource EditorNumberStyle}"
-                Minimum="10"
-                Maximum="240"
-                SmallChange="5"
-                LargeChange="15"
-                Value="{x:Bind WallpaperEngine.FpsLimit, Mode=TwoWay}"
-                AutomationProperties.Name="FPS 限制" />
-
-            <ComboBox
-                x:Name="WallpaperLanguageComboBox"
-                Header="壁纸语言"
-                HorizontalAlignment="Stretch"
-                ItemsSource="{x:Bind WallpaperEngine.LanguageOptions, Mode=OneWay}"
-                SelectedItem="{x:Bind WallpaperEngine.SelectedLanguageOption, Mode=TwoWay}"
-                DisplayMemberPath="DisplayName"
-                AutomationProperties.Name="壁纸语言" />
+            <edit:PropertySection Source="{x:Bind Settings, Mode=OneWay}">
+                <StackPanel Spacing="2">
+                    <edit:PropertyEditorRow PropertyName="WallpaperEngineLifecycleMode" />
+                    <edit:PropertyEditorRow PropertyName="WallpaperEngineFpsLimit" />
+                    <edit:PropertyEditorRow PropertyName="WallpaperEngineLanguage">
+                        <edit:PropertyEditorRow.Editor>
+                            <ComboBox
+                                x:Name="WallpaperLanguageComboBox"
+                                MinWidth="0"
+                                HorizontalAlignment="Stretch"
+                                ItemsSource="{x:Bind WallpaperEngine.LanguageOptions, Mode=OneWay}"
+                                SelectedItem="{x:Bind WallpaperEngine.SelectedLanguageOption, Mode=TwoWay}"
+                                DisplayMemberPath="DisplayName"
+                                AutomationProperties.Name="壁纸语言" />
+                        </edit:PropertyEditorRow.Editor>
+                    </edit:PropertyEditorRow>
+                </StackPanel>
+            </edit:PropertySection>
 
             <StackPanel
                 Spacing="4"

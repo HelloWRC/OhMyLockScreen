@@ -59,6 +59,7 @@ public sealed partial class WebView2SettingsControl : WebView2SettingsControlBas
 
     protected override void OnSettingsChanged()
     {
+        PackagePicker.InvalidateSelection();
         if (_loaded)
         {
             ObserveSettings(SettingsInternal as WebView2ComponentSettings);
@@ -135,7 +136,6 @@ public sealed partial class WebView2SettingsControl : WebView2SettingsControlBas
             }
 
             UpdateAddressValidation();
-            AllowInteractionCheckBox.IsChecked = settings.AllowInteraction;
 
             if (!string.Equals(PackagePicker.BlobId, settings.PackageBlobId, StringComparison.OrdinalIgnoreCase))
             {
@@ -286,14 +286,6 @@ public sealed partial class WebView2SettingsControl : WebView2SettingsControlBas
         }
     }
 
-    private void OnAllowInteractionToggled(object sender, RoutedEventArgs args)
-    {
-        if (!_syncingUi && SettingsInternal is WebView2ComponentSettings { BaseValues: var settings })
-        {
-            settings.AllowInteraction = AllowInteractionCheckBox.IsChecked == true;
-        }
-    }
-
     private void OnPackageBlobPicked(object? sender, string fileName)
     {
         if (SettingsInternal is not WebView2ComponentSettings model)
@@ -352,7 +344,7 @@ public sealed partial class WebView2SettingsControl : WebView2SettingsControlBas
 
     private void OnSelectEntryFileClick(object sender, RoutedEventArgs args)
     {
-        if (SettingsInternal is not WebView2ComponentSettings { BaseValues: var settings } || _currentInspection is not { } inspection)
+        if (SettingsInternal is not WebView2ComponentSettings { BaseValues: var settings } model || _currentInspection is not { } inspection)
         {
             return;
         }
@@ -370,6 +362,7 @@ public sealed partial class WebView2SettingsControl : WebView2SettingsControlBas
                 settings.EntryFile,
                 selectedEntry =>
                 {
+                    if (!_loaded || !ReferenceEquals(SettingsInternal, model)) return;
                     settings.EntryFile = selectedEntry;
                     RefreshLocalPackageState();
                 });
