@@ -12,18 +12,26 @@
         <StackPanel Style="{StaticResource EditorFormStyle}" Spacing="2">
             <edit:PropertyEditorRow PropertyName="BaseWidth">
                 <edit:PropertyEditorRow.Suffix>
-                    <CheckBox Content="自动" MinWidth="0" FontSize="12"
-                              edit:PropertySearch.Key="IsAutoBaseWidth"
-                              AutomationProperties.Name="自动宽度"
-                              IsChecked="{x:Bind Settings.BaseValues.IsAutoBaseWidth, Mode=TwoWay}" />
+                    <StackPanel Orientation="Horizontal" Spacing="4">
+                        <CheckBox Content="自动" MinWidth="0" FontSize="12"
+                                  edit:PropertySearch.Key="IsAutoBaseWidth"
+                                  AutomationProperties.Name="自动宽度"
+                                  IsChecked="{x:Bind Settings.BaseValues.IsAutoBaseWidth, Mode=TwoWay}" />
+                        <edit:JsDriverActions Source="{x:Bind Settings, Mode=OneWay}"
+                                              PropertyName="IsAutoBaseWidth" Label="自动宽度" />
+                    </StackPanel>
                 </edit:PropertyEditorRow.Suffix>
             </edit:PropertyEditorRow>
             <edit:PropertyEditorRow PropertyName="BaseHeight">
                 <edit:PropertyEditorRow.Suffix>
-                    <CheckBox Content="自动" MinWidth="0" FontSize="12"
-                              edit:PropertySearch.Key="IsAutoBaseHeight"
-                              AutomationProperties.Name="自动高度"
-                              IsChecked="{x:Bind Settings.BaseValues.IsAutoBaseHeight, Mode=TwoWay}" />
+                    <StackPanel Orientation="Horizontal" Spacing="4">
+                        <CheckBox Content="自动" MinWidth="0" FontSize="12"
+                                  edit:PropertySearch.Key="IsAutoBaseHeight"
+                                  AutomationProperties.Name="自动高度"
+                                  IsChecked="{x:Bind Settings.BaseValues.IsAutoBaseHeight, Mode=TwoWay}" />
+                        <edit:JsDriverActions Source="{x:Bind Settings, Mode=OneWay}"
+                                              PropertyName="IsAutoBaseHeight" Label="自动高度" />
+                    </StackPanel>
                 </edit:PropertyEditorRow.Suffix>
             </edit:PropertyEditorRow>
             <edit:PropertyEditorRow PropertyName="Stretch" />

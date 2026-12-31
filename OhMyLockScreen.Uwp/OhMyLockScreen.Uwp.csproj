@@ -1,4 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="../OhMyLockScreen/JsDriverEditor.targets" />
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <ApplicationIcon>..\OhMyLockScreen\Assets\Logos\OhMyLockScreen.ico</ApplicationIcon>

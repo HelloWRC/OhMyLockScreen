@@ -1,6 +1,7 @@
 using System.Collections.Frozen;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using System.Text.Json.Serialization;
 
 namespace OhMyLockScreen.Core.Properties;
 
@@ -28,6 +29,10 @@ public abstract class ManagedProperty
         PropertyInfo = ownerType.GetProperty(name, BindingFlags.Instance | BindingFlags.Public | BindingFlags.DeclaredOnly)
             ?? throw new ArgumentException($"找不到属性 {ownerType.FullName}.{name}。", nameof(name));
         Declaration = PropertyInfo.GetCustomAttribute<ManagedPropertyAttribute>()!;
+        JsonName = PropertyInfo.GetCustomAttribute<JsonPropertyNameAttribute>()?.Name ?? name;
+        AllowsNull = valueType.IsValueType
+            ? Nullable.GetUnderlyingType(valueType) != null
+            : new NullabilityInfoContext().Create(PropertyInfo).WriteState != NullabilityState.NotNull;
         DependentProperties = Array.AsReadOnly(Declaration.Notify);
         EffectiveChange = new(name, false);
         TemporaryChange = new(name, true);
@@ -35,6 +40,8 @@ public abstract class ManagedProperty
 
     public Type OwnerType { get; }
     public string Name { get; }
+    public string JsonName { get; }
+    internal bool AllowsNull { get; }
     public Type ValueType { get; }
     public PropertyInfo PropertyInfo { get; }
     public ManagedPropertyAttribute Declaration { get; }
@@ -47,8 +54,8 @@ public abstract class ManagedProperty
 
     public abstract object? GetBaseValue(IManagedObject owner);
     public abstract bool HasTemporaryValue(IManagedObject owner);
-    internal abstract void SetTemporaryValue(ITemporaryValueTarget owner, object? value);
-    internal abstract void ClearTemporaryValue(ITemporaryValueTarget owner);
+    internal abstract void SetTemporaryValue(ITemporaryValueTarget owner, object? value, object? writer = null);
+    internal abstract void ClearTemporaryValue(ITemporaryValueTarget owner, object? writer = null);
 }
 
 public delegate ref ManagedValue<T> ManagedValueAccessor<T>(IManagedObject owner);
@@ -64,16 +71,24 @@ public sealed class ManagedProperty<T>(
 
     public override object? GetBaseValue(IManagedObject owner) => accessor(owner).BaseValue;
     public override bool HasTemporaryValue(IManagedObject owner) => accessor(owner).Temporary != null;
-    internal override void SetTemporaryValue(ITemporaryValueTarget owner, object? value) =>
-        owner.SetTemporaryValue(this, (T)value!);
-    internal override void ClearTemporaryValue(ITemporaryValueTarget owner) => owner.ClearTemporaryValue(this);
+    internal override void SetTemporaryValue(ITemporaryValueTarget owner, object? value, object? writer = null) =>
+        owner.SetTemporaryValue(this, (T)value!, writer);
+    internal override void ClearTemporaryValue(ITemporaryValueTarget owner, object? writer = null) =>
+        owner.ClearTemporaryValue(this, writer);
+}
+
+// 只有一个覆盖槽。释放驱动器时，不能清掉后来由调试面板或插件写入的值。
+internal sealed class TemporaryValue<T>(T value, object? writer)
+{
+    public T Value = value;
+    public object? Writer = writer;
 }
 
 /// <summary>每个实例持有独立存储。仅发生覆盖时分配容器，以区分临时 null 与没有覆盖。</summary>
 public struct ManagedValue<T>(T initialValue)
 {
     internal T BaseValue = initialValue;
-    internal StrongBox<T>? Temporary;
+    internal TemporaryValue<T>? Temporary;
 
     public readonly T Value => Temporary == null ? BaseValue : Temporary.Value!;
 }

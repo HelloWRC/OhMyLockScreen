@@ -1,0 +1,73 @@
+<controls:EditorPanelPageBase
+    x:Class="OhMyLockScreen.Views.Editor.JsDriverPanel"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:OhMyLockScreen.Shared.Abstractions.Controls"
+    xmlns:muxc="using:Microsoft.UI.Xaml.Controls"
+    Loaded="OnLoaded"
+    Unloaded="OnUnloaded"
+    ActualThemeChanged="OnThemeChanged">
+    <controls:EditorPanelPageBase.HeaderActions>
+        <ToggleSwitch
+            x:Name="EnabledSwitch"
+            MinWidth="0"
+            OffContent="已关闭"
+            OnContent="已启用"
+            Visibility="Collapsed"
+            Toggled="OnToggled"
+            AutomationProperties.Name="启用当前驱动器" />
+    </controls:EditorPanelPageBase.HeaderActions>
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+        <TextBlock
+            x:Name="Placeholder"
+            Margin="16,8"
+            HorizontalAlignment="Center"
+            VerticalAlignment="Center"
+            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+            TextWrapping="Wrap"
+            Text="点击属性旁的驱动器按钮开始编辑" />
+        <muxc:ProgressRing
+            x:Name="Progress"
+            Width="24"
+            Height="24"
+            IsActive="False"
+            Visibility="Collapsed" />
+        <muxc:WebView2
+            x:Name="Browser"
+            x:Load="False"
+            Visibility="Collapsed"
+            Background="Transparent"
+            AutomationProperties.Name="JavaScript 驱动器编辑器" />
+        <Grid
+            x:Name="StatusBar"
+            Grid.Row="1"
+            Padding="12,4"
+            ColumnSpacing="8"
+            BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}"
+            BorderThickness="0,1,0,0"
+            Visibility="Collapsed">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <TextBlock
+                x:Name="ErrorText"
+                Style="{StaticResource CaptionTextBlockStyle}"
+                Foreground="{ThemeResource SystemFillColorCriticalBrush}"
+                IsTextSelectionEnabled="True"
+                TextTrimming="CharacterEllipsis"
+                AutomationProperties.LiveSetting="Polite" />
+            <TextBlock
+                x:Name="TypeText"
+                Grid.Column="1"
+                MaxWidth="184"
+                Style="{StaticResource CaptionTextBlockStyle}"
+                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                TextTrimming="CharacterEllipsis" />
+        </Grid>
+    </Grid>
+</controls:EditorPanelPageBase>

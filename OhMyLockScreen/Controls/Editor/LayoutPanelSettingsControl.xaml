@@ -9,9 +9,14 @@
     Unloaded="OnUnloaded">
     <StackPanel
         Style="{StaticResource EditorFormStyle}">
+        <Grid>
+            <TextBlock Text="布局方式" VerticalAlignment="Center" />
+            <edit:JsDriverActions Source="{x:Bind Model, Mode=OneWay}" PropertyName="Kind"
+                                  Label="布局方式" HorizontalAlignment="Right" />
+        </Grid>
         <ComboBox
             edit:PropertySearch.Key="Kind"
-            Header="布局方式"
+            AutomationProperties.Name="布局方式"
             HorizontalAlignment="Stretch"
             SelectedIndex="{x:Bind ViewModel.KindIndex, Mode=TwoWay}">
             <ComboBoxItem
@@ -23,9 +28,14 @@
             <ComboBoxItem
                 Content="网格" />
         </ComboBox>
+        <Grid Visibility="{x:Bind ViewModel.ShowOrientation, Mode=OneWay, Converter={StaticResource BooleanVisibilityConverter}}">
+            <TextBlock Text="方向" VerticalAlignment="Center" />
+            <edit:JsDriverActions Source="{x:Bind Model, Mode=OneWay}" PropertyName="Orientation"
+                                  Label="方向" HorizontalAlignment="Right" />
+        </Grid>
         <ComboBox
             edit:PropertySearch.Key="Orientation"
-            Header="方向"
+            AutomationProperties.Name="方向"
             HorizontalAlignment="Stretch"
             Visibility="{x:Bind ViewModel.ShowOrientation, Mode=OneWay, Converter={StaticResource BooleanVisibilityConverter}}"
             SelectedIndex="{x:Bind ViewModel.OrientationIndex, Mode=TwoWay}">
@@ -34,9 +44,14 @@
             <ComboBoxItem
                 Content="横向" />
         </ComboBox>
+        <Grid Visibility="{x:Bind ViewModel.ShowSpacing, Mode=OneWay, Converter={StaticResource BooleanVisibilityConverter}}">
+            <TextBlock Text="间距" VerticalAlignment="Center" />
+            <edit:JsDriverActions Source="{x:Bind Model, Mode=OneWay}" PropertyName="Spacing"
+                                  Label="间距" HorizontalAlignment="Right" />
+        </Grid>
         <muxc:NumberBox
             edit:PropertySearch.Key="Spacing"
-            Header="间距"
+            AutomationProperties.Name="间距"
             Maximum="10000"
             Style="{StaticResource EditorNumberStyle}"
             Visibility="{x:Bind ViewModel.ShowSpacing, Mode=OneWay, Converter={StaticResource BooleanVisibilityConverter}}"

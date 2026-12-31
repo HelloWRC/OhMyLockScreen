@@ -128,7 +128,7 @@ internal static class MarketTests
 
             await CheckIncompatibleApiAsync(client, handler);
             await CheckMixedIdentifiersAsync(client, handler);
-            Check(logger.Contains(LogLevel.Information, "展示 7 项（API 兼容 6，API 不兼容 1）") &&
+            Check(logger.Contains(LogLevel.Information, "展示 8 项（API 兼容 7，API 不兼容 1）") &&
                   logger.Contains(LogLevel.Warning, "ID 无效 3") &&
                   !logger.Contains(LogLevel.Warning, "解析索引失败"), "Incorrect index rejection diagnostics.");
             var unavailable = await client.LoadAsync([new PluginSource("https://missing.invalid/private-key?auth=secret")], true);
@@ -157,7 +157,7 @@ internal static class MarketTests
     {
         var source = new PluginSource("https://mixed.invalid/index.zip");
         var newer = Manifest("example.new", "3.0");
-        newer.ApiVersion = "1.6.0.0";
+        newer.ApiVersion = "1.7.0.0";
         var different = Manifest("example.other", "2.0");
         different.ApiVersion = "2.0.0.0";
         var compatible = Manifest("example.compatible", "1.0");
@@ -172,6 +172,8 @@ internal static class MarketTests
         tools.ApiVersion = "1.4.0.0";
         var search = Manifest("example.search", "1.0");
         search.ApiVersion = "1.5.0.0";
+        var drivers = Manifest("example.drivers", "1.0");
+        drivers.ApiVersion = "1.6.0.0";
         static byte[] CreateIndex(params PluginManifest[] manifests) => Index(new
         {
             Plugins = manifests.Select(manifest => new
@@ -182,9 +184,9 @@ internal static class MarketTests
             })
         });
 
-        handler.Content[source.Url] = CreateIndex(compatible, managed, editor, lifecycle, tools, search, different);
+        handler.Content[source.Url] = CreateIndex(compatible, managed, editor, lifecycle, tools, search, drivers, different);
         var mixed = await client.LoadAsync([source], true);
-        Check(mixed.Errors.Count == 0 && mixed.Plugins.Count == 7 &&
+        Check(mixed.Errors.Count == 0 && mixed.Plugins.Count == 8 && mixed.Plugins[drivers.Id].IsApiCompatible &&
               mixed.Plugins[tools.Id].IsApiCompatible && mixed.Plugins[search.Id].IsApiCompatible &&
               mixed.Plugins[compatible.Id].IsApiCompatible && mixed.Plugins[managed.Id].IsApiCompatible &&
               mixed.Plugins[editor.Id].IsApiCompatible && mixed.Plugins[lifecycle.Id].IsApiCompatible &&

@@ -8,7 +8,11 @@ public static class UwpConfiguration
     public static void Initialize()
     {
         ConfigureFileHelper.ConfigureSerialization(
-            options => options.Converters.Add(new BrushJsonConverterFactory()),
+            options =>
+            {
+                options.Converters.Add(new BrushJsonConverterFactory());
+                options.Converters.Add(new PluginSettingsConverter());
+            },
             type => typeof(Brush).IsAssignableFrom(type));
     }
 }

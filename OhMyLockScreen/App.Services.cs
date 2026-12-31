@@ -48,6 +48,7 @@ using OhMyLockScreen.Services.Mcp;
 using OhMyLockScreen.Services.Mcp.Tools;
 using OhMyLockScreen.Shared.Extensions.Mcp;
 using OhMyLockScreen.Services.Scripting;
+using OhMyLockScreen.Services.Scripting.Drivers;
 using OhMyLockScreen.Services.Update;
 using OhMyLockScreen.Services.WebView;
 using OhMyLockScreen.Abstractions.Services.Mcp;
@@ -200,6 +201,7 @@ public sealed partial class App
         services.AddEditorPanel<SceneTreePanel>();
         services.AddEditorPanel<ComponentLibraryPanel>();
         services.AddEditorPanel<InspectorPanel>();
+        services.AddEditorPanel<JsDriverPanel>();
         services.AddEditorPanel<ManagedPropertiesPanel>();
         services.AddSettingsPage<GeneralSettingsPage>();
         services.AddSettingsPage<WeatherSettingsPage>();
@@ -228,6 +230,7 @@ public sealed partial class App
         services.AddSingleton<ISceneBlobStorageService, SceneBlobStorageService>();
         services.AddSingleton(_ => new WebPackageCacheService(Path.Combine(ApplicationData.Current.TemporaryFolder.Path, "wvc")));
         services.AddSingleton(TimeProvider.System);
+        services.AddJsDrivers();
         var uiDispatcher = Window.Current?.Dispatcher;
         services.AddSingleton(provider => new WeatherService(provider.GetRequiredService<SettingsService>(),
             new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }),

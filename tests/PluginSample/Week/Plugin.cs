@@ -9,6 +9,8 @@ using OhMyLockScreen.Shared.Extensions.FeatureHost;
 using OhMyLockScreen.Shared.Extensions.Mcp;
 using OhMyLockScreen.Shared.Extensions.Registry;
 using OhMyLockScreen.Shared.Extensions.Scene;
+using OhMyLockScreen.Shared.Extensions.Scripting;
+using OhMyLockScreen.Shared.Abstractions.Services.Scripting;
 using Week.Contracts;
 
 namespace Week;
@@ -19,6 +21,9 @@ public sealed class Plugin : PluginBase
     {
         services.AddSingleton(new WeekFormatter(Info.Manifest.Id));
         services.AddMcpTools<WeekTools>();
+        services.AddJsDriverSource("useWeek", _ => new WeekSource(), "本地日期对应的 ISO 周数和年份。");
+        services.AddJsDriverConverter<WeekInfo.JsConverter>();
+        services.AddJsDriverTransform<WeekInfo, string>("formatWeek", week => $"{week.Year} · 第 {week.Number} 周");
         services.AddSettingsPage<WeekSettingsPage>();
         services.AddEditorPanel<WeekEditorPanel>();
         services.AddPropertyEditorTemplate<double>("week.badgeOpacity", "WeekBadgeOpacityTemplate");
@@ -31,6 +36,34 @@ public sealed class Plugin : PluginBase
             onHandle: _ => DateTime.Today.DayOfWeek is not (DayOfWeek.Saturday or DayOfWeek.Sunday));
         services.AddPluginRpcService<IWeekService>(context);
         services.AddPluginRpcTarget<IWeekClient, WeekClient>(context);
+    }
+}
+
+[JsDriverType]
+public partial record struct WeekInfo(int Year, int Number);
+
+public sealed class WeekSource : IJsDriverSource<WeekInfo>
+{
+    public WeekInfo GetValue()
+    {
+        var today = DateTime.Today;
+        return new WeekInfo(ISOWeek.GetYear(today), ISOWeek.GetWeekOfYear(today));
+    }
+
+    public IDisposable Subscribe(Action invalidate)
+    {
+        var current = GetValue();
+        return TimeProvider.System.CreateTimer(_ =>
+        {
+            var next = GetValue();
+            if (next == current)
+            {
+                return;
+            }
+
+            current = next;
+            invalidate();
+        }, null, TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(1));
     }
 }
 

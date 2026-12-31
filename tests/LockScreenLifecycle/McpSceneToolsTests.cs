@@ -46,6 +46,7 @@ using OhMyLockScreen.Shared.Extensions.Scene;
 using OhMyLockScreen.Shared.Extensions.Scripting;
 using OhMyLockScreen.Core.Models.Mcp;
 using OhMyLockScreen.Shared.Models.Scene;
+using OhMyLockScreen.Shared.Models.Scripting;
 using OhMyLockScreen.Shared.Services.FeatureHost;
 using OhMyLockScreen.Shared.Services.Scene;
 using OhMyLockScreen.ViewModels;
@@ -398,6 +399,29 @@ internal static class McpSceneToolsTests
             Check(saved.GetSettings<TextComponentSettings>().Text == "edited", "Script persisted an override.");
             liveText.ClearTemporaryValue(TextComponentSettings.TextProperty);
             Check(liveText.Text == "edited", "Script patch did not reach the underlying setting.");
+
+            var textDriver = new JsDriverDefinition { Script = "return () => 'driven';" };
+            liveText.SetJsDriver(TextComponentSettings.TextProperty, textDriver);
+            var originalId = Guid.Parse(resObj["textId"]!.GetValue<string>());
+            var driverPatch = await RunWithDispatcherDrainAsync(window, () =>
+                CallJsonToolAsync(client, "run_script", new Dictionary<string, object?>
+                {
+                    ["script"] = $$"""
+                        const source = omls.findNodeById("{{copyGuid}}");
+                        const target = omls.findNodeById("{{originalId}}");
+                        omls.patch(target, { settings: JSON.parse(omls.toJson(source)).Settings });
+                        omls.patch(source, { settings: { $jsDrivers: { Text: { enabled: false } } } });
+                        omls.sceneService.save();
+                        return true;
+                        """
+                }));
+            var savedTarget = (ComponentSettings)scenes.Load(scenes.ActiveSceneId).FindNodeById(originalId)!;
+            var savedText = savedTarget.GetSettings<TextComponentSettings>();
+            Check(driverPatch["success"]?.GetValue<bool>() == true && savedText.Text == "edited" &&
+                  savedText.GetJsDriver(TextComponentSettings.TextProperty) == textDriver &&
+                  ReferenceEquals(((ComponentSettings)editorVm.SelectedModel!).Settings, liveText) &&
+                  liveText.GetJsDriver(TextComponentSettings.TextProperty) == (textDriver with { Enabled = false }),
+                $"Typed or partial settings patch lost the text driver: {driverPatch}");
 
             // Verify expression-style script (without top-level return) works too
             var exprResult = await RunWithDispatcherDrainAsync(window, () =>

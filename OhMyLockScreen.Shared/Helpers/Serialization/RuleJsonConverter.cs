@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using OhMyLockScreen.Shared.Abstractions.Models.Ruleset;
 using OhMyLockScreen.Shared.Models.Ruleset;
@@ -84,15 +85,24 @@ public sealed class RuleJsonConverter : JsonConverter<Rule>
             throw new JsonException("规则设置 JSON 必须是对象或 null。");
         }
 
-        var polymorphism = options.TryGetTypeInfo(typeof(IRuleSettings), out var typeInfo)
+        var polymorphism = PluginSettingsConverter.GetPolymorphicOptions(options).TryGetTypeInfo(typeof(IRuleSettings), out var typeInfo)
             ? typeInfo.PolymorphismOptions
             : null;
         var discriminatorName = polymorphism?.TypeDiscriminatorPropertyName ?? "$type";
 
         if (rawSettings.TryGetProperty(discriminatorName, out var discriminatorValue)
-            && discriminatorValue.ValueKind == JsonValueKind.String
-            && PluginSettingsConverter<IRuleSettings>.IsMissing(discriminatorValue.GetString()!, options))
+            && discriminatorValue.ValueKind == JsonValueKind.String && polymorphism != null)
         {
+            var id = discriminatorValue.GetString();
+            foreach (var candidate in polymorphism.DerivedTypes)
+            {
+                if (Equals(candidate.TypeDiscriminator, id))
+                {
+                    return rawSettings.TryGetProperty("$jsDrivers", out _)
+                        ? PluginSettingsConverter<IRuleSettings>.ReadPayload(JsonObject.Create(rawSettings)!, candidate.DerivedType, options)
+                        : rawSettings.Deserialize<IRuleSettings>(options);
+                }
+            }
             return PluginSettingsConverter<IRuleSettings>.Preserve(rawSettings.Clone(), options);
         }
         if (rawSettings.TryGetProperty(discriminatorName, out _) || polymorphism == null)

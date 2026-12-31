@@ -84,7 +84,9 @@ internal sealed class ManagedPropertiesViewModel(
         private set => SetProperty(ref field, value);
     } = [];
 
-    public string Title => _selected switch
+    public string Title => GetObjectName(_selected, components);
+
+    internal static string GetObjectName(INode? node, ComponentRegistryService components) => node switch
     {
         LayerSettings layer => string.IsNullOrWhiteSpace(layer.BaseValues.Name) ? "图层" : layer.BaseValues.Name,
         ComponentSettings component => string.IsNullOrWhiteSpace(component.BaseValues.Name)

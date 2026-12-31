@@ -24,6 +24,8 @@ public sealed partial class PropertyEditorRow : UserControl
     public PropertyEditorRow()
     {
         InitializeComponent();
+        SizeChanged += (_, _) => UpdateLayoutMode();
+        Extra.SizeChanged += (_, _) => UpdateLayoutMode();
         Loaded += OnLoaded;
         Unloaded += OnUnloaded;
     }
@@ -64,10 +66,31 @@ public sealed partial class PropertyEditorRow : UserControl
         set => SetValue(SuffixProperty, value);
     }
 
+    public bool ShowJsDriver
+    {
+        get;
+        set
+        {
+            field = value;
+            if (IsLoaded) Refresh();
+        }
+    } = true;
+
     internal double LabelWidth { get; private set; }
     internal object? BoundSource => _value?.Source;
 
-    internal void SetLabelWidth(double width) => LabelColumn.Width = new GridLength(width);
+    internal void SetLabelWidth(double width)
+    {
+        LabelColumn.Width = new GridLength(width);
+        UpdateLayoutMode();
+    }
+
+    private void UpdateLayoutMode()
+    {
+        var width = LabelColumn.Width.IsAuto ? LabelWidth : LabelColumn.Width.Value;
+        var stack = Driver.Visibility == Visibility.Visible && ActualWidth - width - Extra.ActualWidth - Driver.Width < 108;
+        VisualStateManager.GoToState(this, stack ? "Stacked" : "Inline", false);
+    }
 
     private static void OnChanged(DependencyObject sender, DependencyPropertyChangedEventArgs args)
     {
@@ -108,6 +131,7 @@ public sealed partial class PropertyEditorRow : UserControl
         _editors.Clear();
         _value = null;
         _field = null;
+        Driver.Source = null;
         // 切换设置对象时保留专用输入框的视觉树，画布可以立即把焦点交还给同一字段。
         if (Input.Content is PropertyEditorValue || !ReferenceEquals(Input.Content, Editor))
         {
@@ -155,6 +179,7 @@ public sealed partial class PropertyEditorRow : UserControl
             else
                 _value.Rebind(next);
             next.BaseValueChanged += OnBaseValueChanged;
+            Driver.Source = ShowJsDriver ? next : null;
             UpdateConditions();
             BeginBinding();
             return;
@@ -172,6 +197,9 @@ public sealed partial class PropertyEditorRow : UserControl
         _field = EditorField.Get(property);
         _value = new PropertyEditorValue(source, _field, _host);
         Label.Text = _value.Label;
+        Driver.Label = _value.Label;
+        Driver.PropertyName = property.Name;
+        Driver.Source = ShowJsDriver ? source : null;
         Label.Measure(new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
         LabelWidth = Math.Ceiling(Label.DesiredSize.Width);
         ToolTipService.SetToolTip(LayoutRoot, _field.Metadata.Description);

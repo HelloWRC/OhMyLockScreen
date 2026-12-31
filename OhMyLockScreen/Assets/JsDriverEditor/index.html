@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data:; connect-src 'self'">
+    <title>JS 驱动器</title>
+    <link rel="icon" href="data:,">
+    <style>
+        html, body, #editor {
+            height: 100%;
+            margin: 0;
+            overflow: hidden;
+            background: transparent;
+        }
+    </style>
+</head>
+<body>
+    <main id="editor"></main>
+    <script src="vs/loader.js"></script>
+    <script src="editor.js"></script>
+</body>
+</html>

@@ -24,6 +24,7 @@ public sealed partial class SceneEditorPage
     private SceneTreePanel? ActiveTree => _panelSession?.TryGet("omls.tree") as SceneTreePanel;
     private ComponentLibraryPanel? ActiveLibrary => _panelSession?.TryGet("omls.library") as ComponentLibraryPanel;
     private InspectorPanel? ActiveInspector => _panelSession?.TryGet("omls.inspector") as InspectorPanel;
+    private JsDriverPanel? ActiveDriverPanel => _panelSession?.TryGet(JsDriverPanel.PanelId) as JsDriverPanel;
 
     private void InitializeDock()
     {
@@ -77,6 +78,9 @@ public sealed partial class SceneEditorPage
                 break;
             case InspectorPanel inspector:
                 inspector.Attach(this);
+                break;
+            case JsDriverPanel drivers:
+                drivers.Attach(ViewModel);
                 break;
         }
 
@@ -136,6 +140,7 @@ public sealed partial class SceneEditorPage
             ClearDragPayload();
             ComponentPanels.Unbind();
             // 作用域中的异步依赖可能在线程池上继续释放，先在窗口线程解除内置页的 XAML 引用。
+            ActiveDriverPanel?.Detach(ViewModel);
             ActiveTree?.Detach();
             ActiveLibrary?.Detach();
             ActiveInspector?.Detach();

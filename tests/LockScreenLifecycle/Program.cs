@@ -19,7 +19,20 @@ async Task RunAsync(string name, Func<Task> test)
 if (args.Length == 0 || args.Contains("--managed-only"))
 {
     ManagedPropertyTests.Run(Run);
+    JsDriverTests.Run(Run);
+    await RunAsync("JS drivers survive actual scene export and import without active overrides", JsDriverTests.PackageAsync);
     if (args.Contains("--managed-only")) return;
+}
+
+if (args.Contains("--drivers-only") || args.Contains("--drivers-benchmark"))
+{
+    JsDriverTests.Run(Run);
+    await RunAsync("JS drivers survive actual scene export and import without active overrides", JsDriverTests.PackageAsync);
+    if (args.Contains("--drivers-benchmark"))
+    {
+        Run("JS driver benchmark", JsDriverTests.Measure);
+    }
+    return;
 }
 
 if (args.Length == 0 || args.Contains("--desktop-only"))

@@ -1,0 +1,29 @@
+<Project>
+  <!-- 仅取 Monaco 0.55.1 的静态资源，不引用 Blazor 程序集。 -->
+  <PropertyGroup>
+    <_MonacoPackageVersion>3.5.0</_MonacoPackageVersion>
+    <_MonacoRoot>$(NuGetPackageRoot)blazormonaco\$(_MonacoPackageVersion)\staticwebassets\lib\monaco-editor\min\vs\</_MonacoRoot>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageDownload Include="BlazorMonaco" Version="[$(_MonacoPackageVersion)]" />
+    <_MonacoModule Include="$(_MonacoRoot)loader.js;$(_MonacoRoot)nls.messages-loader.js" />
+    <_MonacoModule Include="$(_MonacoRoot)editor.api-*.js;$(_MonacoRoot)workers-*.js;$(_MonacoRoot)monaco.contribution-*.js" />
+    <_MonacoModule Include="$(_MonacoRoot)javascript-*.js;$(_MonacoRoot)typescript-*.js;$(_MonacoRoot)tsMode-*.js" />
+    <Content Include="@(_MonacoModule)" Link="Assets\JsDriverEditor\vs\%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="$(_MonacoRoot)editor\editor.main.js;$(_MonacoRoot)editor\editor.main.css"
+             Link="Assets\JsDriverEditor\vs\editor\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="$(_MonacoRoot)basic-languages\monaco.contribution.js"
+             Link="Assets\JsDriverEditor\vs\basic-languages\monaco.contribution.js" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="$(_MonacoRoot)assets\editor.worker-*.js;$(_MonacoRoot)assets\ts.worker-*.js"
+             Link="Assets\JsDriverEditor\vs\assets\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="$(_MonacoRoot)nls.messages.zh-cn.js.js" Link="Assets\JsDriverEditor\vs\nls.messages.zh-cn.js"
+             CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <!-- WebView2 按 URL 读取这些文件。仅跳过 PRI 索引，避免将模块名中的哈希解释为资源限定符。 -->
+  <Target Name="ExcludeMonacoFromPriIndex" BeforeTargets="_GenerateProjectPriConfigurationFiles">
+    <ItemGroup>
+      <PriOutputs Remove="$(_MonacoRoot)**\*" />
+    </ItemGroup>
+  </Target>
+</Project>

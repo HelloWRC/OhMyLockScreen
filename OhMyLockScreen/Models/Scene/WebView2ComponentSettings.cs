@@ -166,43 +166,32 @@ public partial class WebView2ComponentSettings : ManagedObject, IComponentSettin
     private void UpdateOverrides<T>(
         ManagedProperty<Dictionary<string, T>?> property,
         string key,
-        Dictionary<string, T> next)
+        Dictionary<string, T> next) =>
+        UpdateOverrides(key, () => SetBaseValue(property, next.Count == 0 ? null : next));
+
+    public void ClearWallpaperEngineProperties() => UpdateOverrides(null, () =>
     {
+        BaseValues.WallpaperEngineProperties = null;
+        BaseValues.WallpaperEngineFileProperties = null;
+    });
+
+    private void UpdateOverrides(string? key, Action update)
+    {
+        // 透传驱动器会在修改基础值时同步更新覆盖。按生效字典是否改变决定是否推送。
+        var previous = (WallpaperEngineProperties, WallpaperEngineFileProperties);
         IsUpdatingWallpaperEngineProperty = true;
         try
         {
-            SetBaseValue(property, next.Count == 0 ? null : next);
+            update();
         }
         finally
         {
             IsUpdatingWallpaperEngineProperty = false;
         }
 
-        // 渲染端按键推送增量，覆盖期间的编辑只应更新面板和持久化配置。
-        if (!HasTemporaryValue(property))
+        if (previous != (WallpaperEngineProperties, WallpaperEngineFileProperties))
         {
-            WallpaperEnginePropertyUpdated?.Invoke(this, new WallpaperEnginePropertyChangedEventArgs(key, isReset: false));
-        }
-    }
-
-    public void ClearWallpaperEngineProperties()
-    {
-        var refresh = (!HasTemporaryValue(WallpaperEnginePropertiesProperty) && BaseValues.WallpaperEngineProperties is { Count: > 0 })
-            || (!HasTemporaryValue(WallpaperEngineFilePropertiesProperty) && BaseValues.WallpaperEngineFileProperties is { Count: > 0 });
-        IsUpdatingWallpaperEngineProperty = true;
-        try
-        {
-            BaseValues.WallpaperEngineProperties = null;
-            BaseValues.WallpaperEngineFileProperties = null;
-        }
-        finally
-        {
-            IsUpdatingWallpaperEngineProperty = false;
-        }
-
-        if (refresh)
-        {
-            WallpaperEnginePropertyUpdated?.Invoke(this, new WallpaperEnginePropertyChangedEventArgs(null, isReset: true));
+            WallpaperEnginePropertyUpdated?.Invoke(this, new WallpaperEnginePropertyChangedEventArgs(key, isReset: key == null));
         }
     }
 

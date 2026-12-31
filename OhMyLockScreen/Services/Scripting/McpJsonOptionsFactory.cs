@@ -36,6 +36,7 @@ internal static class McpJsonOptionsFactory
         TypeInfoResolver = AutoJsonPolymorphicRegistrationHelper.CreateJsonTypeInfoResolver(),
         Converters =
         {
+            new PluginSettingsConverter(),
             new BrushJsonConverterFactory(),
             new ColorJsonConverter(),
             new ThicknessJsonConverter(),

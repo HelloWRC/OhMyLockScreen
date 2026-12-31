@@ -27,7 +27,10 @@ public sealed class WallpaperEngineAudioAdapter
 
     public void Reset() => Array.Clear(_levels);
 
-    public double[] BuildAudioArray(AudioSpectrumSnapshot snapshot, TimeSpan elapsed, DateTimeOffset now)
+    public double[] BuildAudioArray(AudioSpectrumSnapshot snapshot, TimeSpan elapsed, DateTimeOffset now) =>
+        BuildBands(snapshot, elapsed, now, mirror: true);
+
+    internal double[] BuildBands(AudioSpectrumSnapshot snapshot, TimeSpan elapsed, DateTimeOffset now, bool mirror)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
 
@@ -43,7 +46,7 @@ public sealed class WallpaperEngineAudioAdapter
         var attackFactor = seconds > 0 ? 1.0 - Math.Exp(-seconds / AttackTimeSeconds) : 1.0;
         var releaseFactor = seconds > 0 ? 1.0 - Math.Exp(-seconds / ReleaseTimeSeconds) : 1.0;
 
-        var audioArray = new double[TotalBandCount];
+        var audioArray = new double[mirror ? TotalBandCount : ChannelBandCount];
         for (var band = 0; band < ChannelBandCount; band++)
         {
             var target = 0.0;
@@ -69,7 +72,10 @@ public sealed class WallpaperEngineAudioAdapter
 
             var value = Math.Round(_levels[band], 5, MidpointRounding.AwayFromZero);
             audioArray[band] = value;
-            audioArray[ChannelBandCount + band] = value;
+            if (mirror)
+            {
+                audioArray[ChannelBandCount + band] = value;
+            }
         }
 
         return audioArray;

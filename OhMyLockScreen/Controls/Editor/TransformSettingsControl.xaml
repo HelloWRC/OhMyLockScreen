@@ -266,6 +266,10 @@
             </edit:PropertySection>
             <Grid
                 ColumnSpacing="4">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="*" />
@@ -303,6 +307,10 @@
                         Icon="FlipVertical"
                         FontSize="16" />
                 </ToggleButton>
+                <edit:JsDriverActions Grid.Row="1" Grid.Column="1" HorizontalAlignment="Center"
+                                      Source="{x:Bind Settings, Mode=OneWay}" PropertyName="FlipHorizontal" Label="水平翻转" />
+                <edit:JsDriverActions Grid.Row="1" Grid.Column="2" HorizontalAlignment="Center"
+                                      Source="{x:Bind Settings, Mode=OneWay}" PropertyName="FlipVertical" Label="垂直翻转" />
             </Grid>
         </StackPanel>
         <StackPanel Spacing="4">

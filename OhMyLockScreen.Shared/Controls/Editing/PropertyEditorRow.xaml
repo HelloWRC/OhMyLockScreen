@@ -122,13 +122,32 @@
         </DataTemplate>
     </UserControl.Resources>
     <Grid x:Name="LayoutRoot" ColumnSpacing="8" Margin="0,3" Background="Transparent">
+        <VisualStateManager.VisualStateGroups>
+            <VisualStateGroup>
+                <VisualState x:Name="Inline" />
+                <VisualState x:Name="Stacked">
+                    <VisualState.Setters>
+                        <Setter Target="Label.(Grid.ColumnSpan)" Value="2" />
+                        <Setter Target="Label.TextAlignment" Value="Left" />
+                        <Setter Target="InputGrid.(Grid.Row)" Value="1" />
+                        <Setter Target="InputGrid.(Grid.Column)" Value="0" />
+                        <Setter Target="InputGrid.(Grid.ColumnSpan)" Value="3" />
+                    </VisualState.Setters>
+                </VisualState>
+            </VisualStateGroup>
+        </VisualStateManager.VisualStateGroups>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
         <Grid.ColumnDefinitions>
             <ColumnDefinition x:Name="LabelColumn" Width="Auto" />
             <ColumnDefinition Width="*" />
+            <ColumnDefinition Width="Auto" />
         </Grid.ColumnDefinitions>
         <TextBlock x:Name="Label" Style="{StaticResource EditorCaptionStyle}"
                    TextAlignment="Right" TextWrapping="Wrap" VerticalAlignment="Center" />
-        <Grid Grid.Column="1">
+        <Grid x:Name="InputGrid" Grid.Column="1">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
@@ -137,5 +156,6 @@
                             SizeChanged="OnInputSizeChanged" />
             <ContentPresenter x:Name="Extra" Grid.Column="1" Margin="4,0,0,0" VerticalAlignment="Center" />
         </Grid>
+        <local:JsDriverActions x:Name="Driver" Grid.Column="2" />
     </Grid>
 </UserControl>

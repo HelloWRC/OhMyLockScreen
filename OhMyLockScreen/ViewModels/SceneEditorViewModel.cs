@@ -159,6 +159,7 @@ public sealed partial class SceneEditorViewModel : ObservableObject, IDisposable
     public event EventHandler? SelectionChanged;
     internal event EventHandler? SceneOpening;
     internal event EventHandler? SceneOpened;
+    internal event Action<IReadOnlySet<object>>? SettingsGraphChanged;
     public event EventHandler? StructureChanged;
     public event EventHandler? InspectorChanged;
     public event EventHandler? NodeStateChanged;
@@ -190,7 +191,7 @@ public sealed partial class SceneEditorViewModel : ObservableObject, IDisposable
         _graph?.Dispose();
         Scene = scene;
         _settings.Settings.LastEditedSceneId = id;
-        _graph = new ObservableSettingsGraph(scene, OnSceneChanged, OnTemporaryValueChanged);
+        _graph = ObserveScene(scene);
         SyncMetadataFromScene(scene);
         Roots.Clear();
         var root = CreateTreeItem(scene, null);
@@ -208,11 +209,14 @@ public sealed partial class SceneEditorViewModel : ObservableObject, IDisposable
     {
         if (Scene is { } scene)
         {
-            _graph ??= new ObservableSettingsGraph(scene, OnSceneChanged, OnTemporaryValueChanged);
+            _graph ??= ObserveScene(scene);
             SyncMetadataFromScene(scene);
             RefreshSaveStatus();
         }
     }
+
+    private ObservableSettingsGraph ObserveScene(SceneSettings scene) =>
+        new(scene, OnSceneChanged, OnTemporaryValueChanged, objects => SettingsGraphChanged?.Invoke(objects));
 
     internal void SetAlignmentGuides(
         IReadOnlyList<CanvasGuideLine> lines,

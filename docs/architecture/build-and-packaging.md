@@ -22,6 +22,12 @@ Windows SDK 10.0.26100.8249 的 UWP XAML 编译器调用 `HashForWinMD` 计算�
 
 ## 托管属性源生成器与插件 API
 
+注册 [JS 驱动器](../../OhMyLockScreen.PluginSdk/README.md#js-驱动器)、使用 `[JsDriverType]` 生成转换器或直接调用脚本配置接口需要宿主插件 API `1.6.0.0`。使用既有托管属性和通用属性行的插件无需重新编译就可以在编辑器中配置驱动器。
+
+脚本编辑器通过 `JsDriverEditor.targets` 随 UWP 和隔离预览包分发。还原时仅从 BlazorMonaco 提取 Monaco 静态文件。WebView2 按 URL 加载这些文件，打包时跳过其 PRI 索引，避免把模块名中的哈希当成资源限定符。
+
+升级 Monaco 时应核对静态文件与官方 npm 包的一致性、更新随附的许可文件，并用 `RenderingPreview` 验证类型提示和默认停靠高度下的补全菜单。Monaco 0.52.2 在光标下方无法放下全部候选时可能误选空间更小的上方，使菜单只剩一行。
+
 注册[属性窗格搜索索引](../../OhMyLockScreen.PluginSdk/README.md#属性窗格搜索)或使用 `PropertySearch.Key` 需要宿主插件 API `1.5.0.0`。已有托管属性和标准属性行可直接参与搜索，插件无需提高最低 API 版本或重新编译。
 
 注册或调用 [MCP 工具](mcp-and-scripting.md) 需要宿主插件 API `1.4.0.0`。UWP SDK 提供 `ModelContextProtocol.Core` 和 `Microsoft.Extensions.AI.Abstractions` 的编译依赖，运行时与宿主共享类型。其余 Microsoft.Extensions.AI 中间件和模型提供程序由插件按需携带，依赖的抽象版本需与宿主兼容。

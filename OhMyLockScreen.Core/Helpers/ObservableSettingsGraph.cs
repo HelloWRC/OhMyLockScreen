@@ -12,6 +12,7 @@ public sealed class ObservableSettingsGraph : IDisposable
     private readonly object _root;
     private readonly Action<object, string?, bool> _changed;
     private readonly Action<object, string?>? _temporaryChanged;
+    private readonly Action<IReadOnlySet<object>>? _graphChanged;
     private readonly CompositeDisposable _subscriptions = new();
     private bool _disposed;
     public ObservableSettingsGraph(object root, Action<object, string?, bool> changed)
@@ -20,17 +21,26 @@ public sealed class ObservableSettingsGraph : IDisposable
     }
 
     public ObservableSettingsGraph(object root, Action<object, string?, bool> changed, Action<object, string?>? temporaryChanged)
+        : this(root, changed, temporaryChanged, null)
+    {
+    }
+
+    internal ObservableSettingsGraph(object root, Action<object, string?, bool> changed,
+        Action<object, string?>? temporaryChanged, Action<IReadOnlySet<object>>? graphChanged)
     {
         _root = root;
         _changed = changed;
         _temporaryChanged = temporaryChanged;
+        _graphChanged = graphChanged;
         Subscribe();
     }
 
     private void Subscribe()
     {
         _subscriptions.Clear();
-        Visit(_root, new HashSet<object>(ReferenceEqualityComparer.Instance));
+        var visited = new HashSet<object>(ReferenceEqualityComparer.Instance);
+        Visit(_root, visited);
+        _graphChanged?.Invoke(visited);
     }
 
     private void Visit(object? value, HashSet<object> visited)

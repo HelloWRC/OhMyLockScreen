@@ -139,6 +139,23 @@ function Test-ManagedPropertyDiagnostics {
 using OhMyLockScreen.Core.Properties;
 using OhMyLockScreen.Shared.Models;
 
+[OhMyLockScreen.Shared.Abstractions.Services.Scripting.JsDriverType]
+public class MissingDriverPartial
+{
+    public int Number { get; set; }
+}
+
+public class BaseReading
+{
+    public int Hour { get; set; }
+}
+
+[OhMyLockScreen.Shared.Abstractions.Services.Scripting.JsDriverType]
+public partial class ConflictingReading : BaseReading
+{
+    public new int Hour { get; set; }
+}
+
 public partial class InvalidManagedProperties : ManagedObject
 {
     [ManagedProperty]
@@ -164,6 +181,7 @@ public partial class InvalidManagedProperties : ManagedObject
             OMLS001 = 'MissingPartial'
             OMLS002 = 'Conflict'
             OMLS003 = 'WrongDefault'
+            OMLS004 = 'MissingDriverPartial'
         }
         foreach ($code in $expected.Keys) {
             if (!($output -match "InvalidManagedProperties\.cs\(\d+,\d+\).*\b$code\b.*\b$($expected[$code])\b")) {
@@ -173,10 +191,13 @@ public partial class InvalidManagedProperties : ManagedObject
         if (!($output -match '\bOMLS003\b.*\bArrayDefault\b.*\bDefaultValueFactory\b')) {
             throw "数组默认值未提示改用 DefaultValueFactory。`n$($output -join [Environment]::NewLine)"
         }
+        if (!($output -match '\bOMLS004\b.*\bConflictingReading\b')) {
+            throw "未检出与继承成员冲突的 JS 成员。`n$($output -join [Environment]::NewLine)"
+        }
         if ($output -match '\bCS8785\b|ValidManagedDefaults\.cs\(\d+,\d+\).*\bCS9248\b') {
             throw "非法默认值导致其他托管属性无法生成。`n$($output -join [Environment]::NewLine)"
         }
-        Write-Output '已验证托管属性诊断 OMLS001、OMLS002、OMLS003。'
+        Write-Output '已验证托管属性与 JS 驱动器诊断 OMLS001、OMLS002、OMLS003、OMLS004。'
     }
     finally {
         if (Test-Path -LiteralPath $invalidSource) {

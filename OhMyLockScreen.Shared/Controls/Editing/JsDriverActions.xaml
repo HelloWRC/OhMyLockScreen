@@ -1,0 +1,30 @@
+<ToggleButton
+    x:Class="OhMyLockScreen.Shared.Controls.Editing.JsDriverActions"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:common="using:FluentIcons.Common"
+    xmlns:ui="using:OhMyLockScreen.Shared.Controls.UI"
+    Style="{StaticResource TransparentToggleButton}"
+    Width="28"
+    Height="28"
+    MinWidth="0"
+    MinHeight="0"
+    Padding="0"
+    AllowFocusOnInteraction="False"
+    Loaded="OnLoaded"
+    Unloaded="OnUnloaded">
+    <ToggleButton.Resources>
+        <Style x:Key="ActiveDriverIcon" TargetType="ui:ViewFluentIcon">
+            <Setter Property="Foreground" Value="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+        </Style>
+        <Style x:Key="FailedDriverIcon" TargetType="ui:ViewFluentIcon">
+            <Setter Property="Foreground" Value="{ThemeResource SystemFillColorCriticalBrush}" />
+        </Style>
+    </ToggleButton.Resources>
+    <ui:ViewFluentIcon
+        x:Name="ScriptIcon"
+        Icon="FStop"
+        IconSize="{x:Bind common:IconSize.Size20}"
+        IconVariant="{x:Bind common:IconVariant.Regular}"
+        FontSize="20" />
+</ToggleButton>

@@ -8,6 +8,7 @@ using OhMyLockScreen.Services.Scene;
 using OhMyLockScreen.Shared.Abstractions.Models.Scene;
 using OhMyLockScreen.Shared.Abstractions.Services.Scene;
 using OhMyLockScreen.Shared.Controls.Scene;
+using OhMyLockScreen.Shared.Controls.Editing;
 using OhMyLockScreen.Shared.Controls.UI;
 using OhMyLockScreen.Shared.Models.Scene;
 using Windows.Foundation;
@@ -161,6 +162,19 @@ public sealed partial class App
         }
     }
 
+    private static async Task<T> FindInputAsync<T>(FrameworkElement editor, string property) where T : FrameworkElement
+    {
+        // 面板 Loaded 时，自动生成的属性行和输入模板可能还没有加载。
+        T? input = null;
+        await WaitUntilAsync(() =>
+        {
+            var row = editor.FindDescendants().OfType<PropertyEditorRow>().SingleOrDefault(item => item.PropertyName == property);
+            input = (row?.FindName("Input") as ContentControl)?.FindDescendants().OfType<T>().SingleOrDefault();
+            return input is { IsLoaded: true };
+        }, $"load {property} editor");
+        return input!;
+    }
+
     private static async Task VerifyDynamicBindingsAsync(Window window)
     {
         var components = IAppHost.GetRequiredService<IComponentsService>();
@@ -173,7 +187,7 @@ public sealed partial class App
         })!;
         window.Content = spectrumPanel;
         await WaitUntilAsync(() => spectrumPanel.IsLoaded, "spectrum editor loaded");
-        var count = spectrumPanel.FindDescendants().OfType<Microsoft.UI.Xaml.Controls.NumberBox>().First();
+        var count = await FindInputAsync<DraggableNumberBox>(spectrumPanel, nameof(spectrum.BarCount));
         Require(count.Value == 64 && ReferenceEquals(spectrumPanel.DataContext, spectrum), "spectrum base value binding");
         count.Value = 96;
         await WaitUntilAsync(() => spectrum.BaseValues.BarCount == 96, "spectrum editor writes base value");
@@ -188,7 +202,7 @@ public sealed partial class App
         })!;
         window.Content = viewboxPanel;
         await WaitUntilAsync(() => viewboxPanel.IsLoaded, "viewbox editor loaded");
-        var width = viewboxPanel.FindDescendants().OfType<Microsoft.UI.Xaml.Controls.NumberBox>().First();
+        var width = await FindInputAsync<DraggableNumberBox>(viewboxPanel, nameof(viewbox.BaseWidth));
         Require(width.Value == 300, "viewbox editor reads the base width");
         width.Value = double.NaN;
         Require(viewbox.BaseValues.BaseWidth == 300, "empty width input preserves its base value");
@@ -206,16 +220,20 @@ public sealed partial class App
         })!;
         window.Content = mediaPanel;
         await WaitUntilAsync(() => mediaPanel.IsLoaded, "media editor loaded");
-        var toggles = mediaPanel.FindDescendants().OfType<CheckBox>().ToArray();
-        Require(toggles.Length == 2 && toggles.All(toggle => toggle.IsChecked == true), "inherited and derived base value bindings");
+        var toggles = new[]
+        {
+            await FindInputAsync<ToggleSwitch>(mediaPanel, nameof(media.ShowSideDim)),
+            await FindInputAsync<ToggleSwitch>(mediaPanel, nameof(media.HideWhenNoMedia))
+        };
+        Require(toggles.All(toggle => toggle.IsOn), "inherited and derived base value bindings");
         foreach (var toggle in toggles)
         {
-            toggle.IsChecked = false;
+            toggle.IsOn = false;
         }
         await WaitUntilAsync(() => !media.BaseValues.ShowSideDim && !media.BaseValues.HideWhenNoMedia, "media panel writes base values");
         media.BaseValues.ShowSideDim = true;
         media.BaseValues.HideWhenNoMedia = true;
-        await WaitUntilAsync(() => toggles.All(toggle => toggle.IsChecked == true), "media panel receives hidden base changes");
+        await WaitUntilAsync(() => toggles.All(toggle => toggle.IsOn), "media panel receives hidden base changes");
         Require(!media.ShowSideDim && !media.HideWhenNoMedia, "media overrides retained");
         Log("Spectrum, viewbox and media dynamic bindings edit independent base values");
     }

@@ -176,7 +176,7 @@ public static class AutoJsonPolymorphicRegistrationHelper
 
     private static void JsonTypeInfoResolverModifier(JsonTypeInfo info)
     {
-        if (!TypeAlias.TryGetValue(info.Type, out var alias))
+        if (info.Kind == JsonTypeInfoKind.None || !TypeAlias.TryGetValue(info.Type, out var alias))
         {
             return;
         }

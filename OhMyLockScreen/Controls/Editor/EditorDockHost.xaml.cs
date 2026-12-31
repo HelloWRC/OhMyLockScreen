@@ -1,6 +1,10 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using FluentIcons.Common;
 using OhMyLockScreen.Models.Editor;
+using OhMyLockScreen.Core.Properties;
+using OhMyLockScreen.Shared.Controls.Editing;
+using OhMyLockScreen.Shared.Models;
+using OhMyLockScreen.Views.Editor;
 using OhMyLockScreen.Shared.Abstractions.Controls;
 using OhMyLockScreen.Shared.Attributes;
 using OhMyLockScreen.Shared.Services.Registry;
@@ -27,7 +31,7 @@ public sealed partial class EditorDockButton(EditorDockItem item, EditorPanelInf
     private Visibility _indicatorVisibility = Visibility.Collapsed;
 }
 
-public sealed partial class EditorDockHost : UserControl
+public sealed partial class EditorDockHost : UserControl, IJsDriverEditor
 {
     private readonly Dictionary<EditorDockGroup, EditorDockPane> _panes;
     private readonly Dictionary<string, EditorDockButton> _buttons = new(StringComparer.Ordinal);
@@ -226,6 +230,21 @@ public sealed partial class EditorDockHost : UserControl
     }
 
     private void Save() => LayoutChanged?.Invoke(_layout.Snapshot());
+
+    void IJsDriverEditor.EditDriver(ManagedObject owner, ManagedProperty property, string label)
+    {
+        if (!_opened || _resolve == null || !_buttons.TryGetValue(JsDriverPanel.PanelId, out var button))
+        {
+            return;
+        }
+
+        _layout.Show(button.Item.Id);
+        Commit(button.Item, true);
+        if (button.Item.IsOpen && _resolve(button.Item.Id) is JsDriverPanel panel)
+        {
+            panel.Edit(owner, property, label);
+        }
+    }
 
     private void OnIconClick(object sender, RoutedEventArgs args)
     {

@@ -4,6 +4,7 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:controls="using:OhMyLockScreen.Shared.Abstractions.Controls"
     xmlns:editor="using:OhMyLockScreen.Controls.Editor"
+    xmlns:edit="using:OhMyLockScreen.Shared.Controls.Editing"
     xmlns:muxc="using:Microsoft.UI.Xaml.Controls"
     xmlns:ui="using:OhMyLockScreen.Shared.Controls.UI"
     xmlns:vm="using:OhMyLockScreen.ViewModels"
@@ -123,6 +124,7 @@
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
                     <!-- WinUI 根据此 AutomationId 从子节点中排除标题按钮，避免自动化树回指 Expander。 -->
                     <ToggleButton
@@ -160,8 +162,9 @@
                                 ToolTipService.ToolTip="{Binding Title}" />
                         </Grid>
                     </ToggleButton>
+                    <edit:JsDriverActions Grid.Column="1" Source="{Binding Feature}" PropertyName="IsEnabled" Label="特性启用状态" />
                     <Button
-                        Grid.Column="1"
+                        Grid.Column="2"
                         Style="{StaticResource EditorTransparentIconButtonStyle}"
                         Command="{Binding ToggleEnabledCommand}"
                         ToolTipService.ToolTip="{Binding ToggleEnabledToolTip}"
@@ -169,7 +172,7 @@
                         <ui:ViewFluentIcon Icon="{Binding ToggleEnabledIcon}" FontSize="14" />
                     </Button>
                     <Button
-                        Grid.Column="2"
+                        Grid.Column="3"
                         Style="{StaticResource EditorTransparentIconButtonStyle}"
                         Command="{Binding RemoveCommand}"
                         ToolTipService.ToolTip="移除特性"

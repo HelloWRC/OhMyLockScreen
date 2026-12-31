@@ -22,6 +22,13 @@ public sealed partial class CountdownTextStyleSettingsControl : UserControl
 
     public CountdownTextStyleSettingsControl() => InitializeComponent();
 
+    public string FieldPrefix { get; set; } = "";
+
+    private string CustomizeField => $"Customize{FieldPrefix}Text";
+    private string FontSizeField => $"{FieldPrefix}FontSize";
+    private string BoldField => $"Is{FieldPrefix}Bold";
+    private string EmphasizeField => $"Emphasize{FieldPrefix}";
+
     public string Label
     {
         get => (string)GetValue(LabelProperty);

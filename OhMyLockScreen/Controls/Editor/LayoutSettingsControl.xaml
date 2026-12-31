@@ -12,19 +12,27 @@
         <StackPanel Style="{StaticResource EditorFormStyle}" Spacing="2">
             <edit:PropertyEditorRow PropertyName="Width">
                 <edit:PropertyEditorRow.Suffix>
-                    <CheckBox Content="自动" MinWidth="0" FontSize="12"
-                              edit:PropertySearch.Key="IsAutoWidth"
-                              IsChecked="{x:Bind Settings.BaseValues.IsAutoWidth, Mode=TwoWay}" />
+                    <StackPanel Orientation="Horizontal" Spacing="4">
+                        <CheckBox Content="自动" MinWidth="0" FontSize="12"
+                                  edit:PropertySearch.Key="IsAutoWidth"
+                                  IsChecked="{x:Bind Settings.BaseValues.IsAutoWidth, Mode=TwoWay}" />
+                        <edit:JsDriverActions Source="{x:Bind Settings, Mode=OneWay}"
+                                              PropertyName="IsAutoWidth" Label="自动宽度" />
+                    </StackPanel>
                 </edit:PropertyEditorRow.Suffix>
             </edit:PropertyEditorRow>
             <edit:PropertyEditorRow PropertyName="Height">
                 <edit:PropertyEditorRow.Suffix>
-                    <CheckBox Content="自动" MinWidth="0" FontSize="12"
-                              edit:PropertySearch.Key="IsAutoHeight"
-                              IsChecked="{x:Bind Settings.BaseValues.IsAutoHeight, Mode=TwoWay}" />
+                    <StackPanel Orientation="Horizontal" Spacing="4">
+                        <CheckBox Content="自动" MinWidth="0" FontSize="12"
+                                  edit:PropertySearch.Key="IsAutoHeight"
+                                  IsChecked="{x:Bind Settings.BaseValues.IsAutoHeight, Mode=TwoWay}" />
+                        <edit:JsDriverActions Source="{x:Bind Settings, Mode=OneWay}"
+                                              PropertyName="IsAutoHeight" Label="自动高度" />
+                    </StackPanel>
                 </edit:PropertyEditorRow.Suffix>
             </edit:PropertyEditorRow>
-            <edit:PropertyEditorRow PropertyName="IsAutoAlignment" />
+            <edit:PropertyEditorRow PropertyName="IsAutoAlignment" ShowJsDriver="False" />
             <edit:PropertyEditorRow PropertyName="HorizontalAlignment">
                 <edit:PropertyEditorRow.Editor>
                     <toolkit:Segmented

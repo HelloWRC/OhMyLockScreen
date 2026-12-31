@@ -5,12 +5,12 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:ui="using:OhMyLockScreen.Shared.Controls.UI"
     xmlns:edit="using:OhMyLockScreen.Shared.Controls.Editing">
-    <Grid ColumnSpacing="4">
-        <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="Auto" />
-            <ColumnDefinition Width="*" />
-            <ColumnDefinition Width="Auto" />
-        </Grid.ColumnDefinitions>
+    <Grid RowSpacing="2">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
 
         <VisualStateManager.VisualStateGroups>
             <VisualStateGroup>
@@ -27,6 +27,8 @@
 
         <CheckBox
             x:Name="CustomizeCheckBox"
+            Content="{x:Bind Label, Mode=OneWay}"
+            FontSize="12"
             MinWidth="0"
             MinHeight="0"
             Height="32"
@@ -36,37 +38,41 @@
             ToolTipService.ToolTip="自定义文本样式"
             AutomationProperties.Name="{x:Bind CustomizeAutomationName(Label), Mode=OneWay}" />
 
-        <StackPanel Grid.Column="1" Spacing="1">
-            <TextBlock Style="{ThemeResource CaptionTextBlockStyle}" Text="{x:Bind Label, Mode=OneWay}" />
-            <Grid ColumnSpacing="6">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="Auto" />
-                    <ColumnDefinition Width="*" />
-                </Grid.ColumnDefinitions>
-                <ui:ViewFluentIcon
-                    x:Name="FontSizeIcon"
-                    Icon="TextFontSize"
-                    FontSize="20"
-                    VerticalAlignment="Center"
-                    Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
-                <edit:DraggableNumberBox
-                    x:Name="FontSizeBox"
-                    Grid.Column="1"
-                    DragPrecision="0"
-                    Minimum="1"
-                    Maximum="512"
-                    IsEnabled="{x:Bind IsCustomizing, Mode=OneWay}"
-                    ToolTipService.ToolTip="字号"
-                    AutomationProperties.Name="{x:Bind FontSizeAutomationName(Label), Mode=OneWay}"
-                    Value="{Binding FontSizeValue, ElementName=StyleEditor, Mode=TwoWay, Converter={StaticResource FiniteNumberConverter}}" />
-            </Grid>
-        </StackPanel>
+        <edit:JsDriverActions Source="{Binding}" PropertyName="{x:Bind CustomizeField}"
+                              Label="{x:Bind CustomizeAutomationName(Label)}" HorizontalAlignment="Right" />
+        <Grid Grid.Row="1" ColumnSpacing="6">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <ui:ViewFluentIcon
+                x:Name="FontSizeIcon"
+                Icon="TextFontSize"
+                FontSize="20"
+                VerticalAlignment="Center"
+                Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
+            <edit:DraggableNumberBox
+                x:Name="FontSizeBox"
+                Grid.Column="1"
+                DragPrecision="0"
+                Minimum="1"
+                Maximum="512"
+                IsEnabled="{x:Bind IsCustomizing, Mode=OneWay}"
+                ToolTipService.ToolTip="字号"
+                AutomationProperties.Name="{x:Bind FontSizeAutomationName(Label), Mode=OneWay}"
+                Value="{Binding FontSizeValue, ElementName=StyleEditor, Mode=TwoWay, Converter={StaticResource FiniteNumberConverter}}" />
+            <edit:JsDriverActions Grid.Column="2" Source="{Binding}" PropertyName="{x:Bind FontSizeField}"
+                                  Label="{x:Bind FontSizeAutomationName(Label)}" />
+        </Grid>
 
-        <StackPanel
-            Grid.Column="2"
-            Orientation="Horizontal"
-            Spacing="2"
-            VerticalAlignment="Bottom">
+        <Grid Grid.Row="2" ColumnSpacing="4">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
             <ToggleButton
                 x:Name="BoldButton"
                 Style="{StaticResource EditorTransparentIconToggleButtonStyle}"
@@ -76,14 +82,19 @@
                 AutomationProperties.Name="{x:Bind BoldAutomationName(Label), Mode=OneWay}">
                 <ui:ViewFluentIcon Icon="TextBold" FontSize="16" />
             </ToggleButton>
+            <edit:JsDriverActions Grid.Column="1" Source="{Binding}" PropertyName="{x:Bind BoldField}"
+                                  Label="{x:Bind BoldAutomationName(Label)}" />
             <ToggleButton
                 x:Name="EmphasizeButton"
+                Grid.Column="2"
                 Style="{StaticResource EditorTransparentIconToggleButtonStyle}"
                 IsChecked="{x:Bind ToNullable(IsEmphasized), Mode=TwoWay, BindBack=SetIsEmphasized}"
                 ToolTipService.ToolTip="使用强调色"
                 AutomationProperties.Name="{x:Bind EmphasizeAutomationName(Label), Mode=OneWay}">
                 <ui:ViewFluentIcon Icon="ColorFill" FontSize="16" />
             </ToggleButton>
-        </StackPanel>
+            <edit:JsDriverActions Grid.Column="3" Source="{Binding}" PropertyName="{x:Bind EmphasizeField}"
+                                  Label="{x:Bind EmphasizeAutomationName(Label)}" />
+        </Grid>
     </Grid>
 </UserControl>

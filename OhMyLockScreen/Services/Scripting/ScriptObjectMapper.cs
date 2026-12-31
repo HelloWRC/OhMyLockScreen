@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Collections.Immutable;
 using System.Globalization;
 using System.Reflection;
 using System.Text.Json;
@@ -14,9 +15,11 @@ using OhMyLockScreen.Shared.Abstractions.Models.Ruleset;
 using OhMyLockScreen.Shared.Abstractions.Models.Scene;
 using OhMyLockScreen.Shared.Abstractions.Services;
 using OhMyLockScreen.Shared.Helpers.Serialization;
+using OhMyLockScreen.Shared.Models;
 using OhMyLockScreen.Shared.Models.FeatureHost;
 using OhMyLockScreen.Shared.Models.Ruleset;
 using OhMyLockScreen.Shared.Models.Scene;
+using OhMyLockScreen.Shared.Models.Scripting;
 using OhMyLockScreen.Shared.Services.FeatureHost;
 using OhMyLockScreen.Shared.Services.Scene;
 using Windows.Foundation;
@@ -64,6 +67,12 @@ internal sealed class ScriptObjectMapper(
                 continue;
             }
 
+            if (target is ManagedObject owner && string.Equals(key, "$jsDrivers", StringComparison.Ordinal))
+            {
+                PatchJsDrivers(owner, rawValue, options);
+                continue;
+            }
+
             if (string.Equals(key, "Settings", StringComparison.OrdinalIgnoreCase))
             {
                 if (TryPatchContainerSettings(target, rawValue, options))
@@ -80,6 +89,34 @@ internal sealed class ScriptObjectMapper(
 
             ApplyPropertyPatch(target, property, rawValue, options);
         }
+    }
+
+    private void PatchJsDrivers(ManagedObject owner, JsonNode? patch, JsonSerializerOptions options)
+    {
+        if (patch == null)
+        {
+            owner.ReplaceJsDrivers(null);
+            return;
+        }
+
+        // 只合并指定的属性和字段，完成后一次发布，避免修改正在使用的定义。
+        var drivers = owner.JsDrivers ?? ImmutableDictionary<string, JsDriverDefinition>.Empty;
+        foreach (var (name, change) in patch.AsObject())
+        {
+            if (change == null)
+            {
+                drivers = drivers.Remove(name);
+                continue;
+            }
+
+            var definition = drivers.GetValueOrDefault(name) is { } existing
+                ? existing with { }
+                : new JsDriverDefinition();
+            PatchObject(definition, change.AsObject(), options);
+            drivers = drivers.SetItem(name, definition);
+        }
+
+        owner.ReplaceJsDrivers(drivers);
     }
 
     internal object? FromJson(

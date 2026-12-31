@@ -5,6 +5,7 @@ using OhMyLockScreen.Core;
 using OhMyLockScreen.Shared.Abstractions.Controls;
 using OhMyLockScreen.Shared.Abstractions.Controls.Scene;
 using OhMyLockScreen.Shared.Abstractions.Services.Scene;
+using OhMyLockScreen.Shared.Abstractions.Services.Scripting;
 using OhMyLockScreen.Shared.Controls.UI;
 using OhMyLockScreen.Shared.FeatureHost;
 using OhMyLockScreen.Shared.Models.Scene;
@@ -60,6 +61,7 @@ public sealed partial class ScenePresenter : UserControl, ISceneBlobContext, IDe
         nameof(Scene), typeof(SceneSettings), typeof(ScenePresenter), new PropertyMetadata(null, OnSceneChanged));
 
     private FeatureAttacher? _featureAttacher;
+    private IDisposable? _drivers;
     private Window? _viewWindow;
     private Storyboard? _unlockReturnStoryboard;
     private Storyboard? _unlockStoryboard;
@@ -205,6 +207,11 @@ public sealed partial class ScenePresenter : UserControl, ISceneBlobContext, IDe
     private static void OnSceneChanged(DependencyObject sender, DependencyPropertyChangedEventArgs args)
     {
         var presenter = (ScenePresenter)sender;
+        if (presenter.IsActive)
+        {
+            presenter.AttachDrivers();
+        }
+
         presenter.UpdateBlobContext();
         if (presenter._featureAttacher != null)
         {
@@ -225,6 +232,14 @@ public sealed partial class ScenePresenter : UserControl, ISceneBlobContext, IDe
     }
 
     private void OnLoading(FrameworkElement sender, object args) => EnsureDefaultRequestedTheme();
+
+    private void AttachDrivers()
+    {
+        _drivers?.Dispose();
+        _drivers = Scene is { } scene
+            ? IAppHost.TryGetService<IJsDriverHost>()?.Attach(scene, Dispatcher)
+            : null;
+    }
 
     private void EnsureDefaultRequestedTheme()
     {
@@ -252,6 +267,7 @@ public sealed partial class ScenePresenter : UserControl, ISceneBlobContext, IDe
 
         EnsureDefaultRequestedTheme();
         _parallaxClock = IAppHost.TryGetService<TimeProvider>() ?? TimeProvider.System;
+        AttachDrivers();
         UpdateBlobContext();
         Bindings.Update();
         _featureAttacher ??= new FeatureAttacher(this) { FeatureContainer = Scene };
@@ -308,6 +324,8 @@ public sealed partial class ScenePresenter : UserControl, ISceneBlobContext, IDe
         var attacher = _featureAttacher;
         _featureAttacher = null;
         attacher?.Dispose();
+        _drivers?.Dispose();
+        _drivers = null;
     }
 
     private Task PlayUnlockAnimationCoreAsync()

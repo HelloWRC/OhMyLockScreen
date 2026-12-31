@@ -264,6 +264,11 @@
     </local:WebView2SettingsControlBase.Resources>
 
     <StackPanel Style="{StaticResource EditorFormStyle}">
+        <Grid>
+            <TextBlock Text="网页来源" VerticalAlignment="Center" />
+            <edit:JsDriverActions Source="{x:Bind Settings, Mode=OneWay}" PropertyName="SourceMode"
+                                  Label="网页来源" HorizontalAlignment="Right" />
+        </Grid>
         <ui:AccessibleSegmented
             x:Name="SourceModeSelector"
             edit:PropertySearch.Key="SourceMode"
@@ -325,7 +330,11 @@
                     Spacing="8"
                     Visibility="Collapsed">
                     <StackPanel edit:PropertySearch.Key="Package" Spacing="4">
-                        <TextBlock Text="网页资源包（ZIP）" />
+                        <Grid>
+                            <TextBlock Text="网页资源包（ZIP）" VerticalAlignment="Center" />
+                            <edit:JsDriverActions Source="{x:Bind Settings, Mode=OneWay}" PropertyName="PackageBlobId"
+                                                  Label="网页资源包（ZIP）" HorizontalAlignment="Right" />
+                        </Grid>
                         <TextBlock
                             x:Name="PackageStatusText"
                             Text="尚未选择网页资源包"
@@ -362,7 +371,11 @@
                         edit:PropertySearch.Key="EntryFile"
                         Spacing="4"
                         Visibility="Collapsed">
-                        <TextBlock Text="入口文件" />
+                        <Grid>
+                            <TextBlock Text="入口文件" VerticalAlignment="Center" />
+                            <edit:JsDriverActions Source="{x:Bind Settings, Mode=OneWay}" PropertyName="EntryFile"
+                                                  Label="入口文件" HorizontalAlignment="Right" />
+                        </Grid>
                         <TextBlock
                             x:Name="EntryFileText"
                             Foreground="{ThemeResource TextFillColorSecondaryBrush}"

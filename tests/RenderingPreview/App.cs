@@ -70,6 +70,7 @@ public sealed partial class App : Application, IXamlMetadataProvider
             {
                 OhMyLockScreen.App.ConfigureServices(services, null, false);
                 services.AddSingleton<ILockScreenProviderRpc>(new PreviewProvider());
+                services.AddScoped<DeferredPanelCleanup>();
             }).Build())
             {
                 IAppHost.Host = host;

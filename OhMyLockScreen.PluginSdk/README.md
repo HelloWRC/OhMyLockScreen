@@ -55,6 +55,54 @@ public sealed partial class WeekSettings : ManagedObject, IComponentSettings
 
 在仓库根目录使用 PowerShell 7 运行 `./tests/PluginSample/Verify-Sdk.ps1 -VersionSuffix managed`，可从当前源码打包两个 SDK，并用临时 NuGet 源构建示例。脚本将本次打包的版本传给 `OmlsSdkVersion`。单独编译示例时，需通过该属性和 NuGet 源指定对应的本地包，已发布的旧版 SDK 不含此生成器。
 
+## JS 驱动器
+
+已有托管属性会自动支持脚本。插件要注册自己的来源、变换或类型，需在 `manifest.yml` 中声明 `apiVersion: 1.6.0.0`。使用 `OhMyLockScreen.Shared.Abstractions.Services.Scripting` 的契约和 `OhMyLockScreen.Shared.Extensions.Scripting` 的注册方法。
+
+以下示例在 `PluginBase.Initialize` 中提供一个每分钟更新的数据源。将 `MinuteInfo` 和 `MinuteSource` 声明在命名空间顶层。
+
+```csharp
+[JsDriverType]
+public partial record struct MinuteInfo(int Hour, int Minute);
+
+public sealed class MinuteSource : IJsDriverSource<MinuteInfo>
+{
+    public MinuteInfo GetValue()
+    {
+        var now = DateTime.Now;
+        return new MinuteInfo(now.Hour, now.Minute);
+    }
+
+    public IDisposable Subscribe(Action invalidate)
+    {
+        var now = DateTime.Now;
+        var next = TimeSpan.FromMinutes(1) - TimeSpan.FromTicks(now.Ticks % TimeSpan.TicksPerMinute);
+        return TimeProvider.System.CreateTimer(_ => invalidate(), null, next, TimeSpan.FromMinutes(1));
+    }
+}
+```
+
+```csharp
+services.AddJsDriverConverter<MinuteInfo.JsConverter>();
+services.AddJsDriverSource("useMinute", _ => new MinuteSource(), "本地时分");
+services.AddJsDriverTransform<MinuteInfo, string>("formatMinute",
+    t => $"{t.Hour:00}:{t.Minute:00}");
+```
+
+在文本属性的驱动器里调用这两个函数，Monaco 会提示 `time().hour`、`time().minute` 和 `formatMinute` 的签名。
+
+```javascript
+const time = useMinute();
+return () => formatMinute(time());
+```
+
+- **主动来源**在初始化时通过 `useXXX()` 订阅。传给 `Subscribe` 的回调允许跨线程调用。宿主合并通知后在视图线程调用 `GetValue()`，同轮共享采样结果。返回的 `IDisposable` 应解除事件或释放计时器。避免在读取时阻塞或跨视图共享 XAML 对象。
+- **中间变换**只在求值函数调用时执行。多个参数可实现 `IJsDriverTransform`，声明 `Parameters` 和 `ReturnType`，在 `Invoke` 中用 `arguments.Get<T>(index)` 读取参数，再用 `services.AddJsDriverTransform<MyTransform>()` 注册。
+- **类型转换**可通过 `[JsDriverType]` 为有无参构造函数的顶层非泛型 `partial` 类或结构体生成嵌套的 `JsConverter`。公开可读写的实例属性和字段从基类到派生类按声明顺序生成首字母小写的 JS 成员与构造参数。重写属性保留原参数位置，隐藏成员造成重名时报告 `OMLS004`。其他结构可自行实现 `JsDriverConverter<T>`。例如上面的类型也支持 `new MinuteInfo(9, 30)`。
+- **属性配置**使用 `settings.GetJsDriver(WeekSettings.BadgeOpacityProperty)` 查询。调用 `settings.SetJsDriver(WeekSettings.BadgeOpacityProperty, definition)` 替换 `OhMyLockScreen.Shared.Models.Scripting.JsDriverDefinition`，传 `null` 移除配置。使用 `definition with { Enabled = false }` 可保留脚本并关闭驱动器。
+
+完整示例见 [Week 插件](../tests/PluginSample/Week/Plugin.cs)。[驱动器说明](../docs/architecture/mcp-and-scripting.md#js-属性驱动器)列出了内置来源、变换和脚本执行规则。
+
 ## 自动生成特性配置界面
 
 使用编辑器 API 时声明 `apiVersion: 1.2.0.0`。调用 `services.AddFeature<MyFeature>()` 后，宿主为具有托管属性的特性设置生成面板。已通过第二个泛型参数注册的专用控件保持优先。

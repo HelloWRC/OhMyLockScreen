@@ -1,5 +1,6 @@
 using System.Reflection;
 using CommunityToolkit.WinUI;
+using Microsoft.Extensions.DependencyInjection;
 using OhMyLockScreen;
 using OhMyLockScreen.Controls.Editor;
 using OhMyLockScreen.Controls.SceneManager;
@@ -12,6 +13,7 @@ using OhMyLockScreen.Shared.Controls.UI;
 using OhMyLockScreen.Shared.Models.Scene;
 using OhMyLockScreen.ViewModels;
 using OhMyLockScreen.Views;
+using OhMyLockScreen.Views.Editor;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Automation.Peers;
 using Windows.UI.Xaml.Automation.Provider;
@@ -25,6 +27,18 @@ namespace RenderingPreview;
 
 public sealed partial class App
 {
+    private sealed class DeferredPanelCleanup : IAsyncDisposable
+    {
+        public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public bool Started { get; private set; }
+
+        public ValueTask DisposeAsync()
+        {
+            Started = true;
+            return new ValueTask(Release.Task);
+        }
+    }
+
     private static async Task VerifyEditorAsync(Func<Task>? reopenWindow)
     {
         var window = Window.Current;
@@ -129,8 +143,17 @@ public sealed partial class App
             await WaitUntilAsync(() => model.ShowComponents && Panels(), "editor panel rendering");
             await WaitUntilAsync(() => !Panels() && dock.IsLoaded && viewport.Margin.Right > 48, "editor panels settled");
 
+            JsDriverPanel? driverPanel = null;
+            DeferredPanelCleanup? deferred = null;
             if (reopenWindow == null)
             {
+                driverPanel = await VerifyJsDriversAsync(dock, model, layer);
+                await WaitUntilAsync(() => !Layout() && !Panels(), "driver panel closed");
+                Require(Subscribed(driverPanel, "_view"), "hidden driver panel retains its browser");
+                // 模拟晚于 JS 面板打开的插件，逆序释放时先卡在插件的异步依赖上。
+                var scope = (AsyncServiceScope)ReadField(driverPanel.Context, "_scope")!;
+                deferred = scope.ServiceProvider.GetRequiredService<DeferredPanelCleanup>();
+                cleanups.Add(() => deferred.Release.TrySetResult());
                 await VerifyManagedPropertiesPanelAsync(dock, model, layer);
                 await WaitUntilAsync(() => !Layout() && !Panels(), "debug panel closed");
             }
@@ -177,6 +200,12 @@ public sealed partial class App
             editor.Unloaded += (_, _) => unloaded = true;
             frame.GoBack(new SuppressNavigationTransitionInfo());
             await WaitUntilAsync(() => unloaded && !dock.IsLoaded, "editor unloaded");
+            if (driverPanel != null)
+            {
+                Require(deferred!.Started && !Subscribed(driverPanel, "_view") && !Subscribed(driverPanel, "_core"),
+                    "the UI thread releases the hidden driver browser before asynchronous scope disposal completes");
+                deferred.Release.TrySetResult();
+            }
             try
             {
                 await interrupted;
@@ -224,11 +253,13 @@ public sealed partial class App
             cleanups.Add(() => target.UnregisterPropertyChangedCallback(property, token));
         }
 
-        static bool Subscribed(object owner, string name)
+        static bool Subscribed(object owner, string name) => ReadField(owner, name) != null;
+
+        static object? ReadField(object owner, string name)
         {
             var field = owner.GetType().GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)
                 ?? throw new MissingFieldException(owner.GetType().Name, name);
-            return field.GetValue(owner) != null;
+            return field.GetValue(owner);
         }
     }
 }

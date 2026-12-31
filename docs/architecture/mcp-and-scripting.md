@@ -31,6 +31,39 @@ HTTP 入口、`IMcpToolService` 和 Microsoft.Extensions.AI 的 `IAgentToolProvi
 - `OhMyLockScreen.Shared` 不引入 Jint 依赖，通过 `IScriptHostContributor` 与 `ScriptRegistryExtensions` 提供插件注册抽象。
 - 脚本执行经 `SceneEditorSessionService` 串行调度至桌面 UI 线程。
 - 直接读取[托管属性](scene-and-storage.md#托管属性)得到生效值。向 `omls.toJson` 传入完整模型，或从脚本返回完整模型时，宿主按基础值序列化。`omls.patch` 对托管属性整体赋值，避免修改临时对象或绕过基础值通知。
+- 用 `omls.patch` 更新节点的 `Settings` 时，带 `$type` 的对象按完整设置还原。省略 `$type` 时就地更新原设置，`$jsDrivers` 按属性的 JSON 名称合并，未指定的脚本和开关保持不变。将单个驱动器设为 `null` 会移除该项，将整个 `$jsDrivers` 设为 `null` 会清空该对象的驱动器。
+
+## JS 属性驱动器
+
+驱动脚本的正文是一个同步函数体。初始化时用 `useXXX()` 声明来源，返回一个无参求值函数。下例让不透明度在静音时为零，其他时候随音量变化。
+
+```javascript
+const volume = useVolume();
+const muted = useMuted();
+return () => muted() ? 0 : clamp(volume() * 0.3, 0, 1);
+```
+
+上例没有订阅基础值。修改输入框只会更新基础值和持久化配置。要让用户设定值参与计算，初始化时声明 `const value = useValue();`，在闭包中调用 `value()`。该调用始终读取基础值，可避免驱动结果反馈给自身。
+
+| 来源 | 每次调用返回的读数 |
+|---|---|
+| `useValue()` | 当前托管属性的基础值，类型跟随选中的属性 |
+| `useVolume()`、`useMuted()` | 0 到 1 的系统音量、布尔静音状态 |
+| `useBattery()`、`useCharging()` | 0 到 1 的电量、布尔充电状态 |
+| `useTime()` | 每秒更新的 Unix 毫秒数，可传给 `new Date()` |
+| `useNetwork()` | 连接状态、名称、网络类型和信号格数 |
+| `useMedia()` | 媒体会话、播放状态、标题、艺术家、专辑、位置和时长，时间单位为秒 |
+| `useSpectrum()` | 从低频到高频的 64 个线性幅值，静音或没有数据时回落至零 |
+
+数值变换有 `clamp`、`lerp`、`map`、`easeIn`、`easeOut`、`easeInOut`。颜色变换有 `rgba`、`hexColor` 和 `mixColor`，通道范围为 0 至 255，十六进制格式为 `#RRGGBB` 或 `#AARRGGBB`。颜色、纯色画刷、二维至四维向量、点、尺寸、矩形、边距、圆角都可以使用同名 JS 构造函数。枚举用成员名表示，日期与时长用毫秒数表示。
+
+### 生命周期与求值
+
+场景呈现器加载后启动驱动器，同一场景实例的多个呈现器共享订阅。数据源可以从其他线程发出通知，宿主在所属视图线程合并通知、读取数据、求值和写入临时覆盖。一批更新只读取每个来源一次，同一闭包内重复读取返回同一份 JS 快照。替换设置、移除节点和卸载最后一个呈现器时会释放相应的订阅。
+
+每个脚本的闭包和全局变量按属性隔离，相同源码可以共享解析结果。默认透传脚本直接沿用基础值对象，保留复杂画刷等资源的身份。驱动器只通过声明的来源、变换和转换器交换数据，不提供 `run_script` 的 `omls` 管理接口或 CLR 对象访问。宿主限制时间、语句数、内存分配、递归和数组长度。
+
+错误只影响对应属性。初始化失败或超过执行限制时停止这一绑定，修改脚本或重新启用后再初始化。普通求值异常清除本次覆盖，下次输入变化时可以恢复。参见[保存格式](scene-and-storage.md#js-驱动器配置)、[编辑面板](scene-editor.md#js-驱动器面板)与[插件扩展](../../OhMyLockScreen.PluginSdk/README.md#js-驱动器)。
 
 ## MCP 遥测
 

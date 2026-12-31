@@ -4,6 +4,7 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:muxc="using:Microsoft.UI.Xaml.Controls"
     xmlns:scene="using:OhMyLockScreen.Shared.Models.Scene"
+    xmlns:edit="using:OhMyLockScreen.Shared.Controls.Editing"
     xmlns:ui="using:OhMyLockScreen.Shared.Controls.UI">
     <StackPanel
         Spacing="4">
@@ -29,6 +30,10 @@
                     <Grid
                         ColumnSpacing="4"
                         Margin="0,0,0,4">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition
                                 Width="*" />
@@ -37,6 +42,8 @@
                             <ColumnDefinition
                                 Width="Auto" />
                         </Grid.ColumnDefinitions>
+                        <edit:JsDriverActions Grid.Row="1" Source="{x:Bind}" PropertyName="Mode" Label="尺寸模式" />
+                        <edit:JsDriverActions Grid.Row="1" Grid.Column="1" Source="{x:Bind}" PropertyName="Value" Label="尺寸" />
                         <ComboBox
                             HorizontalAlignment="Stretch"
                             SelectedIndex="{x:Bind BaseValues.Mode, Mode=OneWay, Converter={StaticResource EnumIndexConverter}}"

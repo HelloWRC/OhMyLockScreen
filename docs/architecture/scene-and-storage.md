@@ -21,6 +21,27 @@
 
 `ManagedProperty.GetRegistered(type)` 可按名称查询包含继承属性的描述符。属性声明提供默认值或按实例求值的工厂，基础值和临时值写入时使用同一校正方法。查看描述符和 `SchemaAnnotation` 无需构造模型，不能在此时创建视图专属的画刷。声明与调用示例见 [UWP 插件 SDK](../../OhMyLockScreen.PluginSdk/README.md#托管属性可选)。
 
+### JS 驱动器配置
+
+驱动器跟随属性所属的设置对象。下例中的不透明度基础值为 `0.8`，音量为一半时画布读取 `0.15`。
+
+```json
+{
+  "$type": "omls.features.appearance.opacity",
+  "Opacity": 0.8,
+  "$jsDrivers": {
+    "Opacity": {
+      "enabled": true,
+      "script": "const volume = useVolume();\nreturn () => volume() * 0.3;"
+    }
+  }
+}
+```
+
+`$jsDrivers` 使用属性的 JSON 名称作键，包含 `JsonPropertyName` 指定的别名。没有配置时省略该字段。保存、场景包和复制保留脚本及开关，停用时仍保留脚本。独立预览和截图会根据自己的场景快照重新启动已启用的驱动器。
+
+.NET 10 的多态读取会把 `$jsDrivers` 判为非法元数据。因此场景节点、直接按组件、特性或规则设置接口进行的复制以及 MCP 读写共用插件设置转换器。转换器按已注册的 `$type` 选定具体模型，并为未知插件保留原始 JSON。加载配置本身不执行脚本，执行时机见 [JS 属性驱动器](mcp-and-scripting.md#js-属性驱动器)。
+
 ### 变更通知与保存
 
 - 模型的 `PropertyChanged` 供渲染器观察生效值。`BaseValues.PropertyChanged` 供设置面板观察基础值。覆盖期间的基础值编辑仍通知面板。清除覆盖只在生效值改变时刷新渲染。

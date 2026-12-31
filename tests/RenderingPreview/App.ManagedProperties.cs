@@ -9,6 +9,7 @@ using OhMyLockScreen.Models.Scene;
 using OhMyLockScreen.Services;
 using OhMyLockScreen.Services.Features.Appearance;
 using OhMyLockScreen.Shared.Abstractions.Services.Scene;
+using OhMyLockScreen.Shared.Controls.Editing;
 using OhMyLockScreen.Shared.Models.FeatureHost;
 using OhMyLockScreen.Shared.Models.Scene;
 using OhMyLockScreen.Shared.Services.Registry;
@@ -121,7 +122,8 @@ public sealed partial class App
             await CloseDetailsAsync();
             Require(opacity.Opacity == 0.3, "temporary value survives closing the flyout");
             var inspector = dock.FindDescendants().OfType<OpacitySettingsControl>().Single(control => control.Settings == opacity);
-            ((Slider)inspector.FindName("OpacitySlider")).Value = 60;
+            var opacityInput = await FindInputAsync<DraggableNumberBox>(inspector, nameof(opacity.Opacity));
+            opacityInput.Value = 0.6;
             await WaitUntilAsync(() => Displays(nameof(opacity.Opacity), "0.6", "0.3"), "base edit hidden by override");
             scenes.FlushPending();
 

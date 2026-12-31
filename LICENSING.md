@@ -15,6 +15,10 @@
 
 此授权覆盖两个 SDK NuGet 包中的上述程序集和构建文件。第三方依赖及素材保留各自的许可证和版权声明。
 
+## Monaco 编辑器
+
+JS 驱动器编辑器使用 Microsoft Monaco Editor 0.55.1 的静态资源。应用包在 `Assets/JsDriverEditor` 中随附原始 [MIT 许可](OhMyLockScreen/Assets/JsDriverEditor/LICENSE.txt) 和[第三方声明](OhMyLockScreen/Assets/JsDriverEditor/ThirdPartyNotices.txt)。
+
 ## 独立插件链接例外（GNU GPL 第 3 版第 7 条附加许可）
 
 本例外适用于本版本的 OhMyLockScreen 主应用、FutariNo 和 PluginXamlBridge（合称“宿主”）。

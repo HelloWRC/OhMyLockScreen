@@ -11,8 +11,8 @@ public interface IManagedObject : INotifyPropertyChanged
 // 让从元数据取得的描述符复用强类型覆盖路径，无需反射调用或改动插件接口。
 internal interface ITemporaryValueTarget
 {
-    void SetTemporaryValue<T>(ManagedProperty<T> property, T value);
-    void ClearTemporaryValue<T>(ManagedProperty<T> property);
+    void SetTemporaryValue<T>(ManagedProperty<T> property, T value, object? writer);
+    void ClearTemporaryValue<T>(ManagedProperty<T> property, object? writer);
 }
 
 internal sealed class ManagedPropertyChangedEventArgs(string name, bool temporary) : PropertyChangedEventArgs(name)

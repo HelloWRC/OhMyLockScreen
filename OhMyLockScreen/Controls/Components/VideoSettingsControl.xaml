@@ -13,14 +13,17 @@
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
                 <TextBlock
                     Text="视频文件"
                     VerticalAlignment="Center" />
+                <edit:JsDriverActions Grid.Column="1" Source="{x:Bind Settings, Mode=OneWay}"
+                                      PropertyName="BlobId" Label="视频文件" />
                 <Button
                     x:Name="ClearVideoButton"
                     edit:PropertySearch.Key="ClearVideo"
-                    Grid.Column="1"
+                    Grid.Column="2"
                     Width="28"
                     Height="28"
                     Style="{StaticResource EditorTransparentIconButtonStyle}"

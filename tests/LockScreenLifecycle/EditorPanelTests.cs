@@ -312,6 +312,39 @@ public static class EditorPanelTests
             Check(name.BaseValue == before, "A closed debug panel still received updates.");
         });
 
+        run("Editor reports detached driver owners without changing selection, including after resume", () =>
+        {
+            using var fixture = new SceneTests.Fixture(services => services.AddFeature<OpacityFeature>());
+            using var editor = fixture.Editor();
+            editor.Open(fixture.Service.ActiveSceneId);
+            var layer = editor.Scene!.Layers[0];
+            var row = new GridElement();
+            var text = new TextComponentSettings();
+            var feature = new FeatureInfo { Id = OpacityFeature.Id, Settings = new OpacityFeatureSettings() };
+            var component = new ComponentSettings { Id = TextComponent.Id, Settings = text, Features = [feature] };
+            layer.Rows.Add(row);
+            layer.Children.Add(component);
+            editor.Select(component);
+            IReadOnlySet<object>? graph = null;
+            editor.SettingsGraphChanged += objects => graph = objects;
+            var opacity = feature.Settings!;
+            feature.Settings = new OpacityFeatureSettings();
+            Check(graph != null && !graph.Contains(opacity) && graph.Contains(feature.Settings),
+                "Replacing feature settings retained the old driver owner.");
+            component.Features.Remove(feature);
+            Check(!graph!.Contains(feature) && !graph.Contains(feature.Settings) && graph.Contains(text),
+                "Removing one feature lost another owner or left the removed one attached.");
+            component.Settings = new TextComponentSettings();
+            Check(!graph.Contains(text) && graph.Contains(component.Settings) && editor.SelectedModel == component,
+                "Replacing component settings did not invalidate the driver owner.");
+            editor.Select(layer);
+            editor.Dispose();
+            layer.Rows.Remove(row);
+            editor.ResumeSceneObservation();
+            Check(!graph.Contains(row) && graph.Contains(layer) && editor.SelectedModel == layer,
+                "A grid track removed while paused was still considered live on resume.");
+        });
+
         run("Editor panels share live selection, preserve a paused session and release the old scope once", () =>
         {
             using var fixture = new SceneTests.Fixture(RegisterPanels);
