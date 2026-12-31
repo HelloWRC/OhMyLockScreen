@@ -23,6 +23,9 @@ public sealed class Plugin : PluginBase
         services.AddEditorPanel<WeekEditorPanel>();
         services.AddPropertyEditorTemplate<double>("week.badgeOpacity", "WeekBadgeOpacityTemplate");
         services.AddComponent<WeekComponent, WeekProperties>();
+        services.AddPropertySearch<WeekProperties, WeekSettings>(
+            new(nameof(WeekSettings.BadgeOpacity), "不透明度", Keywords: "淡化周数"),
+            new("ResetOpacity", "恢复不透明度", "将周数标记恢复为完全不透明。"));
         services.AddFeature<WeekHintFeature>();
         services.AddRule("dev.example.week.weekday", "周一至周五",
             onHandle: _ => DateTime.Today.DayOfWeek is not (DayOfWeek.Saturday or DayOfWeek.Sunday));

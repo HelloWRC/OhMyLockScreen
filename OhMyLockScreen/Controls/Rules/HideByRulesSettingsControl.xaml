@@ -2,8 +2,9 @@
     x:Class="OhMyLockScreen.Controls.Rules.HideByRulesSettingsControl"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:edit="using:OhMyLockScreen.Shared.Controls.Editing"
     xmlns:local="using:OhMyLockScreen.Controls.Rules">
     <StackPanel  Style="{StaticResource EditorFormStyle}">
-        <Button Content="编辑规则集" Click="OnEditClick" HorizontalAlignment="Stretch"/>
+        <Button edit:PropertySearch.Key="Ruleset" Content="编辑规则集" Click="OnEditClick" HorizontalAlignment="Stretch" />
     </StackPanel>
 </local:HideByRulesSettingsControlBase>

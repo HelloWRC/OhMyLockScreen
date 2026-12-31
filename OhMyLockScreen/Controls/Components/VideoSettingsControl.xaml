@@ -8,7 +8,7 @@
     Loaded="OnLoaded"
     Unloaded="OnUnloaded">
     <StackPanel Style="{StaticResource EditorFormStyle}">
-        <StackPanel Spacing="4">
+        <StackPanel edit:PropertySearch.Key="VideoFile" Spacing="4">
             <Grid ColumnSpacing="8">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
@@ -19,6 +19,7 @@
                     VerticalAlignment="Center" />
                 <Button
                     x:Name="ClearVideoButton"
+                    edit:PropertySearch.Key="ClearVideo"
                     Grid.Column="1"
                     Width="28"
                     Height="28"

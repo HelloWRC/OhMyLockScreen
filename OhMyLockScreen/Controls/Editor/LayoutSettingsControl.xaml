@@ -13,12 +13,14 @@
             <edit:PropertyEditorRow PropertyName="Width">
                 <edit:PropertyEditorRow.Suffix>
                     <CheckBox Content="自动" MinWidth="0" FontSize="12"
+                              edit:PropertySearch.Key="IsAutoWidth"
                               IsChecked="{x:Bind Settings.BaseValues.IsAutoWidth, Mode=TwoWay}" />
                 </edit:PropertyEditorRow.Suffix>
             </edit:PropertyEditorRow>
             <edit:PropertyEditorRow PropertyName="Height">
                 <edit:PropertyEditorRow.Suffix>
                     <CheckBox Content="自动" MinWidth="0" FontSize="12"
+                              edit:PropertySearch.Key="IsAutoHeight"
                               IsChecked="{x:Bind Settings.BaseValues.IsAutoHeight, Mode=TwoWay}" />
                 </edit:PropertyEditorRow.Suffix>
             </edit:PropertyEditorRow>

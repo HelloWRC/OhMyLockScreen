@@ -266,6 +266,7 @@
     <StackPanel Style="{StaticResource EditorFormStyle}">
         <ui:AccessibleSegmented
             x:Name="SourceModeSelector"
+            edit:PropertySearch.Key="SourceMode"
             HorizontalAlignment="Stretch"
             SelectionMode="Single"
             SelectionChanged="OnSourceModeSelectionChanged"
@@ -323,7 +324,7 @@
                     x:Name="LocalPackagePanel"
                     Spacing="8"
                     Visibility="Collapsed">
-                    <StackPanel Spacing="4">
+                    <StackPanel edit:PropertySearch.Key="Package" Spacing="4">
                         <TextBlock Text="网页资源包（ZIP）" />
                         <TextBlock
                             x:Name="PackageStatusText"
@@ -358,6 +359,7 @@
 
                     <StackPanel
                         x:Name="EntryFilePanel"
+                        edit:PropertySearch.Key="EntryFile"
                         Spacing="4"
                         Visibility="Collapsed">
                         <TextBlock Text="入口文件" />
@@ -399,7 +401,7 @@
                 Margin="0,4"
                 Fill="{ThemeResource DividerStrokeColorDefaultBrush}" />
 
-            <Grid ColumnSpacing="8">
+            <Grid edit:PropertySearch.Key="WallpaperOptions" ColumnSpacing="8">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
@@ -410,6 +412,7 @@
                     VerticalAlignment="Center" />
                 <Button
                     x:Name="ResetWallpaperPropertiesButton"
+                    edit:PropertySearch.Key="ResetWallpaperProperties"
                     Grid.Column="1"
                     Width="28"
                     Height="28"
@@ -442,6 +445,7 @@
             </edit:PropertySection>
 
             <StackPanel
+                edit:PropertySearch.Key="CustomWallpaperProperties"
                 Spacing="4"
                 Visibility="{x:Bind WallpaperEngine.HasCustomProperties, Mode=OneWay, Converter={StaticResource BooleanVisibilityConverter}}">
                 <Rectangle

@@ -188,6 +188,8 @@ public sealed partial class SceneEditorPage
 
     private void OnDockFocusChanged(object sender, RoutedEventArgs args)
     {
+        // 搜索下拉框关闭时，XAML 会暂时把焦点交给根抽屉，不能因此收起未固定的属性窗格。
+        if (ReferenceEquals(args.OriginalSource, EditorDrawer) && ActiveInspector?.IsRevealingSearchResult == true) return;
         if (_loaded && ViewModel.ShowComponents && !EditorDrawer.IsDrawerOpen && !HasOpenPopup())
         {
             ComponentPanels.TrackFocus(args.OriginalSource as DependencyObject);

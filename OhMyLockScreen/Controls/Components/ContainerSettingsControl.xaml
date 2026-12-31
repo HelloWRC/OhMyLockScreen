@@ -13,8 +13,8 @@
             </StackPanel>
             <edit:PropertyEditorRow PropertyName="Spacing" />
             <StackPanel Spacing="8" Visibility="{x:Bind ShowGrid(Settings.BaseValues.Kind), Mode=OneWay}">
-                <editor:GridDefinitionsControl Header="网格行" Definitions="{x:Bind Settings.Rows, Mode=OneWay}" />
-                <editor:GridDefinitionsControl Header="网格列" Definitions="{x:Bind Settings.Columns, Mode=OneWay}" />
+                <editor:GridDefinitionsControl edit:PropertySearch.Key="Rows" Header="网格行" Definitions="{x:Bind Settings.Rows, Mode=OneWay}" />
+                <editor:GridDefinitionsControl edit:PropertySearch.Key="Columns" Header="网格列" Definitions="{x:Bind Settings.Columns, Mode=OneWay}" />
             </StackPanel>
         </StackPanel>
     </edit:PropertySection>

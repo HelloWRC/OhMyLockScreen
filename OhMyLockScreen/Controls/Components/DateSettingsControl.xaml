@@ -9,6 +9,7 @@
             <edit:PropertyEditorRow PropertyName="Format">
                 <edit:PropertyEditorRow.Suffix>
                     <Button
+                        edit:PropertySearch.Key="FormatHelp"
                         Style="{StaticResource EditorTransparentIconButtonStyle}"
                         AutomationProperties.Name="日期格式说明"
                         ToolTipService.ToolTip="日期格式说明">

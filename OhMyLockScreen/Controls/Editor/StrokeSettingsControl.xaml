@@ -13,6 +13,7 @@
                 <edit:PropertyEditorRow.Suffix>
                     <Button
                         x:Name="ResetButton"
+                        edit:PropertySearch.Key="Reset"
                         Width="28"
                         Height="28"
                         Style="{StaticResource EditorTransparentIconButtonStyle}"

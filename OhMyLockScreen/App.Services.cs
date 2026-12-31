@@ -183,6 +183,12 @@ public sealed partial class App
             .AddMcpTools<SceneScreenshotMcpTools>();
         services.AddTransient<SceneManagerViewModel>();
         services.AddTransient<SceneEditorViewModel>();
+        InspectorSearchRegistrations.AddInspectorSearch(services);
+        services.AddSingleton<PropertySearchIndex>();
+        services.AddSingleton(provider => new InspectorSearch(
+            provider.GetRequiredService<PropertySearchIndex>(),
+            provider.GetRequiredService<FeatureRegistryService>(),
+            typeof(LayoutPanelSettingsControl)));
         services.AddSingleton(provider =>
         {
             var settings = provider.GetRequiredService<SettingsService>();

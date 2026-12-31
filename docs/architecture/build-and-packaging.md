@@ -22,6 +22,8 @@ Windows SDK 10.0.26100.8249 的 UWP XAML 编译器调用 `HashForWinMD` 计算�
 
 ## 托管属性源生成器与插件 API
 
+注册[属性窗格搜索索引](../../OhMyLockScreen.PluginSdk/README.md#属性窗格搜索)或使用 `PropertySearch.Key` 需要宿主插件 API `1.5.0.0`。已有托管属性和标准属性行可直接参与搜索，插件无需提高最低 API 版本或重新编译。
+
 注册或调用 [MCP 工具](mcp-and-scripting.md) 需要宿主插件 API `1.4.0.0`。UWP SDK 提供 `ModelContextProtocol.Core` 和 `Microsoft.Extensions.AI.Abstractions` 的编译依赖，运行时与宿主共享类型。其余 Microsoft.Extensions.AI 中间件和模型提供程序由插件按需携带，依赖的抽象版本需与宿主兼容。
 
 使用自动配置界面的元数据、模板注册或组合控件需要宿主插件 API `1.2.0.0`。使用配置项换绑回调、强类型编辑器基类或允许宿主复用插件专用面板时需要 `1.3.0.0`。仅使用原有托管属性的插件仍兼容 `1.1.0.0`。

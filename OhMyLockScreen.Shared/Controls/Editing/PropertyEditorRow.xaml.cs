@@ -65,6 +65,7 @@ public sealed partial class PropertyEditorRow : UserControl
     }
 
     internal double LabelWidth { get; private set; }
+    internal object? BoundSource => _value?.Source;
 
     internal void SetLabelWidth(double width) => LabelColumn.Width = new GridLength(width);
 

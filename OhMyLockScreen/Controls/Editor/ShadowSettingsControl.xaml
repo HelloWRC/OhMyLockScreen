@@ -88,6 +88,7 @@
                 <edit:PropertyEditorRow.Suffix>
                     <Button
                         x:Name="ResetButton"
+                        edit:PropertySearch.Key="Reset"
                         HorizontalAlignment="Right"
                         Width="28"
                         Height="28"
@@ -107,7 +108,7 @@
             <edit:PropertyEditorRow PropertyName="OffsetY" />
             <Rectangle Height="1" Fill="{ThemeResource DividerStrokeColorDefaultBrush}" />
             <!-- 预设 -->
-            <StackPanel Spacing="6" DataContext="{x:Bind Values, Mode=OneWay}">
+            <StackPanel edit:PropertySearch.Key="Presets" Spacing="6" DataContext="{x:Bind Values, Mode=OneWay}">
                 <TextBlock Text="预设" />
                 <Grid ColumnSpacing="4">
                     <Grid.ColumnDefinitions>

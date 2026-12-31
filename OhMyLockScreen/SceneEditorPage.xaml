@@ -852,6 +852,11 @@
                 </ContentControl>
             </Border>
         </Grid>
+        <!-- 强调框从属性窗格外侧收拢，绘制层需要位于停靠区域的裁剪范围之外。 -->
+        <editor:InspectorHighlight
+            x:Name="SearchHighlight"
+            x:FieldModifier="internal"
+            Grid.RowSpan="2" />
         <Popup
             x:Name="TreeDragHintPopup"
             IsHitTestVisible="False">

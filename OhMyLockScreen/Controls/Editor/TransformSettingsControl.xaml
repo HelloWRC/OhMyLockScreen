@@ -187,6 +187,7 @@
                 <TextBlock Text="平移" FontWeight="SemiBold" VerticalAlignment="Center" />
                 <Button
                     x:Name="ResetTransformButton"
+                    edit:PropertySearch.Key="Reset"
                     HorizontalAlignment="Right"
                     Style="{StaticResource EditorTransparentIconButtonStyle}"
                     Command="{x:Bind Values.ResetCommand, Mode=OneWay}"
@@ -271,6 +272,7 @@
                     <ColumnDefinition Width="*" />
                 </Grid.ColumnDefinitions>
                 <Button
+                    edit:PropertySearch.Key="Rotate90"
                     Style="{StaticResource TransformIconButtonStyle}"
                     Command="{x:Bind Values.Rotate90Command, Mode=OneWay}"
                     ToolTipService.ToolTip="顺时针旋转 90°"
@@ -280,6 +282,7 @@
                         FontSize="16" />
                 </Button>
                 <ToggleButton
+                    edit:PropertySearch.Key="FlipHorizontal"
                     Grid.Column="1"
                     Style="{StaticResource TransformIconToggleButtonStyle}"
                     IsChecked="{Binding FlipHorizontal, Mode=TwoWay}"
@@ -290,6 +293,7 @@
                         FontSize="16" />
                 </ToggleButton>
                 <ToggleButton
+                    edit:PropertySearch.Key="FlipVertical"
                     Grid.Column="2"
                     Style="{StaticResource TransformIconToggleButtonStyle}"
                     IsChecked="{Binding FlipVertical, Mode=TwoWay}"
@@ -306,6 +310,7 @@
                 <TextBlock Text="缩放" FontWeight="SemiBold" VerticalAlignment="Center" />
                 <ToggleButton
                     x:Name="ScaleLockButton"
+                    edit:PropertySearch.Key="IsScaleLocked"
                     HorizontalAlignment="Right"
                     Style="{StaticResource EditorTransparentIconToggleButtonStyle}"
                     IsChecked="{Binding IsScaleLocked, Mode=TwoWay}"
@@ -407,6 +412,7 @@
                 </StackPanel>
             </edit:PropertySection>
             <Border
+                edit:PropertySearch.Key="OriginPresets"
                 HorizontalAlignment="Center"
                 Width="68"
                 Height="68"

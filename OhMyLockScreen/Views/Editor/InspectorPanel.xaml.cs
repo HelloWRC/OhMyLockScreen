@@ -25,6 +25,7 @@ public sealed partial class InspectorPanel : EditorPanelPageBase
     private readonly IComponentsService _components = IAppHost.GetRequiredService<IComponentsService>();
     private readonly IFeatureService _features = IAppHost.GetRequiredService<IFeatureService>();
     private readonly FeatureRegistryService _featureRegistry = IAppHost.GetRequiredService<FeatureRegistryService>();
+    private readonly InspectorSearch _search = IAppHost.GetRequiredService<InspectorSearch>();
     // 只暂存上一次切走时多出的控件，不按场景节点缓存。
     private readonly Dictionary<(bool Feature, string Id, Type Settings), UserControl> _spareEditors = [];
     private SceneEditorPage _host = null!;
@@ -46,6 +47,7 @@ public sealed partial class InspectorPanel : EditorPanelPageBase
     {
         if (!_disposed && !IsLoaded)
         {
+            ResetSearch();
             _host.RefreshFeatureEditorTargets();
         }
     }
@@ -94,6 +96,7 @@ public sealed partial class InspectorPanel : EditorPanelPageBase
                 RefreshSections();
             }
             while (_refreshPending && !_disposed);
+            RefreshSearch();
         }
         catch (Exception exception)
         {
@@ -308,15 +311,8 @@ public sealed partial class InspectorPanel : EditorPanelPageBase
         menu.Items.Clear();
         if (_featureTarget != null)
         {
-            var target = _featureTarget switch
-            {
-                ComponentSettings => typeof(ComponentPresenter),
-                LayerSettings => typeof(LayerPresenter),
-                _ => typeof(ScenePresenter)
-            };
             var template = (DataTemplate)Resources["AddFeatureMenuItemTemplate"];
-            foreach (var info in _featureRegistry.Registered.Where(info =>
-                info.CanAttach(target, _featureTarget) && _featureTarget.Features.All(feature => feature.Id != info.Id)))
+            foreach (var info in _search.AvailableFeatures(_featureTarget))
             {
                 var item = (MenuFlyoutItem)template.LoadContent();
                 item.DataContext = info;
@@ -333,21 +329,14 @@ public sealed partial class InspectorPanel : EditorPanelPageBase
     private void OnAddFeatureClick(object sender, RoutedEventArgs args)
     {
         if (_disposed || !Context.IsActive || sender is not FrameworkElement { DataContext: FeatureRegisterInfo info }
-            || _featureTarget == null || !ReferenceEquals(_featureTarget, ViewModel.SelectedModel)
-            || _featureTarget.Features.Any(feature => feature.Id == info.Id))
+            || _featureTarget == null || !ReferenceEquals(_featureTarget, ViewModel.SelectedModel))
         {
             return;
         }
 
         try
         {
-            var feature = new FeatureInfo { Id = info.Id };
-            if (info.ClientSettingsType != null)
-            {
-                feature.GetSettingsOrCreate(info.ClientSettingsType);
-            }
-
-            _featureTarget.Features.Add(feature);
+            _search.AddFeature(_featureTarget, info);
         }
         catch (Exception exception)
         {
@@ -363,6 +352,7 @@ public sealed partial class InspectorPanel : EditorPanelPageBase
         }
 
         _disposed = true;
+        ResetSearch();
         Unloaded -= OnUnloaded;
         _featureTarget = null;
         Bindings.StopTracking();

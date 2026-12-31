@@ -113,6 +113,32 @@ services.AddPropertyEditorTemplate<string>("dev.example.note", "ExampleNoteTempl
 </edit:PropertySection>
 ```
 
+### 属性窗格搜索
+
+宿主会自动检索托管属性的显示名与 `EditorProperty.Description`。已有插件无需为此调整清单。标准 `PropertyEditorRow` 可直接定位。没有对应行的专用控件默认定位到整个设置区。标有 `Hidden = true` 的内部字段不会自动进入结果。
+
+要增加匹配文本、索引专用按钮或指定定位区域，在清单中声明 `apiVersion: 1.5.0.0`，并在 UWP 入口的 `Initialize` 中注册。示例见 [Week 插件](../tests/PluginSample/Week/Plugin.cs)。
+
+```csharp
+using OhMyLockScreen.Shared.Controls.Editing;
+
+services.AddPropertySearch<WeekProperties, WeekSettings>(
+    new(nameof(WeekSettings.BadgeOpacity), "不透明度", Keywords: "淡化周数"),
+    new("ResetOpacity", "恢复不透明度", "将周数标记恢复为完全不透明。"));
+```
+
+在[专用控件的 XAML](../tests/PluginSample/Week/WeekProperties.xaml) 中给目标元素设置同一个标识。搜索只会定位和高亮，按钮操作仍由用户触发。
+
+```xml
+<Button edit:PropertySearch.Key="ResetOpacity"
+        Content="恢复不透明度"
+        Click="OnResetOpacityClick" />
+```
+
+- `TControl` 和 `TSettings` 分别是设置控件及其设置模型的具体类型。控件没有关联设置模型时，使用 `object` 作为 `TSettings`。同一类型组合内的 `Key` 区分大小写且不能重复。注册项只保存文本和标识，尚未添加的特性也能被搜索。
+- `Key` 等于托管属性名时，`Name` 指定结果名称，省略 `Description` 可保留原用户描述。`Keywords` 提供额外匹配文本。多个结果指向同一区域时，用 `TargetKey` 指定该区域上的 `PropertySearch.Key`。
+- `EditorVisibleWhen` 隐藏的行会引导到条件属性。`EditorEnabledWhen` 禁用的输入仍定位到整行。专用界面可通过 `Prerequisite` 指定目标被隐藏时应定位的另一条索引的 `Key`，用 `Hint` 说明适用条件。多级前置设置应依次指向上一级，避免循环。
+
 ### 配置项换绑生命周期
 
 使用下列 API 时在清单声明 `apiVersion: 1.3.0.0`。普通双向绑定模板可以继续使用原有 API。需要取消异步操作、关闭弹窗或自行管理订阅时，可在注册的 DataTemplate 根控件、`PropertyEditorRow.Editor` 或 `Suffix` 上实现 `OhMyLockScreen.Shared.Controls.Editing.IPropertyEditor`。

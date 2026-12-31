@@ -11,36 +11,42 @@
             <edit:PropertyEditorRow PropertyName="Source" />
 
             <StackPanel Spacing="8" Visibility="{x:Bind IsFixed(Settings.BaseValues.Source), Mode=OneWay}">
-                <CalendarDatePicker
-                    Header="开始时间"
-                    HorizontalAlignment="Stretch"
-                    Date="{x:Bind DatePart(Settings.BaseValues.StartTime), Mode=TwoWay, BindBack=SetStartDate}" />
-                <TimePicker
-                    HorizontalAlignment="Stretch"
-                    ClockIdentifier="24HourClock"
-                    AutomationProperties.Name="开始时刻"
-                    Time="{x:Bind TimePart(Settings.BaseValues.StartTime), Mode=TwoWay, BindBack=SetStartTime}" />
-                <CalendarDatePicker
-                    Header="结束时间"
-                    HorizontalAlignment="Stretch"
-                    Date="{x:Bind DatePart(Settings.BaseValues.EndTime), Mode=TwoWay, BindBack=SetEndDate}" />
-                <TimePicker
-                    HorizontalAlignment="Stretch"
-                    ClockIdentifier="24HourClock"
-                    AutomationProperties.Name="结束时刻"
-                    Time="{x:Bind TimePart(Settings.BaseValues.EndTime), Mode=TwoWay, BindBack=SetEndTime}" />
+                <StackPanel edit:PropertySearch.Key="StartTime" Spacing="8">
+                    <CalendarDatePicker
+                        Header="开始时间"
+                        HorizontalAlignment="Stretch"
+                        Date="{x:Bind DatePart(Settings.BaseValues.StartTime), Mode=TwoWay, BindBack=SetStartDate}" />
+                    <TimePicker
+                        HorizontalAlignment="Stretch"
+                        ClockIdentifier="24HourClock"
+                        AutomationProperties.Name="开始时刻"
+                        Time="{x:Bind TimePart(Settings.BaseValues.StartTime), Mode=TwoWay, BindBack=SetStartTime}" />
+                </StackPanel>
+                <StackPanel edit:PropertySearch.Key="EndTime" Spacing="8">
+                    <CalendarDatePicker
+                        Header="结束时间"
+                        HorizontalAlignment="Stretch"
+                        Date="{x:Bind DatePart(Settings.BaseValues.EndTime), Mode=TwoWay, BindBack=SetEndDate}" />
+                    <TimePicker
+                        HorizontalAlignment="Stretch"
+                        ClockIdentifier="24HourClock"
+                        AutomationProperties.Name="结束时刻"
+                        Time="{x:Bind TimePart(Settings.BaseValues.EndTime), Mode=TwoWay, BindBack=SetEndTime}" />
+                </StackPanel>
             </StackPanel>
 
             <StackPanel Spacing="8" Visibility="{x:Bind IsCycle(Settings.BaseValues.Source), Mode=OneWay}">
-                <CalendarDatePicker
-                    Header="周期起点"
-                    HorizontalAlignment="Stretch"
-                    Date="{x:Bind DatePart(Settings.BaseValues.CycleStartTime), Mode=TwoWay, BindBack=SetCycleDate}" />
-                <TimePicker
-                    HorizontalAlignment="Stretch"
-                    ClockIdentifier="24HourClock"
-                    AutomationProperties.Name="周期开始时刻"
-                    Time="{x:Bind TimePart(Settings.BaseValues.CycleStartTime), Mode=TwoWay, BindBack=SetCycleTime}" />
+                <StackPanel edit:PropertySearch.Key="CycleStartTime" Spacing="8">
+                    <CalendarDatePicker
+                        Header="周期起点"
+                        HorizontalAlignment="Stretch"
+                        Date="{x:Bind DatePart(Settings.BaseValues.CycleStartTime), Mode=TwoWay, BindBack=SetCycleDate}" />
+                    <TimePicker
+                        HorizontalAlignment="Stretch"
+                        ClockIdentifier="24HourClock"
+                        AutomationProperties.Name="周期开始时刻"
+                        Time="{x:Bind TimePart(Settings.BaseValues.CycleStartTime), Mode=TwoWay, BindBack=SetCycleTime}" />
+                </StackPanel>
                 <edit:PropertyEditorRow PropertyName="AdvancedCycleTiming" />
                 <edit:PropertyEditorRow PropertyName="CycleBeforeDuration">
                     <edit:PropertyEditorRow.Editor>
@@ -90,6 +96,7 @@
             <Grid>
                 <TextBlock Text="显示格式" FontWeight="SemiBold" VerticalAlignment="Center" />
                 <Button
+                    edit:PropertySearch.Key="FormatHelp"
                     HorizontalAlignment="Right"
                     Style="{StaticResource EditorTransparentIconButtonStyle}"
                     AutomationProperties.Name="格式变量说明"
@@ -118,6 +125,7 @@
             <edit:PropertyEditorRow PropertyName="InvertProgress" />
             <local:CountdownTextStyleSettingsControl
                 x:Name="EventNameTextStyleControl"
+                edit:PropertySearch.Key="CustomizeEventNameText"
                 Label="事件名"
                 IsCustomizing="{x:Bind Settings.BaseValues.CustomizeEventNameText, Mode=TwoWay}"
                 FontSizeValue="{x:Bind Settings.BaseValues.EventNameFontSize, Mode=TwoWay}"
@@ -125,6 +133,7 @@
                 IsEmphasized="{x:Bind Settings.BaseValues.EmphasizeEventName, Mode=TwoWay}" />
             <local:CountdownTextStyleSettingsControl
                 x:Name="CountdownTextStyleControl"
+                edit:PropertySearch.Key="CustomizeCountdownText"
                 Label="倒计时文本"
                 IsCustomizing="{x:Bind Settings.BaseValues.CustomizeCountdownText, Mode=TwoWay}"
                 FontSizeValue="{x:Bind Settings.BaseValues.EffectiveCountdownFontSize, Mode=TwoWay}"
@@ -132,6 +141,7 @@
                 IsEmphasized="{x:Bind Settings.BaseValues.EmphasizeCountdown, Mode=TwoWay}" />
             <local:CountdownTextStyleSettingsControl
                 x:Name="ConnectorsTextStyleControl"
+                edit:PropertySearch.Key="CustomizeConnectorsText"
                 Label="连接词"
                 Visibility="{x:Bind ConnectorVisibility(Settings.BaseValues.Compact), Mode=OneWay}"
                 IsCustomizing="{x:Bind Settings.BaseValues.CustomizeConnectorsText, Mode=TwoWay}"

@@ -10,6 +10,45 @@
     Header="{x:Bind FormatHeader(ViewModel.SelectedItem.Title), Mode=OneWay}"
     ui:BrushEditControl.IsDismissBoundary="True">
     <controls:EditorPanelPageBase.Resources>
+        <DataTemplate x:Key="SearchResultTemplate" x:DataType="vm:InspectorSearchResult">
+            <Grid Padding="0,6" ColumnSpacing="8" AutomationProperties.Name="{x:Bind AutomationName}">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <StackPanel Spacing="2">
+                    <TextBlock FontWeight="SemiBold" TextWrapping="Wrap">
+                        <Run Text="{x:Bind Name.Before}" /><Run Text="{x:Bind Name.Match}" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" /><Run Text="{x:Bind Name.After}" />
+                    </TextBlock>
+                    <TextBlock
+                        Style="{StaticResource CaptionTextBlockStyle}"
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        TextWrapping="Wrap">
+                        <Run Text="{x:Bind Detail.Before}" /><Run Text="{x:Bind Detail.Match}" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" /><Run Text="{x:Bind Detail.After}" />
+                    </TextBlock>
+                    <TextBlock
+                        Text="{x:Bind Hint}"
+                        Style="{StaticResource CaptionTextBlockStyle}"
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        TextWrapping="Wrap"
+                        Visibility="{x:Bind HasHint, Converter={StaticResource BooleanVisibilityConverter}}" />
+                </StackPanel>
+                <TextBlock
+                    Grid.Column="1"
+                    Text="已禁用"
+                    VerticalAlignment="Center"
+                    Style="{StaticResource CaptionTextBlockStyle}"
+                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                    Visibility="{x:Bind IsDisabled, Converter={StaticResource BooleanVisibilityConverter}}" />
+                <ui:ViewFluentIcon
+                    Grid.Column="1"
+                    Icon="Add"
+                    FontSize="18"
+                    VerticalAlignment="Center"
+                    Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
+                    Visibility="{x:Bind CanAdd, Converter={StaticResource BooleanVisibilityConverter}}" />
+            </Grid>
+        </DataTemplate>
         <DataTemplate x:Key="AddFeatureMenuItemTemplate">
             <MenuFlyoutItem Text="{Binding Name}" Click="OnAddFeatureClick" />
         </DataTemplate>
@@ -167,24 +206,57 @@
             FeatureTemplate="{StaticResource FeatureInspectorTemplate}"
             EditorTemplate="{StaticResource RegisteredInspectorTemplate}" />
     </controls:EditorPanelPageBase.Resources>
+    <controls:EditorPanelPageBase.HeaderActions>
+        <ToggleButton
+            x:Name="SearchToggle"
+            Margin="4"
+            Style="{StaticResource EditorTransparentIconToggleButtonStyle}"
+            AllowFocusOnInteraction="True"
+            AutomationProperties.Name="搜索属性"
+            ToolTipService.ToolTip="搜索"
+            Click="OnSearchToggleClick">
+            <ui:ViewFluentIcon Icon="Search" FontSize="16" />
+        </ToggleButton>
+    </controls:EditorPanelPageBase.HeaderActions>
 
-    <ScrollViewer
-        HorizontalScrollBarVisibility="Disabled"
-        VerticalScrollBarVisibility="Auto"
-        HorizontalContentAlignment="Stretch">
-        <StackPanel Padding="0,0,0,16">
-            <ItemsControl
-                ItemsSource="{x:Bind Sections}"
-                ItemTemplateSelector="{StaticResource InspectorEditorTemplateSelector}" />
-            <Button HorizontalAlignment="Stretch" Margin="0,10,0,0">
-                <StackPanel Orientation="Horizontal" Spacing="8">
-                    <ui:ViewFluentIcon Icon="Add" FontSize="16" />
-                    <TextBlock Text="添加特性" />
-                </StackPanel>
-                <Button.Flyout>
-                    <MenuFlyout Opening="OnAddFeatureMenuOpening" />
-                </Button.Flyout>
-            </Button>
-        </StackPanel>
-    </ScrollViewer>
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+        <!-- 抵消停靠窗格正文顶部的 10 DIP 留白，收起搜索时保留原有属性布局。 -->
+        <AutoSuggestBox
+            x:Name="SearchBox"
+            Margin="12,-10,12,10"
+            Visibility="{x:Bind SearchToggle.IsChecked, Mode=OneWay, Converter={StaticResource BooleanVisibilityConverter}}"
+            PlaceholderText="搜索…"
+            AutomationProperties.Name="搜索属性"
+            QueryIcon="Find"
+            UpdateTextOnSelect="False"
+            ItemTemplate="{StaticResource SearchResultTemplate}"
+            TextChanged="OnSearchTextChanged"
+            QuerySubmitted="OnSearchSubmitted" />
+        <ScrollViewer
+            Grid.Row="1"
+            x:Name="PropertyScroll"
+            HorizontalScrollBarVisibility="Disabled"
+            VerticalScrollBarVisibility="Auto"
+            HorizontalContentAlignment="Stretch">
+            <StackPanel Padding="0,0,0,16">
+                <ItemsControl
+                    x:Name="SectionList"
+                    ItemsSource="{x:Bind Sections}"
+                    ItemTemplateSelector="{StaticResource InspectorEditorTemplateSelector}" />
+                <Button HorizontalAlignment="Stretch" Margin="0,10,0,0">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <ui:ViewFluentIcon Icon="Add" FontSize="16" />
+                        <TextBlock Text="添加特性" />
+                    </StackPanel>
+                    <Button.Flyout>
+                        <MenuFlyout Opening="OnAddFeatureMenuOpening" />
+                    </Button.Flyout>
+                </Button>
+            </StackPanel>
+        </ScrollViewer>
+    </Grid>
 </controls:EditorPanelPageBase>

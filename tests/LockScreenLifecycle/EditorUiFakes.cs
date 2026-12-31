@@ -107,6 +107,7 @@ namespace OhMyLockScreen.Controls.Editor
     public sealed class TextFeatureSettingsControl : FeatureSettingsControlBase<TextFeatureSettings>;
     public sealed class FontSettingsControl : FeatureSettingsControlBase<FontFeatureSettings>;
     public sealed class LayoutSettingsControl : LayoutSettingsControlBase;
+    public sealed class LayoutPanelSettingsControl : Windows.UI.Xaml.Controls.UserControl;
     public sealed class GridLayoutSettingsControl : FeatureSettingsControlBase<GridLayoutFeatureSettings>;
     public sealed class TransformSettingsControl : TransformSettingsControlBase;
     public sealed class CameraSettingsControl : FeatureSettingsControlBase<CameraFeatureSettings>;

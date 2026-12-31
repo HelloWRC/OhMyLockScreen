@@ -22,6 +22,8 @@ internal static class FeatureTests
 {
     internal static void Run(Action<string, Action> run)
     {
+        PropertySearchTests.Run(run);
+        InspectorSearchTests.Run(run);
         run("Managed features default to generated settings without overriding specialized controls", () =>
         {
             var services = new ServiceCollection();

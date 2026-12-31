@@ -1,0 +1,56 @@
+<UserControl
+    x:Class="OhMyLockScreen.Controls.Editor.InspectorHighlight"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    HorizontalContentAlignment="Stretch"
+    VerticalContentAlignment="Stretch"
+    IsHitTestVisible="False"
+    IsTabStop="False"
+    Unloaded="OnUnloaded">
+    <UserControl.Resources>
+        <Storyboard x:Name="DismissStoryboard" Completed="OnDismissCompleted">
+            <DoubleAnimation
+                Storyboard.TargetName="Marker"
+                Storyboard.TargetProperty="Opacity"
+                To="0"
+                Duration="0:0:0.083" />
+        </Storyboard>
+        <Style x:Key="LineStyle" TargetType="Border">
+            <Setter Property="Background" Value="{ThemeResource AccentFillColorDefaultBrush}" />
+        </Style>
+        <Style x:Key="CornerStyle" TargetType="Border">
+            <Setter Property="BorderBrush" Value="{ThemeResource AccentFillColorDefaultBrush}" />
+            <Setter Property="Width" Value="16" />
+            <Setter Property="Height" Value="16" />
+        </Style>
+    </UserControl.Resources>
+    <Canvas>
+        <Grid x:Name="Marker" Visibility="Collapsed">
+            <Border x:Name="Tint" Background="{ThemeResource AccentFillColorDefaultBrush}" Opacity="0" />
+            <Grid x:Name="Outline" Opacity="0">
+                <Border Style="{StaticResource LineStyle}" VerticalAlignment="Top" Height="2.5" />
+                <Border Style="{StaticResource LineStyle}" VerticalAlignment="Bottom" Height="2.5" />
+                <Border Style="{StaticResource LineStyle}" HorizontalAlignment="Left" Width="2.5" />
+                <Border Style="{StaticResource LineStyle}" HorizontalAlignment="Right" Width="2.5" />
+            </Grid>
+            <Grid x:Name="PulseOutline" Opacity="0">
+                <Border Style="{StaticResource LineStyle}" VerticalAlignment="Top" Height="2.5" />
+                <Border Style="{StaticResource LineStyle}" VerticalAlignment="Bottom" Height="2.5" />
+                <Border Style="{StaticResource LineStyle}" HorizontalAlignment="Left" Width="2.5" />
+                <Border Style="{StaticResource LineStyle}" HorizontalAlignment="Right" Width="2.5" />
+            </Grid>
+            <Grid x:Name="Corners" Opacity="0">
+                <Border Style="{StaticResource CornerStyle}" HorizontalAlignment="Left" VerticalAlignment="Top" BorderThickness="3,3,0,0" />
+                <Border Style="{StaticResource CornerStyle}" HorizontalAlignment="Right" VerticalAlignment="Top" BorderThickness="0,3,3,0" />
+                <Border Style="{StaticResource CornerStyle}" HorizontalAlignment="Left" VerticalAlignment="Bottom" BorderThickness="3,0,0,3" />
+                <Border Style="{StaticResource CornerStyle}" HorizontalAlignment="Right" VerticalAlignment="Bottom" BorderThickness="0,0,3,3" />
+            </Grid>
+            <Grid x:Name="PulseCorners" Opacity="0">
+                <Border Style="{StaticResource CornerStyle}" HorizontalAlignment="Left" VerticalAlignment="Top" BorderThickness="3,3,0,0" />
+                <Border Style="{StaticResource CornerStyle}" HorizontalAlignment="Right" VerticalAlignment="Top" BorderThickness="0,3,3,0" />
+                <Border Style="{StaticResource CornerStyle}" HorizontalAlignment="Left" VerticalAlignment="Bottom" BorderThickness="3,0,0,3" />
+                <Border Style="{StaticResource CornerStyle}" HorizontalAlignment="Right" VerticalAlignment="Bottom" BorderThickness="0,0,3,3" />
+            </Grid>
+        </Grid>
+    </Canvas>
+</UserControl>

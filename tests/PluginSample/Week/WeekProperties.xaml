@@ -3,5 +3,11 @@
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:edit="using:OhMyLockScreen.Shared.Controls.Editing">
-    <edit:PropertyEditor Margin="12,2,12,8" Source="{Binding}" />
+    <StackPanel Margin="12,2,12,8" Spacing="8">
+        <edit:PropertyEditor Source="{Binding}" />
+        <Button
+            edit:PropertySearch.Key="ResetOpacity"
+            Content="恢复不透明度"
+            Click="OnResetOpacityClick" />
+    </StackPanel>
 </UserControl>
