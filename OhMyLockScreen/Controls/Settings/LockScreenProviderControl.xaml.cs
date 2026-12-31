@@ -15,9 +15,11 @@ public sealed partial class LockScreenProviderControl : UserControl
     private readonly bool _supportsExcludedKey;
     private Window? _window;
     private int _revision;
+    private bool _providerEnabled;
     private bool _changing;
     private bool _setupActive;
 
+    public Models.Settings? Settings { get; set; }
     public bool IsSetup { get; set; }
     private Thickness WarningMargin => IsSetup ? new Thickness(0, 0, 0, 6) : new Thickness(0, 6, 0, 0);
     public event EventHandler? SetupCompleted;
@@ -46,7 +48,8 @@ public sealed partial class LockScreenProviderControl : UserControl
 
     private void OnLoaded(object sender, RoutedEventArgs args)
     {
-        ProviderCard.Visibility = IsSetup && _supportsExcludedKey ? Visibility.Collapsed : Visibility.Visible;
+        ProviderCard.Visibility = IsSetup ? Visibility.Collapsed : Visibility.Visible;
+        LegacySetupCard.Visibility = IsSetup && !_supportsExcludedKey ? Visibility.Visible : Visibility.Collapsed;
         SetupActions.Visibility = IsSetup ? Visibility.Visible : Visibility.Collapsed;
         if (!IsSetup || _setupActive)
         {
@@ -177,6 +180,12 @@ public sealed partial class LockScreenProviderControl : UserControl
         await DispatchAsync(dispatcher, revision, () =>
         {
             RetryButton.Visibility = Visibility.Collapsed;
+            if (!IsSetup && _providerEnabled != response.IsEnabled)
+            {
+                _providerEnabled = response.IsEnabled;
+                ProviderCard.IsExpanded = _providerEnabled;
+            }
+
             if (_supportsExcludedKey)
             {
                 ProviderToggle.Visibility = Visibility.Visible;

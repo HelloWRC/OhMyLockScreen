@@ -160,6 +160,7 @@ namespace OhMyLockScreen.Controls.Settings
     public sealed partial class LockScreenProviderControl
     {
         internal ProviderSettingsCard ProviderCard { get; } = new();
+        internal ProviderSettingsCard LegacySetupCard { get; } = new();
         internal Button SwitcherLink { get; } = new() { Visibility = Visibility.Collapsed };
         internal ToggleSwitch ProviderToggle { get; } = new() { IsEnabled = false, Visibility = Visibility.Collapsed };
         internal StackPanel SetupActions { get; } = new();
@@ -171,6 +172,7 @@ namespace OhMyLockScreen.Controls.Settings
 
         internal sealed class ProviderSettingsCard : Grid
         {
+            public bool IsExpanded { get; set; }
             public string Description { get; set; } = "";
         }
 

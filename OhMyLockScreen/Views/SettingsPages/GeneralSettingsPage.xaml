@@ -2,6 +2,7 @@
     x:Class="OhMyLockScreen.Views.SettingsPages.GeneralSettingsPage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:common="using:FluentIcons.Common"
     xmlns:ui="using:OhMyLockScreen.Shared.Controls.UI"
     xmlns:controls="using:OhMyLockScreen.Controls.Settings"
     xmlns:muxc="using:Microsoft.UI.Xaml.Controls"
@@ -29,19 +30,22 @@
                 <StackPanel Style="{StaticResource SettingsStackPanelStyle}" Spacing="0">
                     <StackPanel.Resources>
                         <Thickness x:Key="SettingTopMargin">0,6,0,0</Thickness>
+                        <Style x:Key="SectionHeader" TargetType="StackPanel">
+                            <Setter Property="Orientation" Value="Horizontal" />
+                            <Setter Property="Spacing" Value="4" />
+                            <Setter Property="Margin" Value="0,0,0,10" />
+                        </Style>
+                        <Style x:Key="SectionDivider" TargetType="Border">
+                            <Setter Property="Height" Value="1" />
+                            <Setter Property="Margin" Value="0,18,0,10" />
+                            <Setter Property="Background" Value="{ThemeResource DividerStrokeColorDefaultBrush}" />
+                        </Style>
                     </StackPanel.Resources>
-                    <controls:LockScreenProviderControl />
-                    <toolkit:SettingsCard
-                        Margin="{StaticResource SettingTopMargin}"
-                        Header="兼容解锁模式"
-                        Description="开启后，不发送锁屏解锁事件，改用旧版退出应用方式解锁，以兼容无法响应解锁事件的系统。">
-                        <toolkit:SettingsCard.HeaderIcon>
-                            <ui:ViewFluentIcon Icon="LockOpen" />
-                        </toolkit:SettingsCard.HeaderIcon>
-                        <ToggleSwitch
-                            AutomationProperties.Name="兼容解锁模式"
-                            IsOn="{x:Bind Settings.CompatibilityUnlockMode, Mode=TwoWay}" />
-                    </toolkit:SettingsCard>
+                    <StackPanel Style="{StaticResource SectionHeader}">
+                        <ui:ViewFluentIcon Icon="CursorClick" FontSize="16" />
+                        <TextBlock Text="行为" AutomationProperties.HeadingLevel="Level2" />
+                    </StackPanel>
+                    <controls:LockScreenProviderControl Settings="{x:Bind Settings}" />
                     <toolkit:SettingsCard
                         Margin="{StaticResource SettingTopMargin}"
                         Header="屏幕保护程序"
@@ -54,6 +58,58 @@
                             ToolTipService.ToolTip="替换当前屏保。等待时间为零时，Windows 可能将其改为 15 分钟。"
                             Click="OnInstallScreenSaverClick" />
                     </toolkit:SettingsCard>
+                    <toolkit:SettingsExpander
+                        x:Name="McpSettingsExpander"
+                        Margin="{StaticResource SettingTopMargin}"
+                        Header="启用本地 MCP 服务"
+                        Description="{x:Bind McpServiceDescription}"
+                        IsExpanded="{x:Bind Settings.EnableMcpServer, Mode=OneWay}">
+                        <toolkit:SettingsExpander.HeaderIcon>
+                            <ui:ViewFluentIcon Icon="PlugConnected" />
+                        </toolkit:SettingsExpander.HeaderIcon>
+                        <toolkit:SettingsExpander.Content>
+                            <ToggleSwitch
+                                x:Name="McpEnableToggleSwitch"
+                                AutomationProperties.Name="启用本地 MCP 服务"
+                                IsOn="{x:Bind Settings.EnableMcpServer, Mode=OneWay}"
+                                Toggled="OnMcpEnableToggled" />
+                        </toolkit:SettingsExpander.Content>
+                        <toolkit:SettingsExpander.Items>
+                            <toolkit:SettingsCard
+                                x:Name="McpEndpointCard"
+                                Header="MCP 端点地址"
+                                Description="在支持 MCP 的 Agent 应用中使用此 Streamable HTTP 端点连接本应用。">
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <TextBlock
+                                        x:Name="McpEndpointText"
+                                        VerticalAlignment="Center"
+                                        IsTextSelectionEnabled="{x:Bind Settings.EnableMcpServer, Mode=OneWay}"
+                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                        Text="{x:Bind McpEndpointDisplayText, Mode=OneWay}" />
+                                    <Button
+                                        x:Name="CopyMcpEndpointButton"
+                                        Click="OnCopyMcpEndpointClick"
+                                        IsEnabled="{x:Bind Settings.EnableMcpServer, Mode=OneWay}"
+                                        AutomationProperties.Name="复制 MCP 端点地址"
+                                        ToolTipService.ToolTip="复制 MCP 端点地址">
+                                        <StackPanel Orientation="Horizontal" Spacing="6">
+                                            <ui:ViewFluentIcon Icon="Copy" FontSize="16" />
+                                            <TextBlock Text="复制" />
+                                        </StackPanel>
+                                    </Button>
+                                </StackPanel>
+                            </toolkit:SettingsCard>
+                        </toolkit:SettingsExpander.Items>
+                    </toolkit:SettingsExpander>
+                    <muxc:InfoBar
+                        x:Name="McpErrorInfoBar"
+                        Margin="{StaticResource SettingTopMargin}"
+                        Title="本地 MCP 服务启动失败"
+                        Severity="Error"
+                        IsClosable="False"
+                        IsOpen="{x:Bind HasMcpError, Mode=OneWay}"
+                        Message="{x:Bind McpErrorMessage, Mode=OneWay}"
+                        Visibility="{x:Bind HasMcpError, Mode=OneWay, Converter={StaticResource BooleanVisibilityConverter}}" />
                     <toolkit:SettingsCard
                         Margin="{StaticResource SettingTopMargin}"
                         Header="启用 Mica 背景"
@@ -65,8 +121,13 @@
                             AutomationProperties.Name="启用 Mica 背景"
                             IsOn="{x:Bind Settings.EnableMicaBackdrop, Mode=TwoWay}" />
                     </toolkit:SettingsCard>
+
+                    <Border Style="{StaticResource SectionDivider}" />
+                    <StackPanel Style="{StaticResource SectionHeader}">
+                        <ui:ViewFluentIcon Icon="Play" FontSize="16" />
+                        <TextBlock Text="播放" AutomationProperties.HeadingLevel="Level2" />
+                    </StackPanel>
                     <toolkit:SettingsExpander
-                        Margin="{StaticResource SettingTopMargin}"
                         Header="驱动器动画帧率"
                         Description="限制 JS 驱动器更新属性的频率。">
                         <toolkit:SettingsExpander.HeaderIcon>
@@ -100,7 +161,11 @@
                         Header="无动作后播完暂停"
                         Description="锁屏或全屏预览中，超过指定时间没有操作，背景视频将在本轮播完后暂停。再次操作即可恢复循环播放。">
                         <toolkit:SettingsExpander.HeaderIcon>
-                            <ui:ViewFluentIcon Icon="Video" />
+                            <ui:ViewFluentIcon
+                                Icon="PauseSettings"
+                                IconSize="{x:Bind common:IconSize.Size20}"
+                                IconVariant="{x:Bind common:IconVariant.Regular}"
+                                FontSize="20" />
                         </toolkit:SettingsExpander.HeaderIcon>
                         <toolkit:SettingsExpander.Content>
                             <ComboBox
@@ -129,9 +194,34 @@
                             </toolkit:SettingsCard>
                         </toolkit:SettingsExpander.Items>
                     </toolkit:SettingsExpander>
+
+                    <Border Style="{StaticResource SectionDivider}" />
+                    <StackPanel Style="{StaticResource SectionHeader}">
+                        <ui:ViewFluentIcon Icon="Shield" FontSize="16" />
+                        <TextBlock Text="隐私" AutomationProperties.HeadingLevel="Level2" />
+                    </StackPanel>
+                    <toolkit:SettingsCard Header="启用 Sentry 遥测">
+                        <toolkit:SettingsCard.HeaderIcon>
+                            <ui:ViewFluentIcon Icon="Pulse" />
+                        </toolkit:SettingsCard.HeaderIcon>
+                        <toolkit:SettingsCard.Description>
+                            <TextBlock TextWrapping="Wrap">
+                                <Run Text="启用后，应用将向 Sentry 实例发送诊断数据，以助于改进此应用。此设置项将在重启应用后生效。" />
+                                <Hyperlink NavigateUri="https://github.com/HelloWRC/OhMyLockScreen/blob/master/docs/PRIVACY.md">隐私政策</Hyperlink>
+                            </TextBlock>
+                        </toolkit:SettingsCard.Description>
+                        <ToggleSwitch
+                            AutomationProperties.Name="启用 Sentry 遥测"
+                            IsOn="{x:Bind Settings.EnableSentryTelemetry, Mode=TwoWay}" />
+                    </toolkit:SettingsCard>
+
+                    <Border Style="{StaticResource SectionDivider}" />
+                    <StackPanel Style="{StaticResource SectionHeader}">
+                        <ui:ViewFluentIcon Icon="Wrench" FontSize="16" />
+                        <TextBlock Text="维护" AutomationProperties.HeadingLevel="Level2" />
+                    </StackPanel>
                     <toolkit:SettingsExpander
                         x:Name="UpdateSettingsExpander"
-                        Margin="{StaticResource SettingTopMargin}"
                         Header="软件更新"
                         Description="{x:Bind UpdateSectionDescription, Mode=OneWay}"
                         IsExpanded="True">
@@ -189,69 +279,6 @@
                         IsOpen="{x:Bind HasUpdateError, Mode=OneWay}"
                         Message="{x:Bind UpdateErrorMessage, Mode=OneWay}"
                         Visibility="{x:Bind HasUpdateError, Mode=OneWay, Converter={StaticResource BooleanVisibilityConverter}}" />
-                    <toolkit:SettingsExpander
-                        x:Name="McpSettingsExpander"
-                        Margin="{StaticResource SettingTopMargin}"
-                        Header="启用本地 MCP 服务"
-                        Description="{x:Bind McpServiceDescription}"
-                        IsExpanded="{x:Bind Settings.EnableMcpServer, Mode=OneWay}">
-                        <toolkit:SettingsExpander.HeaderIcon>
-                            <ui:ViewFluentIcon Icon="PlugConnected" />
-                        </toolkit:SettingsExpander.HeaderIcon>
-                        <toolkit:SettingsExpander.Content>
-                            <ToggleSwitch
-                                x:Name="McpEnableToggleSwitch"
-                                AutomationProperties.Name="启用本地 MCP 服务"
-                                IsOn="{x:Bind Settings.EnableMcpServer, Mode=OneWay}"
-                                Toggled="OnMcpEnableToggled" />
-                        </toolkit:SettingsExpander.Content>
-                        <toolkit:SettingsExpander.Items>
-                            <toolkit:SettingsCard
-                                x:Name="McpEndpointCard"
-                                Header="MCP 端点地址"
-                                Description="在支持 MCP 的 Agent 应用中使用此 Streamable HTTP 端点连接本应用。">
-                                <StackPanel Orientation="Horizontal" Spacing="8">
-                                    <TextBlock
-                                        x:Name="McpEndpointText"
-                                        VerticalAlignment="Center"
-                                        IsTextSelectionEnabled="{x:Bind Settings.EnableMcpServer, Mode=OneWay}"
-                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                        Text="{x:Bind McpEndpointDisplayText, Mode=OneWay}" />
-                                    <Button
-                                        x:Name="CopyMcpEndpointButton"
-                                        Click="OnCopyMcpEndpointClick"
-                                        IsEnabled="{x:Bind Settings.EnableMcpServer, Mode=OneWay}"
-                                        AutomationProperties.Name="复制 MCP 端点地址"
-                                        ToolTipService.ToolTip="复制 MCP 端点地址">
-                                        <StackPanel Orientation="Horizontal" Spacing="6">
-                                            <ui:ViewFluentIcon Icon="Copy" FontSize="16" />
-                                            <TextBlock Text="复制" />
-                                        </StackPanel>
-                                    </Button>
-                                </StackPanel>
-                            </toolkit:SettingsCard>
-                        </toolkit:SettingsExpander.Items>
-                    </toolkit:SettingsExpander>
-                    <muxc:InfoBar
-                        x:Name="McpErrorInfoBar"
-                        Margin="{StaticResource SettingTopMargin}"
-                        Title="本地 MCP 服务启动失败"
-                        Severity="Error"
-                        IsClosable="False"
-                        IsOpen="{x:Bind HasMcpError, Mode=OneWay}"
-                        Message="{x:Bind McpErrorMessage, Mode=OneWay}"
-                        Visibility="{x:Bind HasMcpError, Mode=OneWay, Converter={StaticResource BooleanVisibilityConverter}}" />
-                    <toolkit:SettingsCard
-                        Margin="{StaticResource SettingTopMargin}"
-                        Header="启用 Sentry 遥测"
-                        Description="启用后，应用将向 Sentry 实例发送诊断数据，以助于改进此应用。关于遥测的更多信息，请参见隐私政策。此设置项将在重启应用后生效。">
-                        <toolkit:SettingsCard.HeaderIcon>
-                            <ui:ViewFluentIcon Icon="Pulse" />
-                        </toolkit:SettingsCard.HeaderIcon>
-                        <ToggleSwitch
-                            AutomationProperties.Name="启用 Sentry 遥测"
-                            IsOn="{x:Bind Settings.EnableSentryTelemetry, Mode=TwoWay}" />
-                    </toolkit:SettingsCard>
                     <toolkit:SettingsCard Header="首次使用引导" Margin="{StaticResource SettingTopMargin}">
                         <toolkit:SettingsCard.HeaderIcon>
                             <ui:ViewFluentIcon Icon="ArrowReset" />

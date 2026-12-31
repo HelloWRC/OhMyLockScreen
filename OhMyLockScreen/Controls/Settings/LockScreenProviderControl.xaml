@@ -14,26 +14,47 @@
             CloseButtonText="暂不重启"
             DefaultButton="Close" />
         <StackPanel>
-            <toolkit:SettingsCard
+            <toolkit:SettingsExpander
                 x:Name="ProviderCard"
                 Header="替换系统锁屏"
                 Description="将 OhMyLockScreen 设为当前用户的锁屏应用。关闭后恢复 Windows 默认锁屏。">
+                <toolkit:SettingsExpander.HeaderIcon>
+                    <ui:ViewFluentIcon Icon="LockClosed" />
+                </toolkit:SettingsExpander.HeaderIcon>
+                <toolkit:SettingsExpander.Content>
+                    <Grid>
+                        <ToggleSwitch
+                            x:Name="ProviderToggle"
+                            AutomationProperties.Name="替换系统锁屏"
+                            IsEnabled="False"
+                            Visibility="Collapsed"
+                            Toggled="OnProviderToggled" />
+                        <HyperlinkButton
+                            x:Name="SwitcherLink"
+                            Content="下载 LockScreenSwitcher"
+                            NavigateUri="https://github.com/HelloWRC/LockScreenSwitcher/releases/latest"
+                            Visibility="Collapsed" />
+                    </Grid>
+                </toolkit:SettingsExpander.Content>
+                <toolkit:SettingsExpander.Items>
+                    <toolkit:SettingsCard
+                        Header="兼容解锁模式"
+                        Description="开启后，不发送锁屏解锁事件，改用旧版退出应用方式解锁，以兼容无法响应解锁事件的系统。">
+                        <ToggleSwitch
+                            AutomationProperties.Name="兼容解锁模式"
+                            IsOn="{x:Bind Settings.CompatibilityUnlockMode, Mode=TwoWay}" />
+                    </toolkit:SettingsCard>
+                </toolkit:SettingsExpander.Items>
+            </toolkit:SettingsExpander>
+            <toolkit:SettingsCard
+                x:Name="LegacySetupCard"
+                Visibility="Collapsed"
+                Header="{x:Bind ProviderCard.Header}"
+                Description="{x:Bind ProviderCard.Description, Mode=OneWay}">
                 <toolkit:SettingsCard.HeaderIcon>
                     <ui:ViewFluentIcon Icon="LockClosed" />
                 </toolkit:SettingsCard.HeaderIcon>
-                <Grid>
-                    <ToggleSwitch
-                        x:Name="ProviderToggle"
-                        AutomationProperties.Name="替换系统锁屏"
-                        IsEnabled="False"
-                        Visibility="Collapsed"
-                        Toggled="OnProviderToggled" />
-                    <HyperlinkButton
-                        x:Name="SwitcherLink"
-                        Content="下载 LockScreenSwitcher"
-                        NavigateUri="https://github.com/HelloWRC/LockScreenSwitcher/releases/latest"
-                        Visibility="Collapsed" />
-                </Grid>
+                <HyperlinkButton Content="{x:Bind SwitcherLink.Content}" NavigateUri="{x:Bind SwitcherLink.NavigateUri}" />
             </toolkit:SettingsCard>
             <muxc:InfoBar
                 x:Name="EnvironmentWarning"

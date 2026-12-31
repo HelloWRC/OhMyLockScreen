@@ -192,18 +192,47 @@ internal static class LockScreenReplacementTests
                     control.BeginSetup();
                 }
 
-                Check(control.ProviderCard.Visibility == Visibility.Visible &&
+                Check(control.ProviderCard.Visibility == (setup ? Visibility.Collapsed : Visibility.Visible) &&
+                      control.LegacySetupCard.Visibility == (setup ? Visibility.Visible : Visibility.Collapsed) &&
                       control.SwitcherLink.Visibility == Visibility.Visible &&
                       control.ProviderToggle.Visibility == Visibility.Collapsed &&
                       control.EnableButton.Visibility == Visibility.Collapsed &&
                       control.NotNowButton.IsEnabled && completed == 0, "Legacy actions were incorrect.");
                 enabled = true;
                 Window.Current.Activate();
+                Check(control.ProviderCard.IsExpanded == !setup, "Legacy provider expansion did not respect setup mode.");
                 Check(completed == (setup ? 1 : 0) && control.ProviderCard.Description.Contains("Windows 默认锁屏") &&
                       client.Operations.SequenceEqual([LockScreenProviderOperation.Query, LockScreenProviderOperation.Query]),
                     "Returning from the switcher did not refresh the provider without writes.");
                 control.Unload();
             }
+        });
+
+        run("Provider settings expand on enable and preserve manual collapse across refreshes", () =>
+        {
+            var enabled = true;
+            var client = new FakeClient(operation =>
+            {
+                enabled = operation switch
+                {
+                    LockScreenProviderOperation.Enable => true,
+                    LockScreenProviderOperation.Disable => false,
+                    _ => enabled
+                };
+                return Task.FromResult(Response(enabled, true));
+            });
+            var control = new LockScreenProviderControl(new LockScreenReplacementService(client));
+            control.Load();
+            Check(control.ProviderCard.IsExpanded, "An already enabled provider should start expanded.");
+            control.ProviderCard.IsExpanded = false;
+            Window.Current.Activate();
+            Check(!control.ProviderCard.IsExpanded, "Refreshing the same state undid manual collapse.");
+            control.ProviderToggle.IsOn = false;
+            control.ProviderToggle.IsOn = true;
+            Check(control.ProviderCard.IsExpanded, "Turning on the provider did not expand its settings.");
+            control.ProviderToggle.IsOn = false;
+            Check(!control.ProviderCard.IsExpanded, "Turning off the provider did not collapse its settings.");
+            control.Unload();
         });
 
         run("Provider settings allow disable even while the environment blocks enable", () =>
