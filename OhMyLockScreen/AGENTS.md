@@ -15,7 +15,7 @@
 
 - 事件解锁后进程会保留已退场的 `MainPage`，锁屏再次激活时必须替换该页面，禁止复用已开始退场的视图。
 - 锁屏按键退场不得使用 `CoreWindow` 或全局加速键抢占组件输入，必须保留 `Tab` 与修饰键给焦点导航和组合键。
-- MCP 服务、应用内更新提示与 Windows 定位权限请求仅限桌面视图，不得在锁屏视图中触发。
+- 本地 HTTP 服务（含 MCP 和插件路由）、应用内更新提示与 Windows 定位权限请求仅限桌面视图，不得在锁屏视图中触发。
 
 ## 设置页与抽屉
 
@@ -37,4 +37,4 @@
 ## 遥测与 MCP 安全
 
 - MCP 遥测仅记录规范工具名（未匹配归一化为 `unknown`）、成功/失败状态与错误分类，严禁记录参数、输出或异常文本。
-- AppContainer 内不创建 HTTP.sys Server Session，MCP 服务不得引入 ASP.NET Core 依赖。
+- AppContainer 内不创建 HTTP.sys Server Session，本地 HTTP 服务不得引入 ASP.NET Core 依赖。

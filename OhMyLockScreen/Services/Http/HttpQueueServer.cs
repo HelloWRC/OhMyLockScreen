@@ -1,15 +1,18 @@
 using System.ComponentModel;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using OhMyLockScreen.Models.Mcp;
+using OhMyLockScreen.Shared.Models.Http;
 using Windows.Win32;
 using Windows.Win32.Foundation;
 using Windows.Win32.Networking.HttpServer;
 
-namespace OhMyLockScreen.Services.Mcp;
+namespace OhMyLockScreen.Services.Http;
 
-internal delegate Task McpHttpRequestHandler(McpHttpContext context);
-
-internal sealed class McpQueueServer(string queueName, McpHttpRequestHandler handler, ILogger<McpQueueServer> logger) : IDisposable
+internal sealed class HttpQueueServer(
+    string queueName,
+    IServiceScopeFactory scopes,
+    Func<LocalHttpContext, Task> handler,
+    ILogger<HttpQueueServer> logger) : IDisposable
 {
     private readonly CancellationTokenSource _stopping = new();
     private HTTP_REQUEST_QUEUE_HANDLE _queue;
@@ -51,7 +54,7 @@ internal sealed class McpQueueServer(string queueName, McpHttpRequestHandler han
                     continue;
                 }
 
-                var request = McpQueueRequestReader.Receive(queue, ref buffer);
+                var request = HttpQueueRequestReader.Receive(queue, ref buffer);
                 if (request is not null)
                 {
                     pending.Add(Task.Run(() => DispatchAsync(queue, request, stopping)));
@@ -67,16 +70,22 @@ internal sealed class McpQueueServer(string queueName, McpHttpRequestHandler han
         }
     }
 
-    private async Task DispatchAsync(HANDLE queue, McpQueueRequest request, CancellationToken stopping)
+    private async Task DispatchAsync(HANDLE queue, LocalHttpRequest request, CancellationToken stopping)
     {
         try
         {
-            using var client = new McpQueueRequestLifetime(queue, request, stopping);
-            var response = new McpQueueResponse(queue, request.Id);
-            var context = new McpHttpContext(request, response, client.RequestAborted, client.Abort);
+            using var client = new HttpQueueRequestLifetime(queue, request, stopping);
+            var response = new HttpQueueResponse(queue, request.Id);
+
             try
             {
-                await handler(context).ConfigureAwait(false);
+                await using (var scope = scopes.CreateAsyncScope())
+                {
+                    var context = new LocalHttpContext(request, response, scope.ServiceProvider, client.RequestAborted, client.Abort);
+                    await handler(context).ConfigureAwait(false);
+                }
+
+                client.RequestAborted.ThrowIfCancellationRequested();
                 response.Complete();
             }
             catch (Exception exception)
@@ -87,7 +96,7 @@ internal sealed class McpQueueServer(string queueName, McpHttpRequestHandler han
                 }
                 else
                 {
-                    response.StatusCode = exception is McpHttpRequestException httpException
+                    response.StatusCode = exception is LocalHttpRequestException httpException
                         ? httpException.StatusCode
                         : 500;
                     response.Headers.Clear();
@@ -101,7 +110,7 @@ internal sealed class McpQueueServer(string queueName, McpHttpRequestHandler han
         catch (Exception exception)
         {
             CancelRequest(queue, request.Id);
-            logger.LogDebug(exception, "MCP 队列请求 {RequestId} 已中止", request.Id);
+            logger.LogDebug("HTTP 队列请求 {RequestId} 已中止，异常类型 {ErrorType}", request.Id, exception.GetType().Name);
         }
     }
 
@@ -120,7 +129,8 @@ internal sealed class McpQueueServer(string queueName, McpHttpRequestHandler han
     {
         if (!_stopping.IsCancellationRequested)
         {
-            _stopping.Cancel();
+            // 取消回调由插件提供，不能阻塞队列关闭或在宿主生命周期锁内执行。
+            _ = CancelRequestsAsync();
             if (!_queue.IsNull)
             {
                 Check(PInvoke.HttpShutdownRequestQueue((HANDLE)(nint)_queue));
@@ -128,6 +138,18 @@ internal sealed class McpQueueServer(string queueName, McpHttpRequestHandler han
         }
 
         return _worker?.WaitAsync(cancellationToken) ?? Task.CompletedTask;
+    }
+
+    private async Task CancelRequestsAsync()
+    {
+        try
+        {
+            await _stopping.CancelAsync().ConfigureAwait(false);
+        }
+        catch (AggregateException)
+        {
+            logger.LogWarning("HTTP 请求取消回调执行失败");
+        }
     }
 
     public unsafe void Dispose()

@@ -44,6 +44,7 @@ using OhMyLockScreen.Services.Sensors;
 using OhMyLockScreen.Shared.Abstractions.Services.Sensors;
 using OhMyLockScreen.Services.Audio;
 using OhMyLockScreen.Services.LockScreenProvider;
+using OhMyLockScreen.Services.Http;
 using OhMyLockScreen.Services.Mcp;
 using OhMyLockScreen.Services.Mcp.Tools;
 using OhMyLockScreen.Shared.Extensions.Mcp;
@@ -56,7 +57,7 @@ using OhMyLockScreen.Abstractions.Services.Update;
 using OhMyLockScreen.Core.Abstractions.Services.Audio;
 using OhMyLockScreen.Core.Abstractions.Services.Rpc;
 using OhMyLockScreen.Core.Abstractions.Services.LockScreenProvider;
-using OhMyLockScreen.Core.Abstractions.Services.Mcp;
+using OhMyLockScreen.Core.Abstractions.Services.Http;
 using OhMyLockScreen.Core.Abstractions.Services.WallpaperEngine;
 using OhMyLockScreen.Core.Extensions.Rpc;
 using OhMyLockScreen.Shared.Abstractions.Services.Scripting;
@@ -154,7 +155,7 @@ public sealed partial class App
         services.AddSingleton<IAppUpdateService>(provider => provider.GetRequiredService<AppUpdateService>());
         services.AddRpcService<ILockScreenProviderRpc>();
         services.AddRpcService<ILockScreenUnlockRpc>();
-        services.AddRpcService<IMcpHttpQueueRpc>();
+        services.AddRpcService<IHttpQueueRpc>();
         services.AddRpcService<IWallpaperEngineLibraryRpc>();
         services.AddSingleton<ILockScreenUnlockService, LockScreenUnlockService>();
         services.AddSingleton<LockScreenReplacementService>();
@@ -175,7 +176,8 @@ public sealed partial class App
         services.AddSingleton<McpSchemaExporter>();
         services.AddSingleton<ScriptService>();
         services.AddSingleton<IScriptService>(provider => provider.GetRequiredService<ScriptService>());
-        services.AddMcpServerFoundation()
+        services.AddLocalHttpServer()
+            .AddMcpServerFoundation()
             .AddMcpTools<AppInfoMcpTools>()
             .AddMcpTools<SceneRegistryMcpTools>()
             .AddMcpTools<SceneSchemaMcpTools>()

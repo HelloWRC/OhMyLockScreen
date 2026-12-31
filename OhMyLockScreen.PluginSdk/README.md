@@ -210,6 +210,29 @@ public sealed partial class OpacityEditor : OpacityEditorBase
 
 允许宿主跨选择复用整个专用配置面板时，面板可实现 `OhMyLockScreen.Shared.Abstractions.Controls.IReusableSettingsControl`。同一面板可能多次收到新的 `DataContext`，继承 `ControlWithSettingsBase<TSettings>` 的面板还会通过 `OnSettingsChanged()` 收到设置替换通知。面板应能清理自己管理的订阅和任务。自动生成的特性面板已由宿主管理。
 
+## 本地 HTTP 路由
+
+需要宿主插件 API `1.7.0.0`。在 UWP 插件入口的 `Initialize` 中调用 `AddHttpRoute`。例如，下面的路由响应 `GET http://localhost:24325/omls/calendar/status`。
+
+```csharp
+using OhMyLockScreen.Shared.Extensions.Http;
+
+// 在 Initialize 中注册
+services.AddHttpRoute("GET", "/omls/calendar/status", async context =>
+{
+    await context.Response.WriteBytesAsync(
+        200,
+        "application/json; charset=utf-8",
+        """{"ready":true}"""u8.ToArray(),
+        context.RequestAborted);
+});
+```
+
+- 主应用桌面激活时自动开放，最后一个桌面窗口关闭时停止。MCP 开关只控制 MCP。**本机其他程序也能调用插件路由**，敏感操作需自行鉴权。避免用 GET 执行有副作用的操作。
+- 注册 `/omls/` 下的具体路径。路由按方法和路径精确匹配，忽略大小写和末尾斜杠。查询串不参与匹配。`/omls/mcp` 的所有方法均由宿主保留，同一方法和路径只保留首个注册。建议在路径中包含插件 ID，减少冲突。
+- 处理器在线程池运行。通过 `context.RequestServices` 解析本次请求的服务，使用 `Request.QueryString`、`Request.Headers`、`Request.Body` 读取输入。响应可以一次写出，也可以先设置状态码和响应头，再向 `Response.Body` 写入流。首次写入后不能修改响应头。
+- 处理器返回前应完成所有读写。将 `context.RequestAborted` 传给异步操作，以便客户端断开或服务停止时及时退出。不要在请求结束后保留上下文、流或作用域服务。
+
 ## MCP 工具与应用内 Agent（可选）
 
 使用这些接口时，清单的 `apiVersion` 至少为 `1.4.0.0`。在 UWP 入口的 `Initialize` 中调用 `services.AddMcpTools<CalendarTools>()`，扩展方法位于 `OhMyLockScreen.Shared.Extensions.Mcp`。

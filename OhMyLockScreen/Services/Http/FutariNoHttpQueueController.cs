@@ -1,20 +1,20 @@
-using OhMyLockScreen.Abstractions.Services.Mcp;
-using OhMyLockScreen.Core.Abstractions.Services.Mcp;
-using OhMyLockScreen.Core.Models.Mcp;
+using OhMyLockScreen.Abstractions.Services.Http;
+using OhMyLockScreen.Core.Abstractions.Services.Http;
+using OhMyLockScreen.Core.Models.Http;
 using OhMyLockScreen.Core.Services.Rpc;
-using OhMyLockScreen.Models.Mcp;
+using OhMyLockScreen.Models.Http;
 
-namespace OhMyLockScreen.Services.Mcp;
+namespace OhMyLockScreen.Services.Http;
 
-internal interface IMcpQueueConnectionEvents
+internal interface IHttpQueueConnectionEvents
 {
     bool IsConnected { get; }
     event EventHandler? Connected;
     event EventHandler? Disconnected;
 }
 
-internal sealed class FutariNoMcpHttpQueueController(IMcpHttpQueueRpc rpc, RpcConnection connection)
-    : IMcpHttpQueueController, IMcpQueueConnectionEvents
+internal sealed class FutariNoHttpQueueController(IHttpQueueRpc rpc, RpcConnection connection)
+    : IHttpQueueController, IHttpQueueConnectionEvents
 {
     public bool IsConnected => connection.IsConnected;
 
@@ -30,34 +30,34 @@ internal sealed class FutariNoMcpHttpQueueController(IMcpHttpQueueRpc rpc, RpcCo
         remove => connection.Disconnected -= value;
     }
 
-    public async Task<IMcpHttpQueueLease> OpenAsync(string urlPrefix, CancellationToken cancellationToken)
+    public async Task<IHttpQueueLease> OpenAsync(string urlPrefix, CancellationToken cancellationToken)
     {
-        if (!McpHttpQueueProtocol.TryValidateLoopbackUrlPrefix(urlPrefix, out _))
+        if (!HttpQueueProtocol.TryValidateLoopbackUrlPrefix(urlPrefix, out _))
         {
-            throw new ArgumentException($"非法的 MCP 队列监听前缀: {urlPrefix}", nameof(urlPrefix));
+            throw new ArgumentException($"非法的 HTTP 队列监听前缀: {urlPrefix}", nameof(urlPrefix));
         }
 
         var requestId = Guid.NewGuid().ToString("N");
-        var request = new McpHttpQueueRequest(requestId, McpHttpQueueProtocol.QueueNamePrefix + requestId, urlPrefix);
+        var request = new OpenHttpQueueRequest(requestId, HttpQueueProtocol.QueueNamePrefix + requestId, urlPrefix);
         var lease = new QueueLease(rpc, request);
         var release = true;
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(TimeSpan.FromSeconds(10));
         try
         {
-            var response = await rpc.OpenMcpHttpQueueAsync(request, timeout.Token)
+            var response = await rpc.OpenHttpQueueAsync(request, timeout.Token)
                 .WaitAsync(timeout.Token).ConfigureAwait(false);
             timeout.Token.ThrowIfCancellationRequested();
             if (response is null || response.RequestId != requestId ||
                 response.Success && (response.QueueName != request.QueueName || response.UrlPrefix != urlPrefix))
             {
-                throw new McpHttpQueueException("FutariNo 返回了不匹配的 MCP 队列响应。");
+                throw new HttpQueueException("FutariNo 返回了不匹配的 HTTP 队列响应。");
             }
 
             release = false;
             if (!response.Success)
             {
-                throw new McpHttpQueueException(
+                throw new HttpQueueException(
                     response.ErrorMessage ?? "FutariNo 创建 HTTP.sys 队列失败。", response.Win32Error);
             }
 
@@ -69,9 +69,9 @@ internal sealed class FutariNoMcpHttpQueueController(IMcpHttpQueueRpc rpc, RpcCo
         }
         catch (OperationCanceledException exception)
         {
-            throw new McpHttpQueueException("等待 FutariNo 初始化 MCP HTTP.sys 队列超时。", innerException: exception);
+            throw new HttpQueueException("等待 FutariNo 初始化 HTTP.sys 队列超时。", innerException: exception);
         }
-        catch (McpHttpQueueException)
+        catch (HttpQueueException)
         {
             throw;
         }
@@ -80,8 +80,8 @@ internal sealed class FutariNoMcpHttpQueueController(IMcpHttpQueueRpc rpc, RpcCo
             release = exception is not RpcUnavailableException;
             var message = FutariNoLaunchMonitor.IsUntrustedMountPoint(exception)
                 ? FutariNoLaunchMonitor.FormatFailureMessage(exception)
-                : $"启动 MCP HTTP.sys 队列控制器失败: {exception.Message}";
-            throw new McpHttpQueueException(message, innerException: exception);
+                : $"启动 HTTP.sys 队列控制器失败: {exception.Message}";
+            throw new HttpQueueException(message, innerException: exception);
         }
         finally
         {
@@ -93,7 +93,7 @@ internal sealed class FutariNoMcpHttpQueueController(IMcpHttpQueueRpc rpc, RpcCo
         }
     }
 
-    private sealed class QueueLease(IMcpHttpQueueRpc rpc, McpHttpQueueRequest request) : IMcpHttpQueueLease
+    private sealed class QueueLease(IHttpQueueRpc rpc, OpenHttpQueueRequest request) : IHttpQueueLease
     {
         private int _disposed;
 
@@ -110,7 +110,7 @@ internal sealed class FutariNoMcpHttpQueueController(IMcpHttpQueueRpc rpc, RpcCo
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(2));
             try
             {
-                await rpc.CloseMcpHttpQueueAsync(request.RequestId, timeout.Token)
+                await rpc.CloseHttpQueueAsync(request.RequestId, timeout.Token)
                     .WaitAsync(timeout.Token).ConfigureAwait(false);
             }
             catch (Exception error)

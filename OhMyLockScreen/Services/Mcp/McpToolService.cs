@@ -3,6 +3,7 @@ using Microsoft.Extensions.DependencyInjection;
 using ModelContextProtocol;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
+using OhMyLockScreen.Services.Http;
 using OhMyLockScreen.Services.Mcp.Tools;
 using OhMyLockScreen.Shared.Abstractions.Services.Mcp;
 
@@ -10,7 +11,7 @@ namespace OhMyLockScreen.Services.Mcp;
 
 internal sealed class McpToolService(
     McpToolCatalog catalog,
-    McpServerService server,
+    LocalHttpServer server,
     IServiceScopeFactory scopes,
     McpToolSentryTelemetry telemetry) : IMcpToolService
 {

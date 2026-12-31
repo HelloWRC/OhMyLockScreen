@@ -1,9 +1,9 @@
 using System.Collections;
 using System.Globalization;
 
-namespace OhMyLockScreen.Models.Mcp;
+namespace OhMyLockScreen.Shared.Models.Http;
 
-internal sealed class McpHttpHeaders : IEnumerable<KeyValuePair<string, IReadOnlyList<string>>>
+public sealed class LocalHttpHeaders : IEnumerable<KeyValuePair<string, IReadOnlyList<string>>>
 {
     private readonly Dictionary<string, List<string>> _headers = new(StringComparer.OrdinalIgnoreCase);
 

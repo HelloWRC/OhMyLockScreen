@@ -10,15 +10,17 @@ using Microsoft.Extensions.Logging;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
-using OhMyLockScreen.Shared.Abstractions.Services.Mcp;
 using OhMyLockScreen;
-using OhMyLockScreen.Core.Helpers.Serialization;
+using OhMyLockScreen.Abstractions.Services.Http;
 using OhMyLockScreen.Abstractions.Services.Mcp;
 using OhMyLockScreen.Controls.Components;
 using OhMyLockScreen.Controls.Editor;
+using OhMyLockScreen.Core;
+using OhMyLockScreen.Core.Helpers.Serialization;
 using OhMyLockScreen.Hosting;
 using OhMyLockScreen.Models.Features.Appearance;
 using OhMyLockScreen.Models.Features.Layout;
+using OhMyLockScreen.Models.Http;
 using OhMyLockScreen.Models.Mcp;
 using OhMyLockScreen.Models.Rules;
 using OhMyLockScreen.Models.Scene;
@@ -26,25 +28,25 @@ using OhMyLockScreen.Services;
 using OhMyLockScreen.Services.Features.Appearance;
 using OhMyLockScreen.Services.Features.Layout;
 using OhMyLockScreen.Services.Features.Visibility;
+using OhMyLockScreen.Services.Http;
 using OhMyLockScreen.Services.Mcp;
 using OhMyLockScreen.Services.Mcp.Tools;
-using OhMyLockScreen.Shared.Extensions.Mcp;
 using OhMyLockScreen.Services.Rules;
 using OhMyLockScreen.Services.Scene;
 using OhMyLockScreen.Services.Scripting;
-using OhMyLockScreen.Core;
 using OhMyLockScreen.Shared.Abstractions.Controls.Scene;
 using OhMyLockScreen.Shared.Abstractions.Models.FeatureHost;
 using OhMyLockScreen.Shared.Abstractions.Models.Scene;
 using OhMyLockScreen.Shared.Abstractions.Services;
+using OhMyLockScreen.Shared.Abstractions.Services.Mcp;
 using OhMyLockScreen.Shared.Abstractions.Services.Scene;
 using OhMyLockScreen.Shared.Abstractions.Services.Scripting;
 using OhMyLockScreen.Shared.Attributes.Schema;
 using OhMyLockScreen.Shared.Extensions.FeatureHost;
+using OhMyLockScreen.Shared.Extensions.Mcp;
 using OhMyLockScreen.Shared.Extensions.Registry;
 using OhMyLockScreen.Shared.Extensions.Scene;
 using OhMyLockScreen.Shared.Extensions.Scripting;
-using OhMyLockScreen.Core.Models.Mcp;
 using OhMyLockScreen.Shared.Models.Scene;
 using OhMyLockScreen.Shared.Models.Scripting;
 using OhMyLockScreen.Shared.Services.FeatureHost;
@@ -75,7 +77,7 @@ internal static class McpSceneToolsTests
             using var queue = new McpServerTests.RealHttpSysTestQueueController();
             var port = await queue.ReserveFreePortAsync();
             var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            using var host = BuildFullMcpHost(queue, new McpServerEndpointOptions { Port = port }, services =>
+            using var host = BuildFullMcpHost(queue, new LocalHttpOptions { Port = port }, services =>
             {
                 services.AddSingleton(started);
                 services.AddScoped<InvocationScope>();
@@ -87,7 +89,7 @@ internal static class McpSceneToolsTests
             settings.Settings.EnableMcpServer = false;
             await host.StartAsync();
 
-            var server = host.Services.GetRequiredService<McpServerService>();
+            var server = host.Services.GetRequiredService<LocalHttpServer>();
             var local = host.Services.GetRequiredService<IMcpToolService>();
             var agent = host.Services.GetRequiredService<IAgentToolProvider>();
             Check(local.GetTools().Count == 0 && agent.GetTools().Count == 0, "Lock screen exposed tools.");
@@ -133,7 +135,7 @@ internal static class McpSceneToolsTests
             settings.Settings.EnableMcpServer = false;
             await server.WaitForPendingWorkAsync();
             var error = await local.CallToolAsync("list_features", new Dictionary<string, object?> { ["target"] = "bad" });
-            Check(error.IsError == true && server.State == McpServerState.Stopped, "Local error result lost after HTTP stop.");
+            Check(error.IsError == true && server.State == LocalHttpServerState.Stopped, "Local error result lost after HTTP stop.");
 
             var waiting = local.CallToolAsync("plugin_wait");
             await started.Task.WaitAsync(TimeSpan.FromSeconds(3));
@@ -158,7 +160,7 @@ internal static class McpSceneToolsTests
         {
             using var queueController = new McpServerTests.RealHttpSysTestQueueController();
             var port = await queueController.ReserveFreePortAsync();
-            using var host = BuildFullMcpHost(queueController, new McpServerEndpointOptions { Port = port });
+            using var host = BuildFullMcpHost(queueController, new LocalHttpOptions { Port = port });
             await StartMcpHostAsync(host);
 
             using var handler = new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false };
@@ -222,7 +224,7 @@ internal static class McpSceneToolsTests
         {
             using var queueController = new McpServerTests.RealHttpSysTestQueueController();
             var port = await queueController.ReserveFreePortAsync();
-            using var host = BuildFullMcpHost(queueController, new McpServerEndpointOptions { Port = port });
+            using var host = BuildFullMcpHost(queueController, new LocalHttpOptions { Port = port });
             await StartMcpHostAsync(host);
 
             using var handler = new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false };
@@ -294,7 +296,7 @@ internal static class McpSceneToolsTests
         {
             using var queueController = new McpServerTests.RealHttpSysTestQueueController();
             var port = await queueController.ReserveFreePortAsync();
-            using var host = BuildFullMcpHost(queueController, new McpServerEndpointOptions { Port = port });
+            using var host = BuildFullMcpHost(queueController, new LocalHttpOptions { Port = port });
             await StartMcpHostAsync(host);
 
             var scenes = host.Services.GetRequiredService<ISceneService>();
@@ -447,7 +449,7 @@ internal static class McpSceneToolsTests
             var port = await queueController.ReserveFreePortAsync();
             using var host = BuildFullMcpHost(
                 queueController,
-                new McpServerEndpointOptions { Port = port },
+                new LocalHttpOptions { Port = port },
                 services =>
                 {
                     services.AddScriptType<PluginAnnotatedSample>("PluginConfig");
@@ -557,7 +559,7 @@ internal static class McpSceneToolsTests
         {
             using var queueController = new McpServerTests.RealHttpSysTestQueueController();
             var port = await queueController.ReserveFreePortAsync();
-            using var host = BuildFullMcpHost(queueController, new McpServerEndpointOptions { Port = port });
+            using var host = BuildFullMcpHost(queueController, new LocalHttpOptions { Port = port });
             await StartMcpHostAsync(host);
 
             var scenes = host.Services.GetRequiredService<ISceneService>();
@@ -705,8 +707,8 @@ internal static class McpSceneToolsTests
     private sealed record EchoResult(int Value, Guid Scope);
 
     private static IHost BuildFullMcpHost(
-        IMcpHttpQueueController queueController,
-        McpServerEndpointOptions endpointOptions,
+        IHttpQueueController queueController,
+        LocalHttpOptions endpointOptions,
         Action<IServiceCollection>? configureExtra = null)
     {
         AutoJsonPolymorphicRegistrationHelper.DiscoverAndRegisterForAssembly(typeof(SceneSettings).Assembly);
@@ -780,7 +782,7 @@ internal static class McpSceneToolsTests
                 services.AddSingleton<IScriptService>(provider => provider.GetRequiredService<ScriptService>());
                 services.AddSingleton(endpointOptions);
                 services.AddSingleton(queueController);
-                services.AddMcpServerFoundation()
+                services.AddLocalHttpServer().AddMcpServerFoundation()
                     .AddMcpTools<AppInfoMcpTools>()
                     .AddMcpTools<SceneRegistryMcpTools>()
                     .AddMcpTools<SceneSchemaMcpTools>()
@@ -802,11 +804,11 @@ internal static class McpSceneToolsTests
         host.Services.GetRequiredService<ISceneService>().Initialize();
         await host.StartAsync();
 
-        var mcpService = host.Services.GetRequiredService<McpServerService>();
+        var httpServer = host.Services.GetRequiredService<LocalHttpServer>();
         settingsService.Settings.EnableMcpServer = true;
-        mcpService.NotifyDesktopActivated();
-        await mcpService.WaitForPendingWorkAsync();
-        Check(mcpService.State == McpServerState.Running, $"Expected MCP Running state, got {mcpService.State}: {mcpService.LastError}");
+        httpServer.NotifyDesktopActivated();
+        await httpServer.WaitForPendingWorkAsync();
+        Check(httpServer.State == LocalHttpServerState.Running, $"Expected MCP Running state, got {httpServer.State}: {httpServer.LastError}");
     }
 
     private static Task<McpClient> CreateSdkClientAsync(HttpClient httpClient, int port)

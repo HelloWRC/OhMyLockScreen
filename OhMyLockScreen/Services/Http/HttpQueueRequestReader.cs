@@ -1,15 +1,20 @@
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
-using OhMyLockScreen.Models.Mcp;
+using OhMyLockScreen.Shared.Models.Http;
 using Windows.Win32;
 using Windows.Win32.Foundation;
 using Windows.Win32.Networking.HttpServer;
 using Windows.Win32.Networking.WinSock;
 
-namespace OhMyLockScreen.Services.Mcp;
+namespace OhMyLockScreen.Services.Http;
 
-internal static class McpQueueRequestReader
+internal sealed class LocalHttpRequestException(int statusCode, string message) : Exception(message)
+{
+    public int StatusCode { get; } = statusCode;
+}
+
+internal static class HttpQueueRequestReader
 {
     // HTTP_HEADER_ID indexes the fixed header table in http.h.
     internal static readonly string[] CommonHeaderNames =
@@ -27,7 +32,7 @@ internal static class McpQueueRequestReader
         "Translate", "User-Agent"
     ];
 
-    internal static unsafe McpQueueRequest? Receive(HANDLE queue, ref byte[] buffer)
+    internal static unsafe LocalHttpRequest? Receive(HANDLE queue, ref byte[] buffer)
     {
         ulong requestId = 0;
         while (true)
@@ -49,7 +54,7 @@ internal static class McpQueueRequestReader
 
                 if (error != 234)
                 {
-                    McpQueueServer.Check(error);
+                    HttpQueueServer.Check(error);
                 }
 
                 requestId = request->Base.RequestId;
@@ -57,7 +62,7 @@ internal static class McpQueueRequestReader
 
             if (required > 128 * 1024)
             {
-                McpQueueServer.CancelRequest(queue, requestId);
+                HttpQueueServer.CancelRequest(queue, requestId);
                 return null;
             }
 
@@ -65,9 +70,9 @@ internal static class McpQueueRequestReader
         }
     }
 
-    private static unsafe McpQueueRequest FromNative(HANDLE queue, ref HTTP_REQUEST_V1 native)
+    private static unsafe LocalHttpRequest FromNative(HANDLE queue, ref HTTP_REQUEST_V1 native)
     {
-        var headers = new McpHttpHeaders();
+        var headers = new LocalHttpHeaders();
         var known = native.Headers.KnownHeaders.AsReadOnlySpan();
         for (var index = 0; index < known.Length; index++)
         {
@@ -87,13 +92,13 @@ internal static class McpQueueRequestReader
         var local = GetEndpoint(native.Address.pLocalAddress);
         var remote = GetEndpoint(native.Address.pRemoteAddress);
 
-        return new McpQueueRequest
+        return new LocalHttpRequest
         {
             Id = native.RequestId,
             ConnectionId = native.ConnectionId,
             Method = native.Verb == HTTP_VERB.HttpVerbUnknown
                 ? ReadString(native.pUnknownVerb, native.UnknownVerbLength)
-                : native.Verb.ToString()["HttpVerb".Length..],
+                : native.Verb.ToString()["HttpVerb".Length..].ToUpperInvariant(),
             Protocol = $"HTTP/{native.Version.MajorVersion}.{native.Version.MinorVersion}",
             RawTarget = ReadString(native.pRawUrl, native.RawUrlLength),
             Path = new string(native.CookedUrl.pAbsPath.Value, 0, native.CookedUrl.AbsPathLength / sizeof(char)),
@@ -135,15 +140,15 @@ internal static class McpQueueRequestReader
                 uint count;
                 var error = PInvoke.HttpReceiveRequestEntityBody(queue, requestId, 0, data, (uint)destination.Length, &count, null);
                 if (error == 38) return 0; // ERROR_HANDLE_EOF
-                McpQueueServer.Check(error);
+                HttpQueueServer.Check(error);
                 _received += count;
                 if (_received > MaxBytes) throw BodyTooLarge();
                 return checked((int)count);
             }
         }
 
-        private static McpHttpRequestException BodyTooLarge() =>
-            new(413, "MCP 请求正文超过大小限制。");
+        private static LocalHttpRequestException BodyTooLarge() =>
+            new(413, "HTTP 请求正文超过大小限制。");
 
         public override int Read(byte[] buffer, int offset, int count) => Read(buffer.AsSpan(offset, count));
         public override bool CanRead => true;

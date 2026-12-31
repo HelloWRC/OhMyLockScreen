@@ -3,7 +3,7 @@
 ## 宿主与多视图生命周期
 
 - 应用结合 `Microsoft.Extensions.Hosting` 与 UWP 生命周期；重复激活与多视图共用同一个应用主机。
-- UWP 和 Desktop 分别连接同一个 [FutariNo 服务宿主](lockscreen-and-futarino.md)，共用主模块和服务注册，各自创建通用主机。UWP 单独承担设置管理、锁屏、更新和 MCP 服务。
+- UWP 和 Desktop 分别连接同一个 [FutariNo 服务宿主](lockscreen-and-futarino.md)，共用主模块和服务注册，各自创建通用主机。UWP 单独承担设置管理、锁屏、更新和本地 HTTP 服务。
 - 主包在模块初始化阶段启用多核 JIT 启动 Profile 缓存（`StartupProfileOptimization`，写入 `LocalCache/StartupProfiles/`）：先加载公共 `startup.profile`，冷启动首次识别视图角色后切换至 `lockscreen.profile` 或 `editor.profile`（避免热激活覆盖冷启动记录），并在挂起或正常退出时主动刷新落盘。
 - 主包 `App` 同时承接开始菜单（桌面）激活与系统锁屏激活，按激活类型与当前窗口宿主识别锁屏视图。
 - 锁屏窗口在正常退场前收到 `Window.Closed`，且没有其他活动或正在激活的视图时，主应用直接退出，不发送系统解锁请求，也不等待主机启动或停止。此保护从加载层开始生效，避免窗口丢失后进程仍在等待 UI 调度。单独的挂起、页面卸载和桌面窗口关闭不会触发该保护。
@@ -80,7 +80,7 @@ Desktop 使用 Win32 消息循环和系统 XAML Islands。窗口的显隐、激�
 - 应用设置通过 `SettingsService` 统一管理，依靠 MVVM 属性变更通知自动持久化。
 - 主应用各视图共享一份 `log.app-*.log`。FutariNo 服务宿主和独立编辑器恢复进程各自写入 `log.futarino-*.log`。两端通过 Core 的 `FileLoggerProvider` 写入同一包的 `LocalState/Logs`，沿用相同的坐标脱敏和日志等级策略。
 - 插件在主机构建期间注册，启动阶段与运行阶段共用本进程的日志文件。排查插件源时先看各源的展示、兼容、跳过和合并数量，再按条目序号查 Debug 明细。API 版本不兼容的有效条目仍会展示和缓存，但不能安装、更新或作为新依赖下载。非空索引中没有有效条目时才回退到旧缓存。日志只记录源及镜像主机，不写入签名链接、RPC 参数、授权选择或包摘要。
-- 每个进程启动时仅压缩本前缀下已关闭的日志，按原修改时间保留 30 天。旧版 `log-*.log` 及其归档由主应用维护。解锁延迟、MCP 队列等专用诊断文件仍在原路径。
+- 每个进程启动时仅压缩本前缀下已关闭的日志，按原修改时间保留 30 天。旧版 `log-*.log` 及其归档由主应用维护。解锁延迟、HTTP 队列等专用诊断文件仍在原路径。
 - `App` 在构造阶段订阅 `Application.UnhandledException`：
   - 以 `Critical` 级别记录原异常与堆栈（主宿主尚未建立时在建立后补记）；
   - 将异常标记为已处理，并复用当前窗口的 Toast 宿主展示不可自动关闭的错误提示（Toast 宿主尚未建立时在窗口内容就绪后补显示）。

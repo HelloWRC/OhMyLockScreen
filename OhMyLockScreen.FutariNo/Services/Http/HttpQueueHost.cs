@@ -3,43 +3,43 @@ using System.ComponentModel;
 using System.Security.Principal;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
-using OhMyLockScreen.Core.Abstractions.Services.Mcp;
-using OhMyLockScreen.Core.Models.Mcp;
+using OhMyLockScreen.Core.Abstractions.Services.Http;
+using OhMyLockScreen.Core.Models.Http;
 using Windows.ApplicationModel;
 using Windows.Storage;
 
-namespace OhMyLockScreen.FutariNo.Services.Mcp;
+namespace OhMyLockScreen.FutariNo.Services.Http;
 
-internal sealed class McpHttpQueueHost : IMcpHttpQueueRpc, IDisposable
+internal sealed class HttpQueueHost : IHttpQueueRpc, IDisposable
 {
-    private readonly Func<McpHttpQueueRequest, CancellationToken, Task<IDisposable>> _create;
+    private readonly Func<OpenHttpQueueRequest, CancellationToken, Task<IDisposable>> _create;
     private readonly CancellationToken _stopping;
-    private readonly ILogger<McpHttpQueueHost>? _logger;
+    private readonly ILogger<HttpQueueHost>? _logger;
     private readonly Dictionary<string, Lease> _leases = new(StringComparer.Ordinal);
     private bool _disposed;
 
-    public McpHttpQueueHost(IHostApplicationLifetime lifetime, ILogger<McpHttpQueueHost> logger)
+    public HttpQueueHost(IHostApplicationLifetime lifetime, ILogger<HttpQueueHost> logger)
         : this(CreateControllerAsync, lifetime.ApplicationStopping)
     {
         _logger = logger;
     }
 
-    internal McpHttpQueueHost(
-        Func<McpHttpQueueRequest, CancellationToken, Task<IDisposable>> create,
+    internal HttpQueueHost(
+        Func<OpenHttpQueueRequest, CancellationToken, Task<IDisposable>> create,
         CancellationToken stopping = default)
     {
         _create = create;
         _stopping = stopping;
     }
 
-    public async Task<McpHttpQueueResponse> OpenMcpHttpQueueAsync(
-        McpHttpQueueRequest request, CancellationToken cancellationToken)
+    public async Task<OpenHttpQueueResult> OpenHttpQueueAsync(
+        OpenHttpQueueRequest request, CancellationToken cancellationToken)
     {
-        if (!McpHttpQueueProtocol.IsValidRequestId(request.RequestId) ||
-            request.QueueName != McpHttpQueueProtocol.QueueNamePrefix + request.RequestId ||
-            !McpHttpQueueProtocol.TryValidateLoopbackUrlPrefix(request.UrlPrefix, out _))
+        if (!HttpQueueProtocol.IsValidRequestId(request.RequestId) ||
+            request.QueueName != HttpQueueProtocol.QueueNamePrefix + request.RequestId ||
+            !HttpQueueProtocol.TryValidateLoopbackUrlPrefix(request.UrlPrefix, out _))
         {
-            return new(request.RequestId, false, null, null, null, "MCP 队列请求无效。");
+            return new(request.RequestId, false, null, null, null, "HTTP 队列请求无效。");
         }
 
         using var operation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _stopping);
@@ -51,7 +51,7 @@ internal sealed class McpHttpQueueHost : IMcpHttpQueueRpc, IDisposable
             ObjectDisposedException.ThrowIf(_disposed, this);
             if (!_leases.TryAdd(request.RequestId, lease))
             {
-                return new(request.RequestId, false, null, null, null, "MCP 队列租约已存在。");
+                return new(request.RequestId, false, null, null, null, "HTTP 队列租约已存在。");
             }
         }
 
@@ -65,21 +65,21 @@ internal sealed class McpHttpQueueHost : IMcpHttpQueueRpc, IDisposable
                 // 取消或断开连接可能在 HTTP.sys 完成创建之前就释放了租约。
                 if (!_leases.TryGetValue(request.RequestId, out var current) || current != lease)
                 {
-                    return new(request.RequestId, false, null, null, null, "MCP 队列租约已释放。");
+                    return new(request.RequestId, false, null, null, null, "HTTP 队列租约已释放。");
                 }
 
                 lease.Controller = controller;
                 controller = null;
             }
 
-            _logger?.LogInformation("MCP HTTP.sys 队列已创建");
+            _logger?.LogInformation("HTTP.sys 队列已创建");
             return new(request.RequestId, true, request.QueueName, request.UrlPrefix, null, null);
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
             var win32Error = exception is Win32Exception win32 ? win32.NativeErrorCode : (int?)null;
-            _logger?.LogWarning("创建 MCP HTTP.sys 队列失败，Win32 错误 {Win32Error}", win32Error);
-            WriteDiagnostic($"初始化 MCP HTTP.sys 队列失败 ({request.UrlPrefix}, Win32={win32Error}): {exception.Message}");
+            _logger?.LogWarning("创建 HTTP.sys 队列失败，Win32 错误 {Win32Error}", win32Error);
+            WriteDiagnostic($"初始化 HTTP.sys 队列失败 ({request.UrlPrefix}, Win32={win32Error}): {exception.Message}");
             return new(request.RequestId, false, request.QueueName, request.UrlPrefix, win32Error, exception.Message);
         }
         finally
@@ -96,7 +96,7 @@ internal sealed class McpHttpQueueHost : IMcpHttpQueueRpc, IDisposable
         }
     }
 
-    public Task CloseMcpHttpQueueAsync(string requestId, CancellationToken cancellationToken)
+    public Task CloseHttpQueueAsync(string requestId, CancellationToken cancellationToken)
     {
         lock (_leases)
         {
@@ -123,7 +123,7 @@ internal sealed class McpHttpQueueHost : IMcpHttpQueueRpc, IDisposable
         }
     }
 
-    private static async Task<IDisposable> CreateControllerAsync(McpHttpQueueRequest request, CancellationToken token)
+    private static async Task<IDisposable> CreateControllerAsync(OpenHttpQueueRequest request, CancellationToken token)
     {
         using var identity = WindowsIdentity.GetCurrent();
         var userSid = identity.User?.Value ?? throw new InvalidOperationException("无法读取当前用户的安全标识符。");
@@ -137,9 +137,9 @@ internal sealed class McpHttpQueueHost : IMcpHttpQueueRpc, IDisposable
     {
         try
         {
-            var directory = Path.Combine(ApplicationData.Current.LocalFolder.Path, McpHttpQueueProtocol.DiagnosticDirectoryName);
+            var directory = Path.Combine(ApplicationData.Current.LocalFolder.Path, HttpQueueProtocol.DiagnosticDirectoryName);
             Directory.CreateDirectory(directory);
-            var logPath = Path.Combine(directory, McpHttpQueueProtocol.DiagnosticLogFileName);
+            var logPath = Path.Combine(directory, HttpQueueProtocol.DiagnosticLogFileName);
             File.AppendAllText(logPath, $"{DateTimeOffset.UtcNow:O} {message}{Environment.NewLine}");
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)

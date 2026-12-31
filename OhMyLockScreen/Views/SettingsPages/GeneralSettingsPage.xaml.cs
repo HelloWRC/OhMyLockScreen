@@ -1,9 +1,9 @@
 using System.ComponentModel;
 using FluentIcons.Common;
-using OhMyLockScreen.Abstractions.Services.Mcp;
+using OhMyLockScreen.Abstractions.Services.Http;
 using OhMyLockScreen.Abstractions.Services.Update;
 using OhMyLockScreen.Models;
-using OhMyLockScreen.Models.Mcp;
+using OhMyLockScreen.Models.Http;
 using OhMyLockScreen.Models.Update;
 using OhMyLockScreen.Services;
 using OhMyLockScreen.Core;
@@ -13,7 +13,7 @@ using OhMyLockScreen.Shared.Attributes;
 using OhMyLockScreen.Shared.Controls.UI;
 using OhMyLockScreen.Shared.Enums.SettingsPages;
 using OhMyLockScreen.Shared.Helpers.UI;
-using OhMyLockScreen.Core.Models.Mcp;
+using OhMyLockScreen.Services.Mcp;
 using Windows.UI.Core;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
@@ -94,7 +94,7 @@ public sealed partial class GeneralSettingsPage : SettingsPageBase
         typeof(GeneralSettingsPage),
         new PropertyMetadata(string.Empty));
 
-    private readonly IMcpServerService? _mcpServer;
+    private readonly ILocalHttpServer? _httpServer;
     private readonly IAppUpdateService? _updateService;
     private Window? _window;
     private bool _isConfirmingMcpEnable;
@@ -116,7 +116,7 @@ public sealed partial class GeneralSettingsPage : SettingsPageBase
         sender.Value = Settings.VideoIdleTimeoutMinutes;
     }
 
-    public string McpEndpointUrl => _mcpServer?.EndpointUrl ?? McpHttpQueueProtocol.DefaultEndpointUrl;
+    public string McpEndpointUrl => (_httpServer?.BaseUrl ?? LocalHttpOptions.DefaultBaseUrl) + McpServiceCollectionExtensions.McpPath;
 
     public string McpEndpointDisplayText
     {
@@ -190,7 +190,7 @@ public sealed partial class GeneralSettingsPage : SettingsPageBase
     public GeneralSettingsPage()
     {
         Settings = IAppHost.GetRequiredService<SettingsService>().Settings;
-        _mcpServer = IAppHost.TryGetService<IMcpServerService>();
+        _httpServer = IAppHost.TryGetService<ILocalHttpServer>();
         _updateService = IAppHost.TryGetService<IAppUpdateService>();
         InitializeComponent();
         Loaded += OnLoaded;
@@ -219,10 +219,10 @@ public sealed partial class GeneralSettingsPage : SettingsPageBase
             _window.Activated += OnWindowActivated;
         }
 
-        if (_mcpServer is not null)
+        if (_httpServer is not null)
         {
-            _mcpServer.StateChanged -= OnMcpStateChanged;
-            _mcpServer.StateChanged += OnMcpStateChanged;
+            _httpServer.StateChanged -= OnMcpStateChanged;
+            _httpServer.StateChanged += OnMcpStateChanged;
         }
 
         if (_updateService is not null)
@@ -256,9 +256,9 @@ public sealed partial class GeneralSettingsPage : SettingsPageBase
             EnableMcpDialog.Hide();
         }
 
-        if (_mcpServer is not null)
+        if (_httpServer is not null)
         {
-            _mcpServer.StateChanged -= OnMcpStateChanged;
+            _httpServer.StateChanged -= OnMcpStateChanged;
         }
 
         if (_updateService is not null)
@@ -492,10 +492,10 @@ public sealed partial class GeneralSettingsPage : SettingsPageBase
     private void UpdateMcpState()
     {
         McpEndpointDisplayText = Settings.EnableMcpServer ? McpEndpointUrl : McpDisabledEndpointText;
-        var hasError = _mcpServer is { State: McpServerState.Failed } &&
-                       !string.IsNullOrWhiteSpace(_mcpServer.LastError);
+        var hasError = Settings.EnableMcpServer && _httpServer is { State: LocalHttpServerState.Failed } &&
+                       !string.IsNullOrWhiteSpace(_httpServer.LastError);
         HasMcpError = hasError;
-        McpErrorMessage = hasError ? _mcpServer!.LastError! : string.Empty;
+        McpErrorMessage = hasError ? _httpServer!.LastError! : string.Empty;
     }
 
     private void UpdateAppUpdateState()

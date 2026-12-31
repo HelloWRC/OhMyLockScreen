@@ -2,14 +2,14 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using OhMyLockScreen.Core.Abstractions.Services.Audio;
 using OhMyLockScreen.Core.Abstractions.Services.LockScreenProvider;
-using OhMyLockScreen.Core.Abstractions.Services.Mcp;
+using OhMyLockScreen.Core.Abstractions.Services.Http;
 using OhMyLockScreen.Core.Abstractions.Services.Rpc;
 using OhMyLockScreen.Core.Abstractions.Services.WallpaperEngine;
 using OhMyLockScreen.Core.Extensions.Rpc;
 using OhMyLockScreen.FutariNo.Hosting;
 using OhMyLockScreen.FutariNo.Services.Audio;
 using OhMyLockScreen.FutariNo.Services.LockScreenProvider;
-using OhMyLockScreen.FutariNo.Services.Mcp;
+using OhMyLockScreen.FutariNo.Services.Http;
 using OhMyLockScreen.FutariNo.Services.WallpaperEngine;
 using OhMyLockScreen.Services.Audio;
 
@@ -29,7 +29,7 @@ internal static partial class Program
         services.AddSingleton<ILockScreenProviderRpc, LockScreenProviderService>();
         services.AddSingleton<ILockScreenUnlockRpc, LockScreenUnlockService>();
 
-        services.AddScoped<IMcpHttpQueueRpc, McpHttpQueueHost>();
+        services.AddScoped<IHttpQueueRpc, HttpQueueHost>();
         services.AddSingleton<IWallpaperEngineLibraryRpc, WallpaperEngineLibraryHost>();
     }
 }

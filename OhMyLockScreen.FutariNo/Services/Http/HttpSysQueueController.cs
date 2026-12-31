@@ -1,7 +1,7 @@
 using System.ComponentModel;
 using System.Runtime.InteropServices;
 
-namespace OhMyLockScreen.FutariNo.Services.Mcp;
+namespace OhMyLockScreen.FutariNo.Services.Http;
 
 internal sealed partial class HttpSysQueueController : IDisposable
 {

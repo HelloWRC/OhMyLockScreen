@@ -1,11 +1,11 @@
 using System.Runtime.InteropServices;
-using OhMyLockScreen.Models.Mcp;
+using OhMyLockScreen.Shared.Models.Http;
 using Windows.Win32;
 using Windows.Win32.Foundation;
 
-namespace OhMyLockScreen.Services.Mcp;
+namespace OhMyLockScreen.Services.Http;
 
-internal sealed unsafe class McpQueueRequestLifetime : IDisposable
+internal sealed unsafe class HttpQueueRequestLifetime : IDisposable
 {
     private readonly HANDLE _queue;
     private readonly ulong _requestId;
@@ -15,7 +15,7 @@ internal sealed unsafe class McpQueueRequestLifetime : IDisposable
     private readonly RegisteredWaitHandle? _wait;
     private readonly bool _pending;
 
-    public McpQueueRequestLifetime(HANDLE queue, McpQueueRequest request, CancellationToken stopping)
+    public HttpQueueRequestLifetime(HANDLE queue, LocalHttpRequest request, CancellationToken stopping)
     {
         _queue = queue;
         _requestId = request.Id;
@@ -34,7 +34,7 @@ internal sealed unsafe class McpQueueRequestLifetime : IDisposable
             }
             else
             {
-                McpQueueServer.Check(error);
+                HttpQueueServer.Check(error);
                 _aborted.Cancel();
             }
         }
@@ -49,7 +49,7 @@ internal sealed unsafe class McpQueueRequestLifetime : IDisposable
 
     public void Abort()
     {
-        McpQueueServer.CancelRequest(_queue, _requestId);
+        HttpQueueServer.CancelRequest(_queue, _requestId);
         _ = _aborted.CancelAsync();
     }
 

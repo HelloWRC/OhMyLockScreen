@@ -3,45 +3,28 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
-using ModelContextProtocol.Protocol;
-using ModelContextProtocol.Server;
-using OhMyLockScreen.Abstractions.Services.Mcp;
+using OhMyLockScreen.Abstractions.Services.Http;
 using OhMyLockScreen.Models;
-using OhMyLockScreen.Models.Mcp;
-using OhMyLockScreen.Core;
-using OhMyLockScreen.Shared.Abstractions.Services.Mcp;
+using OhMyLockScreen.Models.Http;
 
-namespace OhMyLockScreen.Services.Mcp;
+namespace OhMyLockScreen.Services.Http;
 
-public static class McpServiceCollectionExtensions
+internal static class LocalHttpServiceCollectionExtensions
 {
-    public static IServiceCollection AddMcpServerFoundation(this IServiceCollection services)
+    public static IServiceCollection AddLocalHttpServer(this IServiceCollection services)
     {
-        services.TryAddSingleton<McpServerEndpointOptions>();
-        services.TryAddSingleton<IMcpHttpQueueController, FutariNoMcpHttpQueueController>();
-        services.TryAddSingleton<McpServerService>();
-        services.TryAddSingleton<IMcpServerService>(provider => provider.GetRequiredService<McpServerService>());
-        services.AddSingleton<IHostedService>(provider => provider.GetRequiredService<McpServerService>());
-
-        services.AddSingleton<McpToolCatalog>();
-        services.AddSingleton<IMcpToolService, McpToolService>();
-        services.AddSingleton<IAgentToolProvider, AgentToolProvider>();
-        services.AddSingleton<McpLoopbackGuard>();
-        services.AddSingleton<McpToolSentryTelemetry>();
-        services.AddSingleton<McpStreamableHttpHandler>();
-        services.AddMcpServer(options =>
-        {
-            options.ServerInfo = new Implementation { Name = "OhMyLockScreen", Version = IAppHost.AppVersion };
-        }).WithRequestFilters(filters => filters.AddCallToolFilter(next => (context, token) =>
-            context.Services!.GetRequiredService<McpToolSentryTelemetry>().InvokeAsync(context, next, token)));
-        services.AddOptions<McpServerOptions>().Configure<McpToolCatalog>((options, catalog) =>
-            options.ToolCollection = [.. catalog.Tools]);
-
+        services.TryAddSingleton<LocalHttpOptions>();
+        services.TryAddSingleton<IHttpQueueController, FutariNoHttpQueueController>();
+        services.TryAddSingleton<HttpLoopbackGuard>();
+        services.TryAddSingleton<LocalHttpRouter>();
+        services.TryAddSingleton<LocalHttpServer>();
+        services.TryAddSingleton<ILocalHttpServer>(provider => provider.GetRequiredService<LocalHttpServer>());
+        services.AddSingleton<IHostedService>(provider => provider.GetRequiredService<LocalHttpServer>());
         return services;
     }
 }
 
-public sealed class McpServerService : IMcpServerService, IHostedService, IDisposable
+internal sealed class LocalHttpServer : ILocalHttpServer, IHostedService, IDisposable
 {
     private const int ErrorAccessDenied = 5;
     private const int ErrorSharingViolation = 32;
@@ -49,17 +32,19 @@ public sealed class McpServerService : IMcpServerService, IHostedService, IDispo
     private static readonly TimeSpan ShutdownTimeout = TimeSpan.FromSeconds(3);
 
     private readonly SettingsService _settingsService;
-    private readonly IMcpHttpQueueController _queueController;
-    private readonly IMcpQueueConnectionEvents? _connectionEvents;
-    private readonly McpServerEndpointOptions _endpointOptions;
-    private readonly IServiceProvider _applicationServices;
-    private readonly ILogger<McpServerService> _logger;
+    private readonly IHttpQueueController _queueController;
+    private readonly IHttpQueueConnectionEvents? _connectionEvents;
+    private readonly LocalHttpOptions _endpointOptions;
+    private readonly LocalHttpRouter _router;
+    private readonly IServiceScopeFactory _scopes;
+    private readonly ILogger<HttpQueueServer> _queueLogger;
+    private readonly ILogger<LocalHttpServer> _logger;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly object _sync = new();
 
     private Settings? _trackedSettings;
-    private McpQueueServer? _runtime;
-    private IMcpHttpQueueLease? _queueLease;
+    private HttpQueueServer? _runtime;
+    private IHttpQueueLease? _queueLease;
     private CancellationTokenSource? _startupCts;
     private Task _pendingReconcile = Task.CompletedTask;
     private CancellationTokenSource? _desktopLifetime;
@@ -67,21 +52,25 @@ public sealed class McpServerService : IMcpServerService, IHostedService, IDispo
     private bool _disposed;
     private bool _startFailedForCurrentEnable;
     private bool _waitingForConnection;
-    private McpServerState _state = McpServerState.Stopped;
+    private LocalHttpServerState _state = LocalHttpServerState.Stopped;
     private string? _lastError;
 
-    public McpServerService(
+    public LocalHttpServer(
         SettingsService settingsService,
-        IMcpHttpQueueController queueController,
-        McpServerEndpointOptions endpointOptions,
-        IServiceProvider applicationServices,
-        ILogger<McpServerService> logger)
+        IHttpQueueController queueController,
+        LocalHttpOptions endpointOptions,
+        LocalHttpRouter router,
+        IServiceScopeFactory scopes,
+        ILogger<HttpQueueServer> queueLogger,
+        ILogger<LocalHttpServer> logger)
     {
         _settingsService = settingsService;
         _queueController = queueController;
-        _connectionEvents = queueController as IMcpQueueConnectionEvents;
+        _connectionEvents = queueController as IHttpQueueConnectionEvents;
         _endpointOptions = endpointOptions;
-        _applicationServices = applicationServices;
+        _router = router;
+        _scopes = scopes;
+        _queueLogger = queueLogger;
         _logger = logger;
     }
 
@@ -98,7 +87,7 @@ public sealed class McpServerService : IMcpServerService, IHostedService, IDispo
         }
     }
 
-    public McpServerState State
+    public LocalHttpServerState State
     {
         get
         {
@@ -109,7 +98,7 @@ public sealed class McpServerService : IMcpServerService, IHostedService, IDispo
         }
     }
 
-    public string EndpointUrl => _endpointOptions.EndpointUrl;
+    public string BaseUrl => _endpointOptions.BaseUrl;
 
     public string? LastError
     {
@@ -127,7 +116,7 @@ public sealed class McpServerService : IMcpServerService, IHostedService, IDispo
     public Task StartAsync(CancellationToken cancellationToken)
     {
         using var _ = StartupTelemetry.IsActive
-            ? StartupTelemetry.BeginHostedServiceStart(nameof(McpServerService))
+            ? StartupTelemetry.BeginHostedServiceStart(nameof(LocalHttpServer))
             : default;
         lock (_sync)
         {
@@ -152,7 +141,7 @@ public sealed class McpServerService : IMcpServerService, IHostedService, IDispo
     {
         lock (_sync)
         {
-            if (_disposed || _isStopped || !DesktopActivated || !_settingsService.Settings.EnableMcpServer ||
+            if (_disposed || _isStopped || !DesktopActivated || !_router.HasRoutes ||
                 _startFailedForCurrentEnable)
             {
                 return;
@@ -179,7 +168,7 @@ public sealed class McpServerService : IMcpServerService, IHostedService, IDispo
             }
 
             _waitingForConnection = false;
-            if (DesktopActivated && _settingsService.Settings.EnableMcpServer)
+            if (DesktopActivated && _router.HasRoutes)
             {
                 QueueReconcileLocked();
             }
@@ -272,7 +261,7 @@ public sealed class McpServerService : IMcpServerService, IHostedService, IDispo
         try
         {
             await StopRuntimeAsync(cancellationToken).ConfigureAwait(false);
-            SetState(McpServerState.Stopped, null);
+            SetState(LocalHttpServerState.Stopped, null);
         }
         finally
         {
@@ -307,7 +296,7 @@ public sealed class McpServerService : IMcpServerService, IHostedService, IDispo
             }
             catch (Exception exception)
             {
-                _logger.LogError(exception, "释放 MCP 服务运行时失败");
+                _logger.LogError(exception, "释放 HTTP 服务运行时失败");
             }
             finally
             {
@@ -321,10 +310,12 @@ public sealed class McpServerService : IMcpServerService, IHostedService, IDispo
         _settingsService.PropertyChanged -= OnSettingsServicePropertyChanged;
         _settingsService.PropertyChanged += OnSettingsServicePropertyChanged;
         RebindTrackedSettings();
+        _router.Update(_trackedSettings);
     }
 
     private void DetachListeners()
     {
+        _router.Update(null);
         if (_connectionEvents is not null)
         {
             _connectionEvents.Disconnected -= OnQueueDisconnected;
@@ -372,43 +363,38 @@ public sealed class McpServerService : IMcpServerService, IHostedService, IDispo
             }
 
             RebindTrackedSettings();
-            if (!_settingsService.Settings.EnableMcpServer)
-            {
-                _startFailedForCurrentEnable = false;
-            }
-
-            if (DesktopActivated)
-            {
-                QueueReconcileLocked();
-            }
+            RefreshRoutes();
         }
     }
 
     private void OnSettingsPropertyChanged(object? sender, PropertyChangedEventArgs args)
     {
-        if (!string.IsNullOrEmpty(args.PropertyName) &&
-            !string.Equals(args.PropertyName, nameof(Settings.EnableMcpServer), StringComparison.Ordinal))
+        if (!_router.DependsOn(args.PropertyName))
         {
             return;
         }
 
         lock (_sync)
         {
-            if (_disposed || _isStopped)
+            if (!_disposed && !_isStopped)
             {
-                return;
+                RefreshRoutes();
             }
+        }
+    }
 
-            if (!_settingsService.Settings.EnableMcpServer)
-            {
-                _startFailedForCurrentEnable = false;
-                _startupCts?.Cancel();
-            }
+    private void RefreshRoutes()
+    {
+        _router.Update(_trackedSettings);
+        _startFailedForCurrentEnable = false;
+        if (!_router.HasRoutes)
+        {
+            _startupCts?.Cancel();
+        }
 
-            if (DesktopActivated)
-            {
-                QueueReconcileLocked();
-            }
+        if (DesktopActivated)
+        {
+            QueueReconcileLocked();
         }
     }
 
@@ -434,9 +420,9 @@ public sealed class McpServerService : IMcpServerService, IHostedService, IDispo
             if (releaseOnly || !shouldRun)
             {
                 await StopRuntimeAsync(CancellationToken.None).ConfigureAwait(false);
-                if (resetFailureState || State != McpServerState.Failed)
+                if (resetFailureState || State != LocalHttpServerState.Failed)
                 {
-                    SetState(McpServerState.Stopped, null);
+                    SetState(LocalHttpServerState.Stopped, null);
                 }
 
                 return;
@@ -459,7 +445,7 @@ public sealed class McpServerService : IMcpServerService, IHostedService, IDispo
     {
         lock (_sync)
         {
-            var enabled = _settingsService.Settings.EnableMcpServer;
+            var enabled = _router.HasRoutes;
             if (!enabled || !DesktopActivated)
             {
                 _startFailedForCurrentEnable = false;
@@ -477,7 +463,7 @@ public sealed class McpServerService : IMcpServerService, IHostedService, IDispo
         CancellationTokenSource startupCts;
         lock (_sync)
         {
-            if (_disposed || _isStopped || !DesktopActivated || !_settingsService.Settings.EnableMcpServer)
+            if (_disposed || _isStopped || !DesktopActivated || !_router.HasRoutes)
             {
                 return;
             }
@@ -486,10 +472,10 @@ public sealed class McpServerService : IMcpServerService, IHostedService, IDispo
             _startupCts = startupCts;
         }
 
-        SetState(McpServerState.Starting, null);
+        SetState(LocalHttpServerState.Starting, null);
 
-        IMcpHttpQueueLease? lease = null;
-        McpQueueServer? runtime = null;
+        IHttpQueueLease? lease = null;
+        HttpQueueServer? runtime = null;
         try
         {
             lease = await _queueController.OpenAsync(_endpointOptions.UrlPrefix, startupCts.Token)
@@ -503,7 +489,7 @@ public sealed class McpServerService : IMcpServerService, IHostedService, IDispo
             {
                 await DisposeRuntimeAsync(runtime).ConfigureAwait(false);
                 await lease.DisposeAsync().ConfigureAwait(false);
-                SetState(McpServerState.Stopped, null);
+                SetState(LocalHttpServerState.Stopped, null);
                 return;
             }
 
@@ -514,15 +500,15 @@ public sealed class McpServerService : IMcpServerService, IHostedService, IDispo
             lease = null;
 
             _logger.LogInformation(
-                "MCP 服务已启动：{Endpoint}（队列 {QueueName}）",
-                _endpointOptions.EndpointUrl,
+                "HTTP 服务已启动：{Endpoint}（队列 {QueueName}）",
+                _endpointOptions.UrlPrefix,
                 queueName);
-            SetState(McpServerState.Running, null);
+            SetState(LocalHttpServerState.Running, null);
         }
         catch (Exception) when (startupCts.IsCancellationRequested)
         {
             await DisposeResourcesAsync(runtime, lease).ConfigureAwait(false);
-            SetState(McpServerState.Stopped, null);
+            SetState(LocalHttpServerState.Stopped, null);
         }
         catch (Exception exception)
         {
@@ -535,8 +521,8 @@ public sealed class McpServerService : IMcpServerService, IHostedService, IDispo
                 _startFailedForCurrentEnable = !_waitingForConnection;
             }
 
-            _logger.LogError(exception, "启动 MCP 服务失败：{Message}", friendlyError);
-            SetState(McpServerState.Failed, friendlyError);
+            _logger.LogError(exception, "启动 HTTP 服务失败：{Message}", friendlyError);
+            SetState(LocalHttpServerState.Failed, friendlyError);
         }
         finally
         {
@@ -552,16 +538,14 @@ public sealed class McpServerService : IMcpServerService, IHostedService, IDispo
         }
     }
 
-    private McpQueueServer BuildRuntime(string queueName)
+    private HttpQueueServer BuildRuntime(string queueName)
     {
         if (!OperatingSystem.IsWindows())
         {
-            throw new PlatformNotSupportedException("HTTP.sys MCP 服务仅支持 Windows 平台。");
+            throw new PlatformNotSupportedException("HTTP.sys 服务仅支持 Windows 平台。");
         }
 
-        var handler = _applicationServices.GetRequiredService<McpStreamableHttpHandler>();
-        var logger = _applicationServices.GetRequiredService<ILogger<McpQueueServer>>();
-        return new McpQueueServer(queueName, handler.HandleRequestAsync, logger);
+        return new HttpQueueServer(queueName, _scopes, _router.DispatchAsync, _queueLogger);
     }
 
     private async Task StopRuntimeAsync(CancellationToken cancellationToken)
@@ -578,12 +562,12 @@ public sealed class McpServerService : IMcpServerService, IHostedService, IDispo
 
         // Close the UWP OPEN_EXISTING queue handle before releasing the controller lease.
         await DisposeResourcesAsync(runtime, lease, cancellationToken).ConfigureAwait(false);
-        _logger.LogInformation("MCP 服务已停止：{Endpoint}", _endpointOptions.EndpointUrl);
+        _logger.LogInformation("HTTP 服务已停止：{Endpoint}", _endpointOptions.UrlPrefix);
     }
 
     private static async Task DisposeResourcesAsync(
-        McpQueueServer? runtime,
-        IMcpHttpQueueLease? lease,
+        HttpQueueServer? runtime,
+        IHttpQueueLease? lease,
         CancellationToken cancellationToken = default)
     {
         if (runtime is not null)
@@ -597,7 +581,7 @@ public sealed class McpServerService : IMcpServerService, IHostedService, IDispo
         }
     }
 
-    private static async Task DisposeRuntimeAsync(McpQueueServer runtime, CancellationToken cancellationToken = default)
+    private static async Task DisposeRuntimeAsync(HttpQueueServer runtime, CancellationToken cancellationToken = default)
     {
         try
         {
@@ -616,22 +600,22 @@ public sealed class McpServerService : IMcpServerService, IHostedService, IDispo
 
     private string FormatStartupError(Exception exception)
     {
-        if (exception is McpHttpQueueException queueException)
+        if (exception is HttpQueueException queueException)
         {
             return queueException.Win32Error switch
             {
                 ErrorSharingViolation or ErrorAlreadyExists =>
-                    $"无法监听 {_endpointOptions.EndpointUrl}：端口 {_endpointOptions.Port} 已被其他程序占用或位于系统动态保留端口区间（Win32 {queueException.Win32Error}）。",
+                    $"无法监听 {_endpointOptions.UrlPrefix}：端口 {_endpointOptions.Port} 已被其他程序占用或位于系统动态保留端口区间（Win32 {queueException.Win32Error}）。",
                 ErrorAccessDenied =>
-                    $"无法监听 {_endpointOptions.EndpointUrl}：HTTP.sys 拒绝访问（Win32 {queueException.Win32Error}）。",
+                    $"无法监听 {_endpointOptions.UrlPrefix}：HTTP.sys 拒绝访问（Win32 {queueException.Win32Error}）。",
                 _ => queueException.Message
             };
         }
 
-        return $"启动本地 MCP 服务失败：{exception.Message}";
+        return $"启动本地 HTTP 服务失败：{exception.Message}";
     }
 
-    private void SetState(McpServerState state, string? error)
+    private void SetState(LocalHttpServerState state, string? error)
     {
         lock (_sync)
         {

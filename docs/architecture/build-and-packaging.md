@@ -22,6 +22,8 @@ Windows SDK 10.0.26100.8249 的 UWP XAML 编译器调用 `HashForWinMD` 计算�
 
 ## 托管属性源生成器与插件 API
 
+注册[本地 HTTP 路由](../../OhMyLockScreen.PluginSdk/README.md#本地-http-路由)需要宿主插件 API `1.7.0.0`。
+
 注册 [JS 驱动器](../../OhMyLockScreen.PluginSdk/README.md#js-驱动器)、使用 `[JsDriverType]` 生成转换器或直接调用脚本配置接口需要宿主插件 API `1.6.0.0`。使用既有托管属性和通用属性行的插件无需重新编译就可以在编辑器中配置驱动器。
 
 脚本编辑器通过 `JsDriverEditor.targets` 随 UWP 和隔离预览包分发。还原时仅从 BlazorMonaco 提取 Monaco 静态文件。WebView2 按 URL 加载这些文件，打包时跳过其 PRI 索引，避免把模块名中的哈希当成资源限定符。

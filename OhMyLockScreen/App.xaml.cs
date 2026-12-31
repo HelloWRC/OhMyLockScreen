@@ -26,7 +26,7 @@ using OhMyLockScreen.Abstractions.Services.Mcp;
 using OhMyLockScreen.Abstractions.Services.Update;
 using OhMyLockScreen.Services;
 using OhMyLockScreen.Services.Diagnostics;
-using OhMyLockScreen.Services.Mcp;
+using OhMyLockScreen.Services.Http;
 using OhMyLockScreen.Services.Plugins;
 using OhMyLockScreen.Services.Scene;
 using OhMyLockScreen.Services.Update;
@@ -358,7 +358,7 @@ public sealed partial class App : Application
                 StopEditorWindowProbe(state);
                 if (state.IsDesktop && !_isExiting)
                 {
-                    _ = NotifyMcpIfLastDesktopWindowClosed(currentWindow);
+                    _ = NotifyHttpIfLastDesktopWindowClosed(currentWindow);
                     if (IAppHost.TryGetService<IAppUpdateService>() is { HasPendingDeploy: true } updateService)
                     {
                         _ = updateService.TryRequestDeployOnEditorClosingAsync(TimeSpan.FromSeconds(4));
@@ -668,7 +668,7 @@ public sealed partial class App : Application
                 activation.PendingFileImports.Clear();
                 activation.DesktopMcpWindowRegistration?.Dispose();
                 activation.DesktopMcpWindowRegistration = null;
-                _ = NotifyMcpIfLastDesktopWindowClosed(window);
+                _ = NotifyHttpIfLastDesktopWindowClosed(window);
                 activation.DesktopUpdatePresenter?.Dispose();
                 activation.DesktopUpdatePresenter = null;
                 activation.ProxyWarningSubscription?.Dispose();
@@ -855,7 +855,7 @@ public sealed partial class App : Application
                 _ = Hosting.DesktopRestart.RestoreAsync(window);
                 StartDesktopWeatherLocation(window, activation);
                 IAppHost.TryGetService<PluginMarketService>()?.NotifyDesktopActivated(window);
-                IAppHost.TryGetService<McpServerService>()?.NotifyDesktopActivated();
+                IAppHost.TryGetService<LocalHttpServer>()?.NotifyDesktopActivated();
             }
         }
 
@@ -907,12 +907,12 @@ public sealed partial class App : Application
                 return;
             }
 
-            var mcpStopTask = NotifyMcpIfLastDesktopWindowClosed(window);
+            var httpStopTask = NotifyHttpIfLastDesktopWindowClosed(window);
             var updateService = IAppHost.TryGetService<IAppUpdateService>() is { HasPendingDeploy: true } pendingUpdate
                 ? pendingUpdate
                 : null;
-            var needWaitMcp = mcpStopTask is not null && !mcpStopTask.IsCompleted;
-            if (!needWaitMcp && updateService is null)
+            var needWaitHttp = httpStopTask is not null && !httpStopTask.IsCompleted;
+            if (!needWaitHttp && updateService is null)
             {
                 return;
             }
@@ -920,15 +920,15 @@ public sealed partial class App : Application
             var deferral = args.GetDeferral();
             try
             {
-                if (needWaitMcp)
+                if (needWaitHttp)
                 {
                     try
                     {
-                        await mcpStopTask!.WaitAsync(TimeSpan.FromSeconds(2));
+                        await httpStopTask!.WaitAsync(TimeSpan.FromSeconds(2));
                     }
                     catch (Exception exception)
                     {
-                        LogLifecycleError(exception, "关闭编辑器时停止 MCP 服务失败");
+                        LogLifecycleError(exception, "关闭编辑器时停止 HTTP 服务失败");
                     }
                 }
 
@@ -955,7 +955,7 @@ public sealed partial class App : Application
             }
 
             activation.IsActive = false;
-            _ = NotifyMcpIfLastDesktopWindowClosed(window);
+            _ = NotifyHttpIfLastDesktopWindowClosed(window);
             if (IAppHost.TryGetService<IAppUpdateService>() is { HasPendingDeploy: true } updateService)
             {
                 _ = updateService.TryRequestDeployOnEditorClosingAsync(TimeSpan.FromSeconds(4));
@@ -1016,7 +1016,7 @@ public sealed partial class App : Application
         }
     }
 
-    private Task? NotifyMcpIfLastDesktopWindowClosed(Window window)
+    private Task? NotifyHttpIfLastDesktopWindowClosed(Window window)
     {
         if (!TryRemoveActiveDesktopWindow(window, out var hasRemainingDesktopWindows) ||
             hasRemainingDesktopWindows)
@@ -1024,13 +1024,13 @@ public sealed partial class App : Application
             return null;
         }
 
-        if (IAppHost.TryGetService<McpServerService>() is not { } mcpService)
+        if (IAppHost.TryGetService<LocalHttpServer>() is not { } httpService)
         {
             return null;
         }
 
-        mcpService.NotifyDesktopDeactivated();
-        return mcpService.WaitForPendingWorkAsync();
+        httpService.NotifyDesktopDeactivated();
+        return httpService.WaitForPendingWorkAsync();
     }
 
     private sealed class DesktopLifecycleHook(Action dispose) : IDisposable

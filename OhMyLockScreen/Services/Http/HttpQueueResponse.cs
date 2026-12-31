@@ -1,16 +1,16 @@
 using System.Text;
-using OhMyLockScreen.Models.Mcp;
+using OhMyLockScreen.Shared.Models.Http;
 using Windows.Win32;
 using Windows.Win32.Foundation;
 using Windows.Win32.Networking.HttpServer;
 
-namespace OhMyLockScreen.Services.Mcp;
+namespace OhMyLockScreen.Services.Http;
 
-internal sealed class McpQueueResponse
+internal sealed class HttpQueueResponse : ILocalHttpResponse
 {
     private static readonly string[] KnownHeaderNames =
     [
-        .. McpQueueRequestReader.CommonHeaderNames, "Accept-Ranges", "Age", "ETag", "Location",
+        .. HttpQueueRequestReader.CommonHeaderNames, "Accept-Ranges", "Age", "ETag", "Location",
         "Proxy-Authenticate", "Retry-After", "Server", "Set-Cookie", "Vary", "WWW-Authenticate"
     ];
 
@@ -21,7 +21,7 @@ internal sealed class McpQueueResponse
     private bool _closeDelimited;
     private bool _finished;
 
-    public McpQueueResponse(HANDLE queue, ulong requestId)
+    public HttpQueueResponse(HANDLE queue, ulong requestId)
     {
         _queue = queue;
         _requestId = requestId;
@@ -32,7 +32,7 @@ internal sealed class McpQueueResponse
 
     public string? ReasonPhrase { get; set; }
 
-    public McpHttpHeaders Headers { get; } = new();
+    public LocalHttpHeaders Headers { get; } = new();
 
     public Stream Body { get; }
 
@@ -119,9 +119,19 @@ internal sealed class McpQueueResponse
         var encoded = new List<(int Index, int NameOffset, ushort NameLength, int ValueOffset, ushort ValueLength)>();
         foreach (var (name, values) in Headers)
         {
+            if (name.Any(ch => !char.IsAsciiLetterOrDigit(ch) && !"!#$%&'*+-.^_`|~".Contains(ch)))
+            {
+                throw new InvalidOperationException("HTTP 响应头名称无效。");
+            }
+
             var known = Array.FindIndex(KnownHeaderNames, key => key.Equals(name, StringComparison.OrdinalIgnoreCase));
             foreach (var value in values)
             {
+                if (value.Any(ch => ch is > '\u00ff' or '\u007f' || ch < ' ' && ch != '\t'))
+                {
+                    throw new InvalidOperationException("HTTP 响应头值无效。");
+                }
+
                 var nameOffset = headerBytes.Count;
                 Append(name);
                 var valueOffset = headerBytes.Count;
@@ -164,7 +174,7 @@ internal sealed class McpQueueResponse
                 }
             }
 
-            McpQueueServer.Check(PInvoke.HttpSendHttpResponse(_queue, _requestId, MoreData, &response,
+            HttpQueueServer.Check(PInvoke.HttpSendHttpResponse(_queue, _requestId, MoreData, &response,
                 null, null, null, 0, null, null));
         }
     }
@@ -176,12 +186,12 @@ internal sealed class McpQueueResponse
         {
             chunk.FromMemory.pBuffer = buffer;
             chunk.FromMemory.BufferLength = (uint)data.Length;
-            McpQueueServer.Check(PInvoke.HttpSendResponseEntityBody(_queue, _requestId, flags,
+            HttpQueueServer.Check(PInvoke.HttpSendResponseEntityBody(_queue, _requestId, flags,
                 data.IsEmpty ? (ushort)0 : (ushort)1, data.IsEmpty ? null : &chunk, null, null, 0, null, null));
         }
     }
 
-    private sealed class ResponseStream(McpQueueResponse owner) : Stream
+    private sealed class ResponseStream(HttpQueueResponse owner) : Stream
     {
         public override void Flush() => owner.Start();
 

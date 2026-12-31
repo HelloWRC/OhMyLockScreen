@@ -1,4 +1,3 @@
-using OhMyLockScreen.FutariNo.Helpers.Security;
 using System.Collections.Concurrent;
 using System.ComponentModel;
 using System.Globalization;
@@ -20,20 +19,26 @@ using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 using Nerdbank.Streams;
 using OhMyLockScreen;
+using OhMyLockScreen.Abstractions.Services.Http;
 using OhMyLockScreen.Abstractions.Services.Mcp;
-using OhMyLockScreen.Core.Abstractions.Services.Mcp;
+using OhMyLockScreen.Core;
+using OhMyLockScreen.Core.Abstractions.Services.Http;
 using OhMyLockScreen.Core.Extensions.Rpc;
+using OhMyLockScreen.Core.Models.Http;
+using OhMyLockScreen.Core.Services.Rpc;
+using OhMyLockScreen.FutariNo.Helpers.Security;
+using OhMyLockScreen.FutariNo.Services.Http;
 using OhMyLockScreen.Hosting;
+using OhMyLockScreen.Models.Http;
 using OhMyLockScreen.Models.Mcp;
-using OhMyLockScreen.FutariNo.Services.Mcp;
 using OhMyLockScreen.Services;
+using OhMyLockScreen.Services.Http;
 using OhMyLockScreen.Services.Mcp;
 using OhMyLockScreen.Services.Mcp.Tools;
-using OhMyLockScreen.Shared.Extensions.Mcp;
-using OhMyLockScreen.Core;
 using OhMyLockScreen.Shared.Controls.UI;
-using OhMyLockScreen.Core.Models.Mcp;
-using OhMyLockScreen.Core.Services.Rpc;
+using OhMyLockScreen.Shared.Extensions.Http;
+using OhMyLockScreen.Shared.Extensions.Mcp;
+using OhMyLockScreen.Shared.Models.Http;
 using OhMyLockScreen.Views.SettingsPages;
 using Sentry;
 using Sentry.Extensibility;
@@ -64,48 +69,49 @@ internal static class McpServerTests
         run("MCP queue protocol validates IDs, queue names, loopback URL prefixes, and SDDL", () =>
         {
             var id = Guid.NewGuid().ToString("N");
-            Check(McpHttpQueueProtocol.IsValidRequestId(id), "Valid GUID N should pass.");
-            Check(!McpHttpQueueProtocol.IsValidRequestId(id.ToUpperInvariant()), "Uppercase hex must be rejected.");
-            Check(!McpHttpQueueProtocol.IsValidRequestId("short"), "Short ID must be rejected.");
-            Check(!McpHttpQueueProtocol.IsValidRequestId(Guid.NewGuid().ToString("D")), "Hyphenated GUID must be rejected.");
+            Check(HttpQueueProtocol.IsValidRequestId(id), "Valid GUID N should pass.");
+            Check(!HttpQueueProtocol.IsValidRequestId(id.ToUpperInvariant()), "Uppercase hex must be rejected.");
+            Check(!HttpQueueProtocol.IsValidRequestId("short"), "Short ID must be rejected.");
+            Check(!HttpQueueProtocol.IsValidRequestId(Guid.NewGuid().ToString("D")), "Hyphenated GUID must be rejected.");
 
-            var queueName = McpHttpQueueProtocol.QueueNamePrefix + id;
-            Check(McpHttpQueueProtocol.IsValidQueueName(queueName), "Valid queue name should pass.");
-            Check(!McpHttpQueueProtocol.IsValidQueueName("Other." + id), "Unexpected queue prefix must be rejected.");
+            var queueName = HttpQueueProtocol.QueueNamePrefix + id;
+            Check(HttpQueueProtocol.IsValidQueueName(queueName), "Valid queue name should pass.");
+            Check(!HttpQueueProtocol.IsValidQueueName("Other." + id), "Unexpected queue prefix must be rejected.");
 
-            var defaultOptions = new McpServerEndpointOptions();
+            var defaultOptions = new LocalHttpOptions();
             Check(
                 defaultOptions.Port == 24325 &&
-                defaultOptions.EndpointUrl == "http://localhost:24325/omls/mcp" &&
-                defaultOptions.UrlPrefix == "http://localhost:24325/omls/mcp/",
-                "Default McpServerEndpointOptions did not match port 24325.");
+                defaultOptions.BaseUrl == "http://localhost:24325" &&
+                defaultOptions.UrlPrefix == "http://localhost:24325/omls/",
+                "Default LocalHttpOptions did not match port 24325.");
 
             Check(
-                McpHttpQueueProtocol.TryValidateLoopbackUrlPrefix(McpHttpQueueProtocol.DefaultUrlPrefix, out var defaultPort) &&
+                HttpQueueProtocol.TryValidateLoopbackUrlPrefix(HttpQueueProtocol.DefaultUrlPrefix, out var defaultPort) &&
                 defaultPort == 24325,
                 "Default MCP URL prefix should validate.");
             Check(
-                McpHttpQueueProtocol.TryValidateLoopbackUrlPrefix("http://localhost:1024/omls/mcp/", out var minPort) &&
+                HttpQueueProtocol.TryValidateLoopbackUrlPrefix("http://localhost:1024/omls/", out var minPort) &&
                 minPort == 1024,
                 "Minimum valid port should validate.");
 
             string[] invalidPrefixes =
             [
-                "http://+:24325/omls/mcp/",
-                "http://*:24325/omls/mcp/",
-                "http://127.0.0.1:24325/omls/mcp/",
-                "http://0.0.0.0:24325/omls/mcp/",
-                "http://[::1]:24325/omls/mcp/",
-                "https://localhost:24325/omls/mcp/",
-                "http://localhost:24325/omls/mcp",
-                "http://localhost:24325/omls/mcp/extra/",
-                "http://localhost:80/omls/mcp/",
-                "http://localhost:02432/omls/mcp/",
-                "http://localhost:70000/omls/mcp/"
+                "http://+:24325/omls/",
+                "http://*:24325/omls/",
+                "http://127.0.0.1:24325/omls/",
+                "http://0.0.0.0:24325/omls/",
+                "http://[::1]:24325/omls/",
+                "https://localhost:24325/omls/",
+                "http://localhost:24325/omls",
+                "http://localhost:24325/omls/mcp/",
+                "http://localhost:24325/omls/extra/",
+                "http://localhost:80/omls/",
+                "http://localhost:02432/omls/",
+                "http://localhost:70000/omls/"
             ];
             foreach (var invalid in invalidPrefixes)
             {
-                Check(!McpHttpQueueProtocol.TryValidateLoopbackUrlPrefix(invalid, out _), $"Prefix '{invalid}' should be rejected.");
+                Check(!HttpQueueProtocol.TryValidateLoopbackUrlPrefix(invalid, out _), $"Prefix '{invalid}' should be rejected.");
             }
 
             var userSid = "S-1-5-21-1000-2000-3000-1001";
@@ -180,41 +186,41 @@ internal static class McpServerTests
         await runAsync("MCP RPC validates requests, preserves Win32 errors and releases each lease exactly once", async () =>
         {
             var id = Guid.NewGuid().ToString("N");
-            var request = new McpHttpQueueRequest(id, McpHttpQueueProtocol.QueueNamePrefix + id, McpHttpQueueProtocol.DefaultUrlPrefix);
+            var request = new OpenHttpQueueRequest(id, HttpQueueProtocol.QueueNamePrefix + id, HttpQueueProtocol.DefaultUrlPrefix);
             var controller = new TestControllerHandle();
-            using var provider = new ServiceCollection().AddRpcService<IMcpHttpQueueRpc>().BuildServiceProvider();
+            using var provider = new ServiceCollection().AddRpcService<IHttpQueueRpc>().BuildServiceProvider();
             var connection = provider.GetRequiredService<RpcConnection>();
-            var host = provider.GetRequiredService<IMcpHttpQueueRpc>();
-            var denied = McpHttpQueueProtocol.BuildUrlPrefix(48123);
-            using var target = new McpHttpQueueHost((open, _) => open.UrlPrefix == denied
+            var host = provider.GetRequiredService<IHttpQueueRpc>();
+            var denied = HttpQueueProtocol.BuildUrlPrefix(48123);
+            using var target = new HttpQueueHost((open, _) => open.UrlPrefix == denied
                 ? throw new Win32Exception(32)
                 : Task.FromResult<IDisposable>(controller));
             var (local, remote) = FullDuplexStream.CreatePair();
             using var server = new RpcSession(remote, []);
-            server.AddTarget<IMcpHttpQueueRpc>(target);
+            server.AddTarget<IHttpQueueRpc>(target);
             server.StartListening();
             var session = connection.CreateSession(local);
             session.StartListening();
             connection.Attach(session);
-            Check(!(await host.OpenMcpHttpQueueAsync(request with { QueueName = "unexpected" }, default)).Success,
+            Check(!(await host.OpenHttpQueueAsync(request with { QueueName = "unexpected" }, default)).Success,
                 "The host accepted an unbound queue name.");
-            Check(!(await host.OpenMcpHttpQueueAsync(request with { UrlPrefix = "http://+:24325/omls/mcp/" }, default)).Success,
+            Check(!(await host.OpenHttpQueueAsync(request with { UrlPrefix = "http://+:24325/omls/mcp/" }, default)).Success,
                 "The host accepted a non-loopback endpoint.");
-            var response = await host.OpenMcpHttpQueueAsync(request, default);
+            var response = await host.OpenHttpQueueAsync(request, default);
             Check(response.Success && response.RequestId == id && response.QueueName == request.QueueName &&
                 response.UrlPrefix == request.UrlPrefix, "Unexpected lease response.");
-            Check(!(await host.OpenMcpHttpQueueAsync(request, default)).Success, "Duplicate Open replaced a live lease.");
-            await host.CloseMcpHttpQueueAsync(id, default);
-            await host.CloseMcpHttpQueueAsync(id, default);
+            Check(!(await host.OpenHttpQueueAsync(request, default)).Success, "Duplicate Open replaced a live lease.");
+            await host.CloseHttpQueueAsync(id, default);
+            await host.CloseHttpQueueAsync(id, default);
             Check(controller.DisposeCalls == 1, "Closing a lease twice released its handle twice.");
 
-            var client = new FutariNoMcpHttpQueueController(host, connection);
+            var client = new FutariNoHttpQueueController(host, connection);
             try
             {
                 await using var ignored = await client.OpenAsync(denied, default);
                 throw new Exception("The client accepted a failed queue request.");
             }
-            catch (McpHttpQueueException error)
+            catch (HttpQueueException error)
             {
                 Check(error.Win32Error == 32, "The HTTP.sys error was lost at the RPC boundary.");
             }
@@ -223,32 +229,33 @@ internal static class McpServerTests
         await runAsync("MCP close during Open and session disposal reclaim pending and active controllers", async () =>
         {
             var id = Guid.NewGuid().ToString("N");
-            var request = new McpHttpQueueRequest(id, McpHttpQueueProtocol.QueueNamePrefix + id, McpHttpQueueProtocol.DefaultUrlPrefix);
+            var request = new OpenHttpQueueRequest(id, HttpQueueProtocol.QueueNamePrefix + id, HttpQueueProtocol.DefaultUrlPrefix);
             var pending = new TaskCompletionSource<IDisposable>(TaskCreationOptions.RunContinuationsAsynchronously);
-            using var host = new McpHttpQueueHost((_, _) => pending.Task);
-            var opening = host.OpenMcpHttpQueueAsync(request, default);
-            await host.CloseMcpHttpQueueAsync(id, default);
+            using var host = new HttpQueueHost((_, _) => pending.Task);
+            var opening = host.OpenHttpQueueAsync(request, default);
+            await host.CloseHttpQueueAsync(id, default);
             var late = new TestControllerHandle();
             pending.SetResult(late);
             Check(!(await opening).Success && late.DisposeCalls == 1, "A late controller survived cancellation.");
 
             var active = new TestControllerHandle();
-            using var second = new McpHttpQueueHost((_, _) => Task.FromResult<IDisposable>(active));
-            Check((await second.OpenMcpHttpQueueAsync(request, default)).Success, "Failed to establish a new lease.");
+            using var second = new HttpQueueHost((_, _) => Task.FromResult<IDisposable>(active));
+            Check((await second.OpenHttpQueueAsync(request, default)).Success, "Failed to establish a new lease.");
             second.Dispose();
-            await second.CloseMcpHttpQueueAsync(id, default);
+            await second.CloseHttpQueueAsync(id, default);
             Check(active.DisposeCalls == 1, "Session teardown did not reclaim the outstanding queue exactly once.");
         });
 
         await runAsync("Loopback guard allows localhost loopback and blocks external hosts/IPs/origins", async () =>
         {
-            var options = new McpServerEndpointOptions { Port = 24325 };
+            var options = new LocalHttpOptions { Port = 24325 };
             var passedCount = 0;
-            var guard = new McpLoopbackGuard(options, NullLogger<McpLoopbackGuard>.Instance);
+            using var services = new ServiceCollection().BuildServiceProvider();
+            var guard = new HttpLoopbackGuard(options, NullLogger<HttpLoopbackGuard>.Instance);
 
             Task<int> InvokeAsync(string? remoteIp, string? localIp, string? host, string? origin = null, string? secondHost = null)
             {
-                var headers = new McpHttpHeaders();
+                var headers = new LocalHttpHeaders();
                 if (host is not null)
                 {
                     headers.Add("Host", host);
@@ -264,15 +271,15 @@ internal static class McpServerTests
                     headers.Add("Origin", origin);
                 }
 
-                var request = new McpQueueRequest
+                var request = new LocalHttpRequest
                 {
                     Method = "POST",
-                    Path = options.NormalizedPath,
+                    Path = McpServiceCollectionExtensions.McpPath,
                     Headers = headers,
                     LocalIpAddress = localIp is null ? null : IPAddress.Parse(localIp),
                     RemoteIpAddress = remoteIp is null ? null : IPAddress.Parse(remoteIp)
                 };
-                var context = new McpHttpContext(request, new McpQueueResponse(default, 0));
+                var context = new LocalHttpContext(request, new HttpQueueResponse(default, 0), services, default, () => { });
                 if (guard.TryValidate(context))
                 {
                     passedCount++;
@@ -314,11 +321,13 @@ internal static class McpServerTests
         {
             using var controller = new RealHttpSysTestQueueController();
             var port = await controller.ReserveFreePortAsync();
-            var prefix = McpHttpQueueProtocol.BuildUrlPrefix(port);
+            var prefix = HttpQueueProtocol.BuildUrlPrefix(port);
             await using var lease = await controller.OpenAsync(prefix, CancellationToken.None);
             var disconnected = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            using var server = new McpQueueServer(
+            using var services = new ServiceCollection().BuildServiceProvider();
+            using var server = new HttpQueueServer(
                 lease.QueueName,
+                services.GetRequiredService<IServiceScopeFactory>(),
                 async context =>
                 {
                     if (context.Request.Method == "GET")
@@ -347,7 +356,7 @@ internal static class McpServerTests
 
                     await context.Request.Body.CopyToAsync(context.Response.Body, context.RequestAborted);
                 },
-                NullLogger<McpQueueServer>.Instance);
+                NullLogger<HttpQueueServer>.Instance);
             server.Start();
             using var handler = new SocketsHttpHandler { UseProxy = false, MaxResponseDrainSize = 0 };
             using var client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(10) };
@@ -367,11 +376,165 @@ internal static class McpServerTests
             await server.StopAsync(CancellationToken.None);
         });
 
+        run("Plugin HTTP registrations require a method and an unambiguous path below /omls/", () =>
+        {
+            try
+            {
+                new ServiceCollection().AddHttpRoute("GET POST", "/omls/example", _ => Task.CompletedTask);
+                throw new Exception("Accepted an invalid HTTP method.");
+            }
+            catch (FormatException)
+            {
+            }
+
+            foreach (var path in new[] { "/", "/omls/", "/omls2/a", "/omls/../a", "/omls/a?b", "/omls/a#b",
+                         "/omls//a", "/omls/a\\b", "/omls/%2e%2e/a", "https://example.com/omls/a" })
+            {
+                try
+                {
+                    new ServiceCollection().AddHttpRoute("GET", path, _ => Task.CompletedTask);
+                    throw new Exception($"Unexpectedly accepted {path}.");
+                }
+                catch (ArgumentException)
+                {
+                }
+            }
+        });
+
+        await runAsync("Real HTTP.sys routes isolate plugin requests and toggle MCP without replacing the queue", async () =>
+        {
+            using var controller = new RealHttpSysTestQueueController();
+            var port = await controller.ReserveFreePortAsync();
+            var pending = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var cancelled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var tool = new PendingTool();
+            var calls = 0;
+            using var host = BuildMcpTestHost(controller, new LocalHttpOptions { Port = port }, false, services =>
+            {
+                services.AddSingleton(tool).AddMcpTools<PendingToolHandler>();
+                services.AddScoped(_ => new RouteScope());
+                services.AddHttpRoute("get", "/omls/example/", async context =>
+                {
+                    Interlocked.Increment(ref calls);
+                    var scope = context.RequestServices.GetRequiredService<RouteScope>();
+                    context.Response.Headers.Set("X-Scope", scope.Id);
+                    var text = context.Request.QueryString + context.Request.Headers.GetFirstOrDefault("X-Input");
+                    await context.Response.WriteBytesAsync(200, "text/plain", Encoding.UTF8.GetBytes(text), context.RequestAborted);
+                });
+                services.AddHttpRoute("GET", "/OMLS/EXAMPLE", _ => throw new Exception("Duplicate won."));
+                services.AddHttpRoute("POST", "/omls/example", async context =>
+                {
+                    pending.TrySetResult();
+                    await release.Task.WaitAsync(context.RequestAborted);
+                    await context.Request.Body.CopyToAsync(context.Response.Body, context.RequestAborted);
+                });
+                services.AddHttpRoute("GET", "/omls/mcp/", _ => throw new Exception("Reserved path won."));
+                services.AddHttpRoute("POST", "/OMLS/MCP", _ => throw new Exception("MCP was replaced."));
+                services.AddHttpRoute("GET", "/omls/error", _ => throw new Exception("private message"));
+                services.AddHttpRoute("GET", "/omls/invalid-header", context =>
+                {
+                    context.Response.Headers.Set("X-Test", "invalid\r\nX-Injected: yes");
+                    return Task.CompletedTask;
+                });
+                services.AddHttpRoute("GET", "/omls/stream", async context =>
+                {
+                    await context.Response.Body.WriteAsync("ready"u8.ToArray(), context.RequestAborted);
+                    try
+                    {
+                        await Task.Delay(Timeout.InfiniteTimeSpan, context.RequestAborted);
+                    }
+                    catch (OperationCanceledException) when (context.RequestAborted.IsCancellationRequested)
+                    {
+                        cancelled.TrySetResult();
+                    }
+                });
+            });
+            IAppHost.Host = host;
+            await host.StartAsync();
+            var settings = host.Services.GetRequiredService<SettingsService>().Settings;
+            var server = host.Services.GetRequiredService<LocalHttpServer>();
+            Check(!settings.EnableMcpServer && controller.OpenCalls == 0, "Queue opened before desktop activation.");
+            server.NotifyDesktopActivated();
+            await server.WaitForPendingWorkAsync();
+            var lease = controller.LastLease;
+            Check(server.State == LocalHttpServerState.Running && lease?.UrlPrefix == $"http://localhost:{port}/omls/",
+                $"Plugin-only server failed to start: {server.LastError}");
+            using var client = new HttpClient(new SocketsHttpHandler { UseProxy = false })
+            {
+                BaseAddress = new Uri(server.BaseUrl),
+                Timeout = TimeSpan.FromSeconds(10)
+            };
+            using var blocked = new HttpRequestMessage(HttpMethod.Get, "/omls/example");
+            blocked.Headers.Add("Origin", "https://example.org");
+            using var rejected = await client.SendAsync(blocked);
+            Check(rejected.StatusCode == HttpStatusCode.Forbidden && calls == 0, "Guard did not precede dispatch.");
+            using var first = new HttpRequestMessage(HttpMethod.Get, "/omls/EXAMPLE/?q=1");
+            first.Headers.Add("X-Input", "ok");
+            using var response = await client.SendAsync(first);
+            using var second = await client.GetAsync("/omls/example");
+            Check(await response.Content.ReadAsStringAsync() == "?q=1ok" && calls == 2 &&
+                  response.Headers.GetValues("X-Scope").Single() != second.Headers.GetValues("X-Scope").Single(),
+                "Route normalization, query, headers, first registration or request scope failed.");
+            using var wrongMethod = await client.DeleteAsync("/omls/example");
+            Check(wrongMethod.StatusCode == HttpStatusCode.MethodNotAllowed &&
+                  wrongMethod.Content.Headers.Allow.Order().SequenceEqual(["GET", "POST"]), "Wrong Allow header.");
+            using var missing = await client.GetAsync("/omls/example/child");
+            using var disabled = await client.GetAsync("/omls/mcp");
+            Check(missing.StatusCode == HttpStatusCode.NotFound && disabled.StatusCode == HttpStatusCode.NotFound,
+                "Unknown path or disabled built-in path was exposed.");
+            using var failure = await client.GetAsync("/omls/error");
+            Check(failure.StatusCode == HttpStatusCode.InternalServerError && await failure.Content.ReadAsStringAsync() == "",
+                "Handler failure leaked details.");
+            using var invalid = await client.GetAsync("/omls/invalid-header");
+            Check(invalid.StatusCode == HttpStatusCode.InternalServerError && !invalid.Headers.Contains("X-Injected"),
+                "Invalid plugin headers reached HTTP.sys.");
+
+            var post = client.PostAsync("/omls/example", new StringContent("in flight"));
+            await pending.Task.WaitAsync(client.Timeout);
+            settings.EnableMcpServer = true;
+            await server.WaitForPendingWorkAsync();
+            var list = await PostMcpAsync(client, "/omls/mcp", """{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}""");
+            Check(list.StatusCode == HttpStatusCode.OK && list.Body.Contains("get_app_version"), "MCP did not join plugin routes.");
+            var call = PostMcpAsync(client, "/omls/mcp",
+                """{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"wait_for_disable","arguments":{}}}""");
+            await tool.Started.Task.WaitAsync(client.Timeout);
+            settings.EnableMcpServer = false;
+            await server.WaitForPendingWorkAsync();
+            await tool.Cancelled.Task.WaitAsync(client.Timeout);
+            try
+            {
+                await call.WaitAsync(client.Timeout);
+            }
+            catch (HttpRequestException)
+            {
+                // 关闭路由时，HTTP.sys 可能在发送响应头之前就断开连接。
+            }
+
+            using var off = await client.PostAsync("/omls/mcp/", null);
+            Check(off.StatusCode == HttpStatusCode.NotFound && controller.OpenCalls == 1 && !lease!.Disposed,
+                "MCP remained enabled or disrupted the shared queue.");
+            release.TrySetResult();
+            using var echoed = await post;
+            Check(await echoed.Content.ReadAsStringAsync() == "in flight", "Plugin request was interrupted.");
+            using var stream = await client.GetStreamAsync("/omls/stream");
+            await stream.ReadExactlyAsync(new byte[5]);
+            server.NotifyDesktopDeactivated();
+            await cancelled.Task.WaitAsync(client.Timeout);
+            await server.WaitForPendingWorkAsync().WaitAsync(client.Timeout);
+            Check(lease!.Disposed && server.State == LocalHttpServerState.Stopped, "Desktop close leaked the queue.");
+            server.NotifyDesktopActivated();
+            await server.WaitForPendingWorkAsync();
+            using var resumed = await client.GetAsync("/omls/example");
+            Check(resumed.IsSuccessStatusCode && controller.OpenCalls == 2, "Plugin routes did not resume.");
+            await host.StopAsync();
+        });
+
         await runAsync("Real HTTP.sys Split-Queue hosts MCP Streamable HTTP and serves get_app_version", async () =>
         {
             using var queueController = new RealHttpSysTestQueueController();
             var port = await queueController.ReserveFreePortAsync();
-            var endpointOptions = new McpServerEndpointOptions { Port = port };
+            var endpointOptions = new LocalHttpOptions { Port = port };
 
             using var host = new HostBuilder()
                 .ConfigureServices(services =>
@@ -381,8 +544,8 @@ internal static class McpServerTests
                         provider.GetRequiredService<ILogger<SettingsService>>(),
                         SettingsPath));
                     services.AddSingleton(endpointOptions);
-                    services.AddSingleton<IMcpHttpQueueController>(queueController);
-                    services.AddMcpServerFoundation().AddMcpTools<AppInfoMcpTools>();
+                    services.AddSingleton<IHttpQueueController>(queueController);
+                    services.AddLocalHttpServer().AddMcpServerFoundation().AddMcpTools<AppInfoMcpTools>();
                 })
                 .Build();
 
@@ -391,20 +554,21 @@ internal static class McpServerTests
             await settingsService.LoadSettingsAsync();
             await host.StartAsync();
 
-            var mcpService = host.Services.GetRequiredService<McpServerService>();
+            var httpServer = host.Services.GetRequiredService<LocalHttpServer>();
             settingsService.Settings.EnableMcpServer = true;
-            mcpService.NotifyDesktopActivated();
-            await mcpService.WaitForPendingWorkAsync();
+            httpServer.NotifyDesktopActivated();
+            await httpServer.WaitForPendingWorkAsync();
 
-            Check(mcpService.State == McpServerState.Running, $"Expected Running state, got {mcpService.State}: {mcpService.LastError}");
-            Check(mcpService.EndpointUrl == $"http://localhost:{port}/omls/mcp", "Unexpected endpoint URL.");
+            Check(httpServer.State == LocalHttpServerState.Running, $"Expected Running state, got {httpServer.State}: {httpServer.LastError}");
+            var endpointUrl = httpServer.BaseUrl + McpServiceCollectionExtensions.McpPath;
+            Check(endpointUrl == $"http://localhost:{port}/omls/mcp", "Unexpected endpoint URL.");
 
             using var handler = new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false };
             using var client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(10) };
 
             var initResponse = await PostMcpAsync(
                 client,
-                mcpService.EndpointUrl,
+                endpointUrl,
                 """{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test-client","version":"1.0.0"}}}""");
             Check(initResponse.StatusCode == HttpStatusCode.OK, $"Initialize failed with {(int)initResponse.StatusCode}: {initResponse.Body}");
             var initJson = ParseMcpJsonPayload(initResponse.Body);
@@ -413,7 +577,7 @@ internal static class McpServerTests
 
             var listResponse = await PostMcpAsync(
                 client,
-                mcpService.EndpointUrl + "/",
+                endpointUrl + "/",
                 """{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}""");
             Check(listResponse.StatusCode == HttpStatusCode.OK, $"tools/list failed with {(int)listResponse.StatusCode}: {listResponse.Body}");
             var listJson = ParseMcpJsonPayload(listResponse.Body);
@@ -426,7 +590,7 @@ internal static class McpServerTests
 
             var callResponse = await PostMcpAsync(
                 client,
-                mcpService.EndpointUrl,
+                endpointUrl,
                 """{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"get_app_version","arguments":{}}}""");
             Check(callResponse.StatusCode == HttpStatusCode.OK, $"tools/call failed with {(int)callResponse.StatusCode}: {callResponse.Body}");
             var callJson = ParseMcpJsonPayload(callResponse.Body);
@@ -444,42 +608,42 @@ internal static class McpServerTests
 
             var blockedOriginResponse = await PostMcpAsync(
                 client,
-                mcpService.EndpointUrl,
+                endpointUrl,
                 """{"jsonrpc":"2.0","id":4,"method":"tools/list","params":{}}""",
                 origin: "https://evil.example");
             Check(blockedOriginResponse.StatusCode == HttpStatusCode.Forbidden, $"Evil origin expected 403, got {(int)blockedOriginResponse.StatusCode}.");
 
             var wrongPathResponse = await PostMcpAsync(
                 client,
-                mcpService.EndpointUrl + "/unknown",
+                endpointUrl + "/unknown",
                 """{"jsonrpc":"2.0","id":5,"method":"tools/list","params":{}}""");
             Check(wrongPathResponse.StatusCode == HttpStatusCode.NotFound, $"Subpath expected 404, got {(int)wrongPathResponse.StatusCode}.");
 
             var notificationResponse = await PostMcpAsync(
                 client,
-                mcpService.EndpointUrl,
+                endpointUrl,
                 """{"jsonrpc":"2.0","method":"notifications/initialized","params":{}}""");
             Check(notificationResponse.StatusCode == HttpStatusCode.Accepted, $"Notification expected 202, got {(int)notificationResponse.StatusCode}: {notificationResponse.Body}");
             Check(string.IsNullOrEmpty(notificationResponse.Body), $"Notification 202 expected empty body, got: {notificationResponse.Body}");
 
-            using (var getResponse = await client.GetAsync(mcpService.EndpointUrl))
+            using (var getResponse = await client.GetAsync(endpointUrl))
             {
                 Check(getResponse.StatusCode == HttpStatusCode.MethodNotAllowed, $"GET expected 405, got {(int)getResponse.StatusCode}.");
                 Check(getResponse.Content.Headers.Allow.Contains("POST"), "GET 405 response must advertise Allow: POST.");
             }
 
-            using (var deleteResponse = await client.DeleteAsync(mcpService.EndpointUrl))
+            using (var deleteResponse = await client.DeleteAsync(endpointUrl))
             {
                 Check(deleteResponse.StatusCode == HttpStatusCode.MethodNotAllowed, $"DELETE expected 405, got {(int)deleteResponse.StatusCode}.");
                 Check(deleteResponse.Content.Headers.Allow.Contains("POST"), "DELETE 405 response must advertise Allow: POST.");
             }
 
-            using (var legacySseResponse = await client.GetAsync(mcpService.EndpointUrl + "/sse"))
+            using (var legacySseResponse = await client.GetAsync(endpointUrl + "/sse"))
             {
                 Check(legacySseResponse.StatusCode == HttpStatusCode.NotFound, $"Legacy /sse expected 404, got {(int)legacySseResponse.StatusCode}.");
             }
 
-            using (var badAcceptRequest = new HttpRequestMessage(HttpMethod.Post, mcpService.EndpointUrl))
+            using (var badAcceptRequest = new HttpRequestMessage(HttpMethod.Post, endpointUrl))
             {
                 badAcceptRequest.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
                 badAcceptRequest.Content = new StringContent("""{"jsonrpc":"2.0","id":7,"method":"tools/list","params":{}}""", Encoding.UTF8, "application/json");
@@ -487,7 +651,7 @@ internal static class McpServerTests
                 Check(badAcceptResponse.StatusCode == HttpStatusCode.NotAcceptable, $"Missing text/event-stream Accept expected 406, got {(int)badAcceptResponse.StatusCode}.");
             }
 
-            using (var badContentTypeRequest = new HttpRequestMessage(HttpMethod.Post, mcpService.EndpointUrl))
+            using (var badContentTypeRequest = new HttpRequestMessage(HttpMethod.Post, endpointUrl))
             {
                 badContentTypeRequest.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
                 badContentTypeRequest.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("text/event-stream"));
@@ -496,7 +660,7 @@ internal static class McpServerTests
                 Check(badContentTypeResponse.StatusCode == HttpStatusCode.UnsupportedMediaType, $"text/plain Content-Type expected 415, got {(int)badContentTypeResponse.StatusCode}.");
             }
 
-            using (var badVersionRequest = new HttpRequestMessage(HttpMethod.Post, mcpService.EndpointUrl))
+            using (var badVersionRequest = new HttpRequestMessage(HttpMethod.Post, endpointUrl))
             {
                 badVersionRequest.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
                 badVersionRequest.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("text/event-stream"));
@@ -509,7 +673,7 @@ internal static class McpServerTests
                 Check(badVersionJson["error"]?["code"]?.GetValue<int>() == -32022, $"Expected -32022 error code, got: {badVersionBody}");
             }
 
-            var malformedJsonResponse = await PostMcpAsync(client, mcpService.EndpointUrl, "{");
+            var malformedJsonResponse = await PostMcpAsync(client, endpointUrl, "{");
             Check(malformedJsonResponse.StatusCode == HttpStatusCode.BadRequest, $"Malformed JSON expected 400, got {(int)malformedJsonResponse.StatusCode}: {malformedJsonResponse.Body}");
             var malformedJsonNode = JsonNode.Parse(malformedJsonResponse.Body)!;
             Check(malformedJsonNode["error"]?["code"]?.GetValue<int>() == -32700, $"Expected -32700 parse error code, got: {malformedJsonResponse.Body}");
@@ -519,7 +683,7 @@ internal static class McpServerTests
                 var clientTransport = new HttpClientTransport(
                     new HttpClientTransportOptions
                     {
-                        Endpoint = new Uri(mcpService.EndpointUrl),
+                        Endpoint = new Uri(endpointUrl),
                         TransportMode = transportMode
                     },
                     client,
@@ -536,8 +700,8 @@ internal static class McpServerTests
             }
 
             settingsService.Settings.EnableMcpServer = false;
-            await mcpService.WaitForPendingWorkAsync();
-            Check(mcpService.State == McpServerState.Stopped, "MCP service did not stop after disabling setting.");
+            await httpServer.WaitForPendingWorkAsync();
+            Check(httpServer.State == LocalHttpServerState.Stopped, "MCP service did not stop after disabling setting.");
             Check(queueController.LastLease?.Disposed == true, "HTTP.sys controller lease was not disposed on stop.");
 
             var disconnected = false;
@@ -545,7 +709,7 @@ internal static class McpServerTests
             {
                 _ = await PostMcpAsync(
                     client,
-                    mcpService.EndpointUrl,
+                    endpointUrl,
                     """{"jsonrpc":"2.0","id":6,"method":"tools/list","params":{}}""");
             }
             catch (HttpRequestException)
@@ -558,16 +722,17 @@ internal static class McpServerTests
 
         await runAsync("Lock-screen activation never starts MCP even when EnableMcpServer is true", async () =>
         {
-            var queueController = new FakeMcpHttpQueueController();
-            var app = new App(() => BuildMcpTestHost(queueController, new McpServerEndpointOptions { Port = 48123 }, enableByDefault: true));
+            var queueController = new FakeHttpQueueController();
+            var app = new App(() => BuildMcpTestHost(queueController, new LocalHttpOptions { Port = 48123 }, true,
+                services => services.AddHttpRoute("GET", "/omls/plugin", _ => Task.CompletedTask)));
             LockScreenHosting.IsHosted = () => true;
             app.Launch(new LaunchActivatedEventArgs());
             app.Activate(new ActivatedEventArgs(ActivationKind.LockScreen));
 
-            var mcpService = IAppHost.GetRequiredService<McpServerService>();
-            await mcpService.WaitForPendingWorkAsync();
+            var httpServer = IAppHost.GetRequiredService<LocalHttpServer>();
+            await httpServer.WaitForPendingWorkAsync();
             Check(queueController.OpenCalls == 0, "Lock-screen activation must not open HTTP.sys queue.");
-            Check(mcpService.State == McpServerState.Stopped, "MCP service must remain Stopped on lock screen.");
+            Check(httpServer.State == LocalHttpServerState.Stopped, "MCP service must remain Stopped on lock screen.");
             await app.ExitAsync();
         });
 
@@ -575,27 +740,27 @@ internal static class McpServerTests
         {
             using var controller = new RealHttpSysTestQueueController();
             var port = await controller.ReserveFreePortAsync();
-            var app = new App(() => BuildMcpTestHost(controller, new McpServerEndpointOptions { Port = port }, enableByDefault: true));
+            var app = new App(() => BuildMcpTestHost(controller, new LocalHttpOptions { Port = port }, enableByDefault: true));
             LockScreenHosting.IsHosted = () => false;
             app.Launch(new LaunchActivatedEventArgs());
-            var service = IAppHost.GetRequiredService<McpServerService>();
+            var service = IAppHost.GetRequiredService<LocalHttpServer>();
             await service.WaitForPendingWorkAsync();
-            Check(service.State == McpServerState.Running, $"Initial server startup failed: {service.LastError}");
+            Check(service.State == LocalHttpServerState.Running, $"Initial server startup failed: {service.LastError}");
             var previous = controller.LastLease;
             controller.Disconnect();
             await service.WaitForPendingWorkAsync();
-            Check(previous?.Disposed == true && service.State == McpServerState.Stopped && controller.OpenCalls == 1,
+            Check(previous?.Disposed == true && service.State == LocalHttpServerState.Stopped && controller.OpenCalls == 1,
                 "Disconnect left an obsolete worker running or opened a new queue before reconnect.");
             controller.Reconnect();
             controller.Reconnect();
             await service.WaitForPendingWorkAsync();
-            Check(service.State == McpServerState.Running && controller.OpenCalls == 2,
+            Check(service.State == LocalHttpServerState.Running && controller.OpenCalls == 2,
                 $"The worker did not resume exactly once: {service.LastError}");
             controller.Disconnect();
             service.NotifyDesktopDeactivated();
             controller.Reconnect();
             await service.WaitForPendingWorkAsync();
-            Check(service.State == McpServerState.Stopped && controller.OpenCalls == 2,
+            Check(service.State == LocalHttpServerState.Stopped && controller.OpenCalls == 2,
                 "Reconnect opened a queue after the last desktop closed.");
             await app.ExitAsync();
         });
@@ -604,58 +769,58 @@ internal static class McpServerTests
         {
             using var queueController = new RealHttpSysTestQueueController();
             var port = await queueController.ReserveFreePortAsync();
-            var app = new App(() => BuildMcpTestHost(queueController, new McpServerEndpointOptions { Port = port }, enableByDefault: false));
+            var app = new App(() => BuildMcpTestHost(queueController, new LocalHttpOptions { Port = port }, enableByDefault: false));
             LockScreenHosting.IsHosted = () => false;
 
             var editorWindow = Window.Current;
             app.Launch(new LaunchActivatedEventArgs());
 
-            var mcpService = IAppHost.GetRequiredService<McpServerService>();
+            var httpServer = IAppHost.GetRequiredService<LocalHttpServer>();
             var settings = IAppHost.GetRequiredService<SettingsService>().Settings;
-            await mcpService.WaitForPendingWorkAsync();
-            Check(mcpService.State == McpServerState.Stopped && queueController.OpenCalls == 0, "Disabled MCP setting should remain Stopped.");
+            await httpServer.WaitForPendingWorkAsync();
+            Check(httpServer.State == LocalHttpServerState.Stopped && queueController.OpenCalls == 0, "Disabled MCP setting should remain Stopped.");
 
             var settingsPage = new GeneralSettingsPage();
             settingsPage.Load();
             Check(!settingsPage.HasMcpError, "Initial settings page should have no MCP error.");
 
             // Simulate Win32 ERROR_SHARING_VIOLATION (32) during port reservation conflict.
-            queueController.NextError = new McpHttpQueueException("sharing violation", win32Error: 32);
+            queueController.NextError = new HttpQueueException("sharing violation", win32Error: 32);
             settings.EnableMcpServer = true;
-            await mcpService.WaitForPendingWorkAsync();
+            await httpServer.WaitForPendingWorkAsync();
             editorWindow.Dispatcher.Drain();
 
-            Check(mcpService.State == McpServerState.Failed, "Expected Failed state on Win32 32 error.");
+            Check(httpServer.State == LocalHttpServerState.Failed, "Expected Failed state on Win32 32 error.");
             Check(
-                mcpService.LastError is not null &&
-                mcpService.LastError.Contains(port.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal) &&
-                mcpService.LastError.Contains("32", StringComparison.Ordinal),
-                $"Unexpected failure message: {mcpService.LastError}");
-            Check(settingsPage.HasMcpError && settingsPage.McpErrorMessage == mcpService.LastError, "GeneralSettingsPage did not surface MCP startup error.");
+                httpServer.LastError is not null &&
+                httpServer.LastError.Contains(port.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal) &&
+                httpServer.LastError.Contains("32", StringComparison.Ordinal),
+                $"Unexpected failure message: {httpServer.LastError}");
+            Check(settingsPage.HasMcpError && settingsPage.McpErrorMessage == httpServer.LastError, "GeneralSettingsPage did not surface MCP startup error.");
             Check(queueController.OpenCalls == 1, "Expected 1 open attempt.");
 
             // Subsequent desktop activations must not repeatedly respawn a failing queue while enabled.
-            mcpService.NotifyDesktopActivated();
-            await mcpService.WaitForPendingWorkAsync();
+            httpServer.NotifyDesktopActivated();
+            await httpServer.WaitForPendingWorkAsync();
             Check(queueController.OpenCalls == 1, "Failed startup should not retry without toggling setting.");
 
             // Disabling clears the failure state; re-enabling retries cleanly.
             settings.EnableMcpServer = false;
-            await mcpService.WaitForPendingWorkAsync();
+            await httpServer.WaitForPendingWorkAsync();
             editorWindow.Dispatcher.Drain();
-            Check(mcpService.State == McpServerState.Stopped, "Disabling setting should clear Failed state.");
+            Check(httpServer.State == LocalHttpServerState.Stopped, "Disabling setting should clear Failed state.");
             Check(!settingsPage.HasMcpError, "Disabling setting should clear UI error banner.");
 
             queueController.NextError = null;
             settings.EnableMcpServer = true;
-            await mcpService.WaitForPendingWorkAsync();
-            Check(mcpService.State == McpServerState.Running && queueController.OpenCalls == 2, $"Re-enabling should start MCP cleanly, got {mcpService.State}: {mcpService.LastError}");
+            await httpServer.WaitForPendingWorkAsync();
+            Check(httpServer.State == LocalHttpServerState.Running && queueController.OpenCalls == 2, $"Re-enabling should start MCP cleanly, got {httpServer.State}: {httpServer.LastError}");
             var activeLease = queueController.LastLease!;
             Check(!activeLease.Disposed, "Active lease should remain open while Running.");
 
             settingsPage.Unload();
             await app.ExitAsync();
-            Check(mcpService.State == McpServerState.Stopped, "App exit must stop MCP service.");
+            Check(httpServer.State == LocalHttpServerState.Stopped, "App exit must stop MCP service.");
             Check(activeLease.Disposed, "App exit must dispose active MCP queue lease.");
         });
 
@@ -666,14 +831,14 @@ internal static class McpServerTests
             var port = await queueController.ReserveFreePortAsync();
             Window.Current = editorWindow;
             var expectedUrl = $"http://localhost:{port}/omls/mcp";
-            var app = new App(() => BuildMcpTestHost(queueController, new McpServerEndpointOptions { Port = port }, enableByDefault: false));
+            var app = new App(() => BuildMcpTestHost(queueController, new LocalHttpOptions { Port = port }, enableByDefault: false));
             LockScreenHosting.IsHosted = () => false;
 
             app.Launch(new LaunchActivatedEventArgs());
 
-            var mcpService = IAppHost.GetRequiredService<McpServerService>();
+            var httpServer = IAppHost.GetRequiredService<LocalHttpServer>();
             var settings = IAppHost.GetRequiredService<SettingsService>().Settings;
-            await mcpService.WaitForPendingWorkAsync();
+            await httpServer.WaitForPendingWorkAsync();
             Window.Current = editorWindow;
 
             var toastHost = new WindowToastHost(editorWindow, new Frame());
@@ -710,7 +875,7 @@ internal static class McpServerTests
                 $"Endpoint display must remain '未启用 MCP' while pending, got '{settingsPage.McpEndpointDisplayText}'.");
 
             settingsPage.EnableMcpDialog.Complete(ContentDialogResult.None);
-            await mcpService.WaitForPendingWorkAsync();
+            await httpServer.WaitForPendingWorkAsync();
             Window.Current = editorWindow;
             Check(!settings.EnableMcpServer && !settingsPage.McpEnableToggleSwitch.IsOn && queueController.OpenCalls == 0,
                 "Canceling dialog must revert toggle and keep MCP disabled.");
@@ -721,23 +886,23 @@ internal static class McpServerTests
             settingsPage.McpEnableToggleSwitch.IsOn = true;
             Check(settingsPage.EnableMcpDialog.ShowCalls == 2, "Expected confirmation dialog on second enable attempt.");
             settingsPage.EnableMcpDialog.Complete(ContentDialogResult.Primary);
-            await mcpService.WaitForPendingWorkAsync();
+            await httpServer.WaitForPendingWorkAsync();
             Window.Current = editorWindow;
             editorWindow.Dispatcher.Drain();
             Check(settings.EnableMcpServer && settingsPage.McpEnableToggleSwitch.IsOn,
                 "Confirming dialog must enable MCP and keep toggle on.");
             Check(settingsPage.McpEndpointDisplayText == expectedUrl,
                 $"Expected endpoint URL '{expectedUrl}' after confirmation, got '{settingsPage.McpEndpointDisplayText}'.");
-            Check(mcpService.State == McpServerState.Running && queueController.OpenCalls == 1,
-                $"Expected MCP Running after confirmation, got {mcpService.State}.");
+            Check(httpServer.State == LocalHttpServerState.Running && queueController.OpenCalls == 1,
+                $"Expected MCP Running after confirmation, got {httpServer.State}.");
 
             // Disabling must not open the confirmation dialog.
             settingsPage.McpEnableToggleSwitch.IsOn = false;
-            await mcpService.WaitForPendingWorkAsync();
+            await httpServer.WaitForPendingWorkAsync();
             Window.Current = editorWindow;
             editorWindow.Dispatcher.Drain();
             Check(settingsPage.EnableMcpDialog.ShowCalls == 2, "Disabling MCP must not show warning dialog.");
-            Check(!settings.EnableMcpServer && mcpService.State == McpServerState.Stopped,
+            Check(!settings.EnableMcpServer && httpServer.State == LocalHttpServerState.Stopped,
                 "Disabling MCP via toggle must stop MCP server.");
             Check(settingsPage.McpEndpointDisplayText == "未启用 MCP",
                 $"Expected '未启用 MCP' after disabling, got '{settingsPage.McpEndpointDisplayText}'.");
@@ -746,7 +911,7 @@ internal static class McpServerTests
             settingsPage.McpEnableToggleSwitch.IsOn = true;
             Check(settingsPage.EnableMcpDialog.ShowCalls == 3, "Expected confirmation dialog before unload.");
             settingsPage.Unload();
-            await mcpService.WaitForPendingWorkAsync();
+            await httpServer.WaitForPendingWorkAsync();
             Window.Current = editorWindow;
             Check(settingsPage.EnableMcpDialog.HideCalls == 1, "Unloading page while confirming must hide the dialog.");
             Check(!settings.EnableMcpServer && !settingsPage.McpEnableToggleSwitch.IsOn && queueController.OpenCalls == 1,
@@ -754,7 +919,7 @@ internal static class McpServerTests
 
             // Loading a fresh page when already enabled must not show the confirmation dialog.
             settings.EnableMcpServer = true;
-            await mcpService.WaitForPendingWorkAsync();
+            await httpServer.WaitForPendingWorkAsync();
             Window.Current = editorWindow;
             var enabledPage = new GeneralSettingsPage
             {
@@ -792,7 +957,7 @@ internal static class McpServerTests
             var transport = new RecordingSentryTransport();
             using var queueController = new RealHttpSysTestQueueController();
             var port = await queueController.ReserveFreePortAsync();
-            var endpointOptions = new McpServerEndpointOptions { Port = port };
+            var endpointOptions = new LocalHttpOptions { Port = port };
 
             IHost? host = null;
             try
@@ -806,8 +971,8 @@ internal static class McpServerTests
                             provider.GetRequiredService<ILogger<SettingsService>>(),
                             SettingsPath));
                         services.AddSingleton(endpointOptions);
-                        services.AddSingleton<IMcpHttpQueueController>(queueController);
-                        services.AddMcpServerFoundation()
+                        services.AddSingleton<IHttpQueueController>(queueController);
+                        services.AddLocalHttpServer().AddMcpServerFoundation()
                             .AddMcpTools<AppInfoMcpTools>()
                             .AddMcpTools<TelemetryTestMcpTools>();
                     })
@@ -825,18 +990,18 @@ internal static class McpServerTests
                 await settingsService.LoadSettingsAsync();
                 await host.StartAsync();
 
-                var mcpService = host.Services.GetRequiredService<McpServerService>();
+                var httpServer = host.Services.GetRequiredService<LocalHttpServer>();
                 settingsService.Settings.EnableMcpServer = true;
-                mcpService.NotifyDesktopActivated();
-                await mcpService.WaitForPendingWorkAsync();
-                Check(mcpService.State == McpServerState.Running, $"Expected Running state, got {mcpService.State}: {mcpService.LastError}");
+                httpServer.NotifyDesktopActivated();
+                await httpServer.WaitForPendingWorkAsync();
+                Check(httpServer.State == LocalHttpServerState.Running, $"Expected Running state, got {httpServer.State}: {httpServer.LastError}");
 
                 using var handler = new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false };
                 using var httpClient = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(10) };
                 var clientTransport = new HttpClientTransport(
                     new HttpClientTransportOptions
                     {
-                        Endpoint = new Uri(mcpService.EndpointUrl),
+                        Endpoint = new Uri(httpServer.BaseUrl + McpServiceCollectionExtensions.McpPath),
                         TransportMode = HttpTransportMode.StreamableHttp
                     },
                     httpClient,
@@ -1102,28 +1267,28 @@ internal static class McpServerTests
         {
             using var queueController = new RealHttpSysTestQueueController();
             var port = await queueController.ReserveFreePortAsync();
-            var endpointOptions = new McpServerEndpointOptions { Port = port };
+            var endpointOptions = new LocalHttpOptions { Port = port };
             var app = new App(() => BuildMcpTestHost(queueController, endpointOptions, enableByDefault: true));
             LockScreenHosting.IsHosted = () => false;
 
             var firstWindow = Window.Current;
             app.Launch(new LaunchActivatedEventArgs());
-            var mcpService = IAppHost.GetRequiredService<McpServerService>();
-            await WaitUntilAsync(() => mcpService.State == McpServerState.Running);
+            var httpServer = IAppHost.GetRequiredService<LocalHttpServer>();
+            await WaitUntilAsync(() => httpServer.State == LocalHttpServerState.Running);
             var firstLease = queueController.LastLease;
             Check(firstLease is not null && !firstLease.Disposed, "Expected active MCP lease after desktop activation.");
 
             var secondWindow = new Window();
             OnWindow(secondWindow, () => app.Launch(new LaunchActivatedEventArgs()));
             await WaitUntilAsync(() => secondWindow.Content is not null);
-            await mcpService.WaitForPendingWorkAsync();
-            Check(mcpService.State == McpServerState.Running, "MCP should stay running when second desktop window opens.");
+            await httpServer.WaitForPendingWorkAsync();
+            Check(httpServer.State == LocalHttpServerState.Running, "MCP should stay running when second desktop window opens.");
 
             var firstCloseArgs = OnWindow(firstWindow, () => SystemNavigationManagerPreview.GetForCurrentView().RaiseCloseRequested());
             Check(firstCloseArgs.Deferral is null, "Closing a non-last desktop window should not stop MCP or take a deferral.");
             OnWindow(firstWindow, firstWindow.Close);
-            await mcpService.WaitForPendingWorkAsync();
-            Check(mcpService.State == McpServerState.Running && !firstLease!.Disposed,
+            await httpServer.WaitForPendingWorkAsync();
+            Check(httpServer.State == LocalHttpServerState.Running && !firstLease!.Disposed,
                 "MCP must keep running while another desktop window remains open.");
 
             var lastCloseArgs = OnWindow(secondWindow, () => SystemNavigationManagerPreview.GetForCurrentView().RaiseCloseRequested());
@@ -1132,27 +1297,27 @@ internal static class McpServerTests
                 await WaitUntilAsync(() => lastCloseArgs.Deferral.IsComplete);
             }
 
-            await mcpService.WaitForPendingWorkAsync();
-            Check(mcpService.State == McpServerState.Stopped, $"Expected MCP to stop on last desktop window close, got {mcpService.State}.");
+            await httpServer.WaitForPendingWorkAsync();
+            Check(httpServer.State == LocalHttpServerState.Stopped, $"Expected MCP to stop on last desktop window close, got {httpServer.State}.");
             Check(firstLease!.Disposed, "MCP queue lease must be disposed when last desktop window closes.");
             OnWindow(secondWindow, secondWindow.Close);
 
             var thirdWindow = new Window();
             OnWindow(thirdWindow, () => app.Launch(new LaunchActivatedEventArgs()));
-            await WaitUntilAsync(() => mcpService.State == McpServerState.Running);
+            await WaitUntilAsync(() => httpServer.State == LocalHttpServerState.Running);
             var secondLease = queueController.LastLease;
             Check(secondLease is not null && !ReferenceEquals(secondLease, firstLease) && !secondLease.Disposed,
                 "MCP should restart with a fresh lease when desktop is activated again in the same process.");
 
             OnWindow(thirdWindow, () => ApplicationView.GetForCurrentView().RaiseConsolidated());
-            await WaitUntilAsync(() => mcpService.State == McpServerState.Stopped);
+            await WaitUntilAsync(() => httpServer.State == LocalHttpServerState.Stopped);
             Check(secondLease!.Disposed, "MCP lease must be disposed when last desktop view consolidates.");
             OnWindow(thirdWindow, thirdWindow.Close);
 
             await app.ExitAsync();
         });
 
-        await runAsync("McpServerService NotifyDesktopDeactivated cancels in-flight startup and clears prior failure state", async () =>
+        await runAsync("LocalHttpServer NotifyDesktopDeactivated cancels in-flight startup and clears prior failure state", async () =>
         {
             var openStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var openCanceled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -1161,8 +1326,8 @@ internal static class McpServerTests
 
             using var realController = new RealHttpSysTestQueueController();
             var port = await realController.ReserveFreePortAsync();
-            var endpointOptions = new McpServerEndpointOptions { Port = port };
-            var controller = new CallbackMcpHttpQueueController(async (urlPrefix, cancellationToken) =>
+            var endpointOptions = new LocalHttpOptions { Port = port };
+            var controller = new CallbackHttpQueueController(async (urlPrefix, cancellationToken) =>
             {
                 var attempt = Interlocked.Increment(ref openCalls);
                 if (attempt == 1)
@@ -1175,7 +1340,7 @@ internal static class McpServerTests
                 if (failFirst)
                 {
                     failFirst = false;
-                    throw new McpHttpQueueException("simulated busy port", 32);
+                    throw new HttpQueueException("simulated busy port", 32);
                 }
 
                 return await realController.OpenAsync(urlPrefix, cancellationToken);
@@ -1187,30 +1352,30 @@ internal static class McpServerTests
             await settingsService.LoadSettingsAsync();
             await host.StartAsync();
 
-            var mcpService = host.Services.GetRequiredService<McpServerService>();
-            mcpService.NotifyDesktopActivated();
+            var httpServer = host.Services.GetRequiredService<LocalHttpServer>();
+            httpServer.NotifyDesktopActivated();
             await openStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
-            Check(mcpService.State == McpServerState.Starting, $"Expected Starting state, got {mcpService.State}.");
+            Check(httpServer.State == LocalHttpServerState.Starting, $"Expected Starting state, got {httpServer.State}.");
 
-            mcpService.NotifyDesktopDeactivated();
+            httpServer.NotifyDesktopDeactivated();
             await openCanceled.Task.WaitAsync(TimeSpan.FromSeconds(5));
-            await mcpService.WaitForPendingWorkAsync();
-            Check(mcpService.State == McpServerState.Stopped, $"Expected Stopped after canceling startup, got {mcpService.State}.");
+            await httpServer.WaitForPendingWorkAsync();
+            Check(httpServer.State == LocalHttpServerState.Stopped, $"Expected Stopped after canceling startup, got {httpServer.State}.");
 
             failFirst = true;
-            mcpService.NotifyDesktopActivated();
-            await mcpService.WaitForPendingWorkAsync();
-            Check(mcpService.State == McpServerState.Failed, $"Expected Failed state, got {mcpService.State}.");
+            httpServer.NotifyDesktopActivated();
+            await httpServer.WaitForPendingWorkAsync();
+            Check(httpServer.State == LocalHttpServerState.Failed, $"Expected Failed state, got {httpServer.State}.");
 
-            mcpService.NotifyDesktopDeactivated();
-            await mcpService.WaitForPendingWorkAsync();
-            Check(mcpService.State == McpServerState.Stopped && mcpService.LastError is null,
+            httpServer.NotifyDesktopDeactivated();
+            await httpServer.WaitForPendingWorkAsync();
+            Check(httpServer.State == LocalHttpServerState.Stopped && httpServer.LastError is null,
                 "Deactivating desktop should clear prior startup failure state.");
 
-            mcpService.NotifyDesktopActivated();
-            await mcpService.WaitForPendingWorkAsync();
-            Check(mcpService.State == McpServerState.Running,
-                $"Expected Running after reactivating desktop, got {mcpService.State}: {mcpService.LastError}");
+            httpServer.NotifyDesktopActivated();
+            await httpServer.WaitForPendingWorkAsync();
+            Check(httpServer.State == LocalHttpServerState.Running,
+                $"Expected Running after reactivating desktop, got {httpServer.State}: {httpServer.LastError}");
 
             await host.StopAsync();
             Check(realController.LastLease?.Disposed == true, "Lease should be disposed when host stops.");
@@ -1259,17 +1424,46 @@ internal static class McpServerTests
         }
     }
 
-    private sealed class CallbackMcpHttpQueueController(
-        Func<string, CancellationToken, Task<IMcpHttpQueueLease>> openAsync) : IMcpHttpQueueController
+    private sealed class CallbackHttpQueueController(
+        Func<string, CancellationToken, Task<IHttpQueueLease>> openAsync) : IHttpQueueController
     {
-        public Task<IMcpHttpQueueLease> OpenAsync(string urlPrefix, CancellationToken cancellationToken) =>
+        public Task<IHttpQueueLease> OpenAsync(string urlPrefix, CancellationToken cancellationToken) =>
             openAsync(urlPrefix, cancellationToken);
     }
 
+    private sealed class PendingTool
+    {
+        public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource Cancelled { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    }
+
+    private sealed class PendingToolHandler(PendingTool tool)
+    {
+        [McpServerTool(Name = "wait_for_disable")]
+        public async Task WaitAsync(CancellationToken token)
+        {
+            tool.Started.TrySetResult();
+            try
+            {
+                await Task.Delay(Timeout.InfiniteTimeSpan, token);
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested)
+            {
+                tool.Cancelled.TrySetResult();
+            }
+        }
+    }
+
+    private sealed class RouteScope
+    {
+        public string Id { get; } = Guid.NewGuid().ToString("N");
+    }
+
     private static IHost BuildMcpTestHost(
-        IMcpHttpQueueController queueController,
-        McpServerEndpointOptions endpointOptions,
-        bool enableByDefault)
+        IHttpQueueController queueController,
+        LocalHttpOptions endpointOptions,
+        bool enableByDefault,
+        Action<IServiceCollection>? configure = null)
     {
         var host = new HostBuilder()
             .ConfigureServices(services =>
@@ -1280,7 +1474,8 @@ internal static class McpServerTests
                     SettingsPath));
                 services.AddSingleton(endpointOptions);
                 services.AddSingleton(queueController);
-                services.AddMcpServerFoundation().AddMcpTools<AppInfoMcpTools>();
+                services.AddLocalHttpServer().AddMcpServerFoundation().AddMcpTools<AppInfoMcpTools>();
+                configure?.Invoke(services);
             })
             .Build();
 
@@ -1334,15 +1529,15 @@ internal static class McpServerTests
         return JsonNode.Parse(string.Join('\n', dataLines))!;
     }
 
-    private sealed class FakeMcpHttpQueueController : IMcpHttpQueueController
+    private sealed class FakeHttpQueueController : IHttpQueueController
     {
         public int OpenCalls { get; private set; }
 
-        public McpHttpQueueException? NextError { get; set; }
+        public HttpQueueException? NextError { get; set; }
 
         public FakeLease? LastLease { get; private set; }
 
-        public Task<IMcpHttpQueueLease> OpenAsync(string urlPrefix, CancellationToken cancellationToken)
+        public Task<IHttpQueueLease> OpenAsync(string urlPrefix, CancellationToken cancellationToken)
         {
             OpenCalls++;
             if (NextError is not null)
@@ -1352,7 +1547,7 @@ internal static class McpServerTests
 
             var lease = new FakeLease("FakeQueue." + Guid.NewGuid().ToString("N"), urlPrefix);
             LastLease = lease;
-            return Task.FromResult<IMcpHttpQueueLease>(lease);
+            return Task.FromResult<IHttpQueueLease>(lease);
         }
     }
 
@@ -1363,7 +1558,7 @@ internal static class McpServerTests
         public void Dispose() => DisposeCalls++;
     }
 
-    internal sealed class RealHttpSysTestQueueController : IMcpHttpQueueController, IMcpQueueConnectionEvents, IDisposable
+    internal sealed class RealHttpSysTestQueueController : IHttpQueueController, IHttpQueueConnectionEvents, IDisposable
     {
         public bool IsConnected { get; private set; } = true;
         public event EventHandler? Connected;
@@ -1387,7 +1582,7 @@ internal static class McpServerTests
 
         public int OpenCalls { get; private set; }
 
-        public McpHttpQueueException? NextError { get; set; }
+        public HttpQueueException? NextError { get; set; }
 
         public FakeLease? LastLease { get; private set; }
 
@@ -1405,8 +1600,8 @@ internal static class McpServerTests
             for (var attempt = 0; attempt < 40; attempt++)
             {
                 var candidatePort = Random.Shared.Next(20000, 48000);
-                var queueName = McpHttpQueueProtocol.QueueNamePrefix + Guid.NewGuid().ToString("N");
-                var urlPrefix = McpHttpQueueProtocol.BuildUrlPrefix(candidatePort);
+                var queueName = HttpQueueProtocol.QueueNamePrefix + Guid.NewGuid().ToString("N");
+                var urlPrefix = HttpQueueProtocol.BuildUrlPrefix(candidatePort);
                 try
                 {
                     _preReservedController = await HttpSysQueueController.CreateAsync(
@@ -1426,7 +1621,7 @@ internal static class McpServerTests
             throw new InvalidOperationException("Unable to reserve a free non-excluded local HTTP.sys port for test.");
         }
 
-        public async Task<IMcpHttpQueueLease> OpenAsync(string urlPrefix, CancellationToken cancellationToken)
+        public async Task<IHttpQueueLease> OpenAsync(string urlPrefix, CancellationToken cancellationToken)
         {
             if (!OperatingSystem.IsWindows())
             {
@@ -1453,10 +1648,10 @@ internal static class McpServerTests
             var userSid = WindowsIdentity.GetCurrent().User?.Value
                 ?? throw new InvalidOperationException("Current Windows user SID unavailable.");
             var sddl = HttpSysQueueController.BuildQueueSddl(userSid, null);
-            var freshQueue = McpHttpQueueProtocol.QueueNamePrefix + Guid.NewGuid().ToString("N");
+            var freshQueue = HttpQueueProtocol.QueueNamePrefix + Guid.NewGuid().ToString("N");
             var created = await HttpSysQueueController.CreateAsync(
                 freshQueue,
-                McpHttpQueueProtocol.BuildUrlPrefix(_reservedPort),
+                HttpQueueProtocol.BuildUrlPrefix(_reservedPort),
                 sddl,
                 cancellationToken);
             var newLease = new FakeLease(freshQueue, urlPrefix, created);
@@ -1471,7 +1666,7 @@ internal static class McpServerTests
         }
     }
 
-    internal sealed class FakeLease(string queueName, string urlPrefix, IDisposable? inner = null) : IMcpHttpQueueLease
+    internal sealed class FakeLease(string queueName, string urlPrefix, IDisposable? inner = null) : IHttpQueueLease
     {
         public string QueueName => queueName;
 

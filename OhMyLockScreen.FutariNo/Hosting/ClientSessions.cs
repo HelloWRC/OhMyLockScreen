@@ -4,7 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using OhMyLockScreen.Core.Abstractions.Services.Audio;
 using OhMyLockScreen.Core.Abstractions.Services.LockScreenProvider;
-using OhMyLockScreen.Core.Abstractions.Services.Mcp;
+using OhMyLockScreen.Core.Abstractions.Services.Http;
 using OhMyLockScreen.Core.Abstractions.Services.Plugins;
 using OhMyLockScreen.Core.Abstractions.Services.Rpc;
 using OhMyLockScreen.Core.Abstractions.Services.WallpaperEngine;
@@ -87,7 +87,7 @@ internal sealed class ClientSessions(IServiceProvider services, ILogger logger) 
             {
                 session.AddTarget(services.GetRequiredService<ILockScreenProviderRpc>());
                 session.AddTarget(services.GetRequiredService<ILockScreenUnlockRpc>());
-                session.AddTarget(client.Scope.ServiceProvider.GetRequiredService<IMcpHttpQueueRpc>());
+                session.AddTarget(client.Scope.ServiceProvider.GetRequiredService<IHttpQueueRpc>());
                 session.AddTarget(services.GetRequiredService<IWallpaperEngineLibraryRpc>());
                 session.AddTarget(services.GetRequiredService<IFutariNoPluginRpc>());
                 session.AddTarget(_desktop.ForEditor(process));

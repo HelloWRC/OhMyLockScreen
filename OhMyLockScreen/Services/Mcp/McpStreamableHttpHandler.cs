@@ -1,20 +1,16 @@
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using ModelContextProtocol;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
-using OhMyLockScreen.Models.Mcp;
+using OhMyLockScreen.Shared.Models.Http;
 
 namespace OhMyLockScreen.Services.Mcp;
 
 internal sealed class McpStreamableHttpHandler(
-    McpServerEndpointOptions endpointOptions,
-    McpLoopbackGuard loopbackGuard,
-    IServiceProvider serviceProvider,
     IOptionsFactory<McpServerOptions> optionsFactory,
     ILoggerFactory loggerFactory,
     ILogger<McpStreamableHttpHandler> logger)
@@ -30,28 +26,8 @@ internal sealed class McpStreamableHttpHandler(
         "2026-07-28"
     ];
 
-    public async Task HandleRequestAsync(McpHttpContext context)
+    public async Task HandleRequestAsync(LocalHttpContext context)
     {
-        if (!loopbackGuard.TryValidate(context))
-        {
-            return;
-        }
-
-        if (!IsEndpointPathMatch(context.Request.Path, endpointOptions.NormalizedPath))
-        {
-            context.Response.StatusCode = 404;
-            context.Response.Headers.ContentLength = 0;
-            return;
-        }
-
-        if (!string.Equals(context.Request.Method, "POST", StringComparison.OrdinalIgnoreCase))
-        {
-            context.Response.StatusCode = 405;
-            context.Response.Headers.Set("Allow", "POST");
-            context.Response.Headers.ContentLength = 0;
-            return;
-        }
-
         if (!AcceptsStreamableHttp(context.Request.Headers.GetValues("Accept")))
         {
             await WriteJsonRpcErrorAsync(
@@ -145,14 +121,13 @@ internal sealed class McpStreamableHttpHandler(
             context.Response.Headers.Set("Cache-Control", "no-cache,no-store");
         }
 
-        await using var scope = serviceProvider.CreateAsyncScope();
         var serverOptions = optionsFactory.Create(Options.DefaultName);
         await using var transport = new StreamableHttpServerTransport(loggerFactory)
         {
             Stateless = true,
             FlowExecutionContextFromRequests = true
         };
-        await using var server = McpServer.Create(transport, serverOptions, loggerFactory, scope.ServiceProvider);
+        await using var server = McpServer.Create(transport, serverOptions, loggerFactory, context.RequestServices);
         using var runCts = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted);
         var runTask = server.RunAsync(runCts.Token);
 
@@ -209,13 +184,6 @@ internal sealed class McpStreamableHttpHandler(
             context.Response.StatusCode = 202;
             context.Response.Headers.ContentLength = 0;
         }
-    }
-
-    private static bool IsEndpointPathMatch(string requestPath, string normalizedEndpointPath)
-    {
-        var normalizedRequestPath = requestPath.Length > 1 ? requestPath.TrimEnd('/') : requestPath;
-        var targetPath = string.IsNullOrEmpty(normalizedEndpointPath) ? "/" : normalizedEndpointPath;
-        return string.Equals(normalizedRequestPath, targetPath, StringComparison.OrdinalIgnoreCase);
     }
 
     private static bool AcceptsStreamableHttp(IReadOnlyList<string> acceptHeaders)
@@ -287,7 +255,7 @@ internal sealed class McpStreamableHttpHandler(
         return false;
     }
 
-    private static bool HasJsonContentType(McpHttpHeaders headers)
+    private static bool HasJsonContentType(LocalHttpHeaders headers)
     {
         if (!headers.TryGetSingleValue("Content-Type", out var contentType) || string.IsNullOrWhiteSpace(contentType))
         {
@@ -300,7 +268,7 @@ internal sealed class McpStreamableHttpHandler(
     }
 
     private static bool TryValidateProtocolVersionHeader(
-        McpHttpHeaders headers,
+        LocalHttpHeaders headers,
         out string? protocolVersion,
         out string? rejectedVersion)
     {
@@ -332,7 +300,7 @@ internal sealed class McpStreamableHttpHandler(
     }
 
     private static ValueTask WriteJsonRpcErrorAsync(
-        McpHttpContext context,
+        LocalHttpContext context,
         int statusCode,
         McpErrorCode code,
         string message,

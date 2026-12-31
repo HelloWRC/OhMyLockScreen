@@ -1,6 +1,6 @@
-namespace OhMyLockScreen.Models.Mcp;
+namespace OhMyLockScreen.Models.Http;
 
-public enum McpServerState
+public enum LocalHttpServerState
 {
     Stopped = 0,
     Starting = 1,

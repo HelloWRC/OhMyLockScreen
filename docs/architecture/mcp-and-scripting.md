@@ -1,18 +1,21 @@
-# 本地 MCP 服务与脚本引擎
+# 本地 HTTP 服务、MCP 与脚本引擎
 
 ## HTTP.sys Split-Queue 架构与生命周期
 
-- 本地 MCP 服务采用 HTTP.sys Split-Queue 模式，不依赖 ASP.NET Core：
-  - **FutariNo 担任 Controller**。主应用通过 [RPC](lockscreen-and-futarino.md) 申请和释放队列租约，连接断开时由宿主清理。队列仅授权当前用户与本包 AppContainer SID，绑定 `http://localhost:24325/omls/mcp/`。当系统派生 SID 返回空指针时，按小写包族名称的 UTF-16LE SHA-256 派生。诊断日志写入 `LocalState/McpHttpQueue/host.log`。
-  - **Worker 侧（UWP 主应用）**：仅在桌面激活且 `Settings.EnableMcpServer`（默认 `false`）开启时启动。`McpQueueServer` 通过 `HttpCreateRequestQueue(OPEN_EXISTING)` 打开队列（AppContainer 内不创建 HTTP.sys server session），经 `McpLoopbackGuard`（路由前校验回环连接、`Host` 与 `Origin`）和 `McpStreamableHttpHandler` 直接桥接至 `ModelContextProtocol.Core` 的无状态 `StreamableHttpServerTransport`（仅支持 Streamable HTTP）。
-- 锁屏激活不启动 MCP 服务。
-- 所有桌面窗口关闭时（`CloseRequested` / `Consolidated` / `Closed`）可逆停止 MCP 运行时并释放队列租约；同进程再次桌面激活时自动恢复。
+主应用的插件 HTTP 路由和 MCP 共用一个 HTTP.sys 请求队列，无需 ASP.NET Core。
+
+- FutariNo 担任 Controller。主应用通过 [RPC](lockscreen-and-futarino.md) 申请和释放队列租约，连接断开时由宿主清理。两端仅接受 `http://localhost:{port}/omls/`，默认端口为 `24325`。队列仅授权当前用户与本包 AppContainer SID。系统派生 SID 返回空指针时按小写包族名称的 UTF-16LE SHA-256 派生。诊断日志沿用 `LocalState/McpHttpQueue/host.log`。
+- UWP 主应用担任 Worker。通过 `HttpCreateRequestQueue(OPEN_EXISTING)` 打开队列，不在 AppContainer 内创建 HTTP.sys server session。所有路由在匹配前统一校验回环连接、Host 和 Origin。请求各自拥有服务作用域和取消令牌。队列访问控制不会对 HTTP 客户端进行身份认证。
+- 主应用桌面激活且至少有一个有效路由时启动监听。已加载插件的路由自动启用。`Settings.EnableMcpServer` 默认关闭，只控制内置的 `POST /omls/mcp`，它通过 `ModelContextProtocol.Core` 的无状态 `StreamableHttpServerTransport` 处理请求。禁用 MCP 会取消该路由的请求，其他路由继续使用原队列。
+- 锁屏激活、独立 Desktop 和屏保不启动 HTTP 服务。最后一个主应用桌面窗口关闭时停止服务并释放租约；同进程再次桌面激活时按需恢复。连接丢失后在重连时按当前路由重新申请。
+
+插件通过 [UWP 插件 SDK](../../OhMyLockScreen.PluginSdk/README.md#本地-http-路由) 的 `AddHttpRoute` 注册固定路径。按方法与路径匹配，忽略大小写、尾部斜杠和查询串。内置路径即使关闭也不允许插件占用，其他冲突按注册顺序保留首项。未知路径返回 404，已知路径的方法不匹配时返回 405 和 Allow。
 
 ## 工具注册与应用内 Agent
 
 UWP 主应用在同一个依赖注入容器中注册内置工具和普通插件工具。插件在初始化时调用 `AddMcpTools<T>()`，只有成功加载的插件会提交注册。工具名区分大小写，先注册者优先，内置工具不能被同名插件工具替换。工具发现不创建工具实例。每次调用有独立作用域，可注入插件服务和宿主服务。
 
-HTTP 入口、`IMcpToolService` 和 Microsoft.Extensions.AI 的 `IAgentToolProvider` 共用同一批工具及参数绑定。应用内调用不需要 HTTP.sys 或 FutariNo 队列租约。`EnableMcpServer` 仅控制外部访问。最后一个主应用桌面窗口关闭时，停止应用内发现和调用并请求取消执行中的操作。再次桌面激活时恢复。独立 Desktop 和 FutariNo 宿主不注册这两个接口。
+HTTP 入口、`IMcpToolService` 和 Microsoft.Extensions.AI 的 `IAgentToolProvider` 共用同一批工具及参数绑定。应用内调用不需要 HTTP.sys 或 FutariNo 队列租约。`EnableMcpServer` 仅控制 MCP 的外部访问。最后一个主应用桌面窗口关闭时，停止应用内发现和调用并请求取消执行中的操作。再次桌面激活时恢复。独立 Desktop 和 FutariNo 宿主不注册这两个接口。
 
 通过插件 API `1.4.0.0` 引入的工具会同时对应用内和外部客户端可见。行为注解不能代替授权检查。工具声明、发现与调用示例见 [UWP 插件 SDK](../../OhMyLockScreen.PluginSdk/README.md)。
 

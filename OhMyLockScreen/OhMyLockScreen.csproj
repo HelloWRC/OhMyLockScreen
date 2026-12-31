@@ -23,7 +23,7 @@
     <PackageReference Include="ModelContextProtocol" Version="2.4.0" />
     <PackageReference Include="Sentry.Extensions.Hosting" Version="7.1.0" />
     <PackageReference Include="Microsoft.Windows.CsWin32" Version="0.3.298" PrivateAssets="all" />
-    <AdditionalFiles Include="Services/Mcp/NativeMethods.txt;Services/Mcp/NativeMethods.json" />
+    <AdditionalFiles Include="Services/Http/NativeMethods.txt;Services/Http/NativeMethods.json" />
     <ProjectReference Include="..\OhMyLockScreen.Core\OhMyLockScreen.Core.csproj" />
     <ProjectReference Include="..\OhMyLockScreen.PluginXamlBridge\OhMyLockScreen.PluginXamlBridge.csproj" />
     <ProjectReference Include="..\OhMyLockScreen.Shared\OhMyLockScreen.Shared.csproj" />

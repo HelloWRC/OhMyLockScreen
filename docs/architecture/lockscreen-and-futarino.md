@@ -65,4 +65,4 @@ FutariNo 从主应用本次启动的启用清单中选取候选插件，独立�
 
 ## 其他服务
 
-FutariNo 按需提供[音频频谱订阅](components-and-services.md)、[本地 MCP 队列管理](mcp-and-scripting.md)和 [Wallpaper Engine 内容库扫描与暂存](wallpaper-engine-import.md)。这些服务共享 RPC 连接，各自管理资源的使用期。
+FutariNo 按需提供[音频频谱订阅](components-and-services.md)、[本地 HTTP 队列管理](mcp-and-scripting.md)和 [Wallpaper Engine 内容库扫描与暂存](wallpaper-engine-import.md)。这些服务共享 RPC 连接，各自管理资源的使用期。

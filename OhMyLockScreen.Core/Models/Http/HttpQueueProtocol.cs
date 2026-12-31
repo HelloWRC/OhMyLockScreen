@@ -1,15 +1,14 @@
-namespace OhMyLockScreen.Core.Models.Mcp;
+namespace OhMyLockScreen.Core.Models.Http;
 
-public static class McpHttpQueueProtocol
+public static class HttpQueueProtocol
 {
     public const string DiagnosticDirectoryName = "McpHttpQueue";
     public const string DiagnosticLogFileName = "host.log";
-    public const string QueueNamePrefix = "OhMyLockScreen.Mcp.";
+    public const string QueueNamePrefix = "OhMyLockScreen.Http.";
     public const string DefaultHost = "localhost";
     public const int DefaultPort = 24325;
-    public const string DefaultPath = "/omls/mcp";
-    public const string DefaultEndpointUrl = "http://localhost:24325/omls/mcp";
-    public const string DefaultUrlPrefix = "http://localhost:24325/omls/mcp/";
+    public const string DefaultPath = "/omls";
+    public static string DefaultUrlPrefix => BuildUrlPrefix(DefaultPort);
 
     public static bool IsValidRequestId(string? id)
     {
@@ -54,7 +53,7 @@ public static class McpHttpQueueProtocol
     public static bool TryValidateLoopbackUrlPrefix(string? urlPrefix, out int port)
     {
         port = 0;
-        const string prefixStart = "http://localhost:";
+        const string prefixStart = "http://" + DefaultHost + ":";
         const string prefixEnd = DefaultPath + "/";
         if (string.IsNullOrEmpty(urlPrefix) ||
             !urlPrefix.StartsWith(prefixStart, StringComparison.Ordinal) ||
@@ -87,9 +86,9 @@ public static class McpHttpQueueProtocol
     }
 }
 
-public sealed record McpHttpQueueRequest(string RequestId, string QueueName, string UrlPrefix);
+public sealed record OpenHttpQueueRequest(string RequestId, string QueueName, string UrlPrefix);
 
-public sealed record McpHttpQueueResponse(
+public sealed record OpenHttpQueueResult(
     string RequestId,
     bool Success,
     string? QueueName,

@@ -1,8 +1,8 @@
 using System.Net;
 
-namespace OhMyLockScreen.Models.Mcp;
+namespace OhMyLockScreen.Shared.Models.Http;
 
-internal sealed class McpQueueRequest
+public sealed class LocalHttpRequest
 {
     public ulong Id { get; init; }
 
@@ -18,7 +18,7 @@ internal sealed class McpQueueRequest
 
     public string QueryString { get; init; } = string.Empty;
 
-    public McpHttpHeaders Headers { get; init; } = new();
+    public LocalHttpHeaders Headers { get; init; } = new();
 
     public Stream Body { get; init; } = Stream.Null;
 

@@ -1,16 +1,17 @@
 using System.Globalization;
 using System.Net;
 using Microsoft.Extensions.Logging;
-using OhMyLockScreen.Models.Mcp;
-using OhMyLockScreen.Core.Models.Mcp;
+using OhMyLockScreen.Models.Http;
+using OhMyLockScreen.Shared.Models.Http;
+using OhMyLockScreen.Core.Models.Http;
 
-namespace OhMyLockScreen.Services.Mcp;
+namespace OhMyLockScreen.Services.Http;
 
-public sealed class McpLoopbackGuard(
-    McpServerEndpointOptions options,
-    ILogger<McpLoopbackGuard> logger)
+internal sealed class HttpLoopbackGuard(
+    LocalHttpOptions options,
+    ILogger<HttpLoopbackGuard> logger)
 {
-    internal bool TryValidate(McpHttpContext context)
+    internal bool TryValidate(LocalHttpContext context)
     {
         var request = context.Request;
         var remoteIp = request.RemoteIpAddress;
@@ -20,7 +21,7 @@ public sealed class McpLoopbackGuard(
         if (!IsLoopbackAddress(remoteIp) || !IsLoopbackAddress(localIp))
         {
             logger.LogWarning(
-                "已拦截非回环 MCP 请求：RemoteIp={RemoteIp}, LocalIp={LocalIp}, Host={Host}",
+                "已拦截非回环 HTTP 请求：RemoteIp={RemoteIp}, LocalIp={LocalIp}, Host={Host}",
                 remoteIp,
                 localIp,
                 rawHost);
@@ -31,7 +32,7 @@ public sealed class McpLoopbackGuard(
         if (!request.Headers.TryGetSingleValue("Host", out var singleHost) || !IsAllowedHost(singleHost, options))
         {
             logger.LogWarning(
-                "已拦截非法 Host 的 MCP 请求：Host={Host}, RemoteIp={RemoteIp}",
+                "已拦截非法 Host 的 HTTP 请求：Host={Host}, RemoteIp={RemoteIp}",
                 rawHost,
                 remoteIp);
             Reject(context);
@@ -42,7 +43,7 @@ public sealed class McpLoopbackGuard(
         if (!IsAllowedOrigin(originHeaders))
         {
             logger.LogWarning(
-                "已拦截非法 Origin 的 MCP 请求：Origin={Origin}, RemoteIp={RemoteIp}",
+                "已拦截非法 Origin 的 HTTP 请求：Origin={Origin}, RemoteIp={RemoteIp}",
                 string.Join(", ", originHeaders),
                 remoteIp);
             Reject(context);
@@ -52,7 +53,7 @@ public sealed class McpLoopbackGuard(
         return true;
     }
 
-    private static void Reject(McpHttpContext context)
+    private static void Reject(LocalHttpContext context)
     {
         context.Response.StatusCode = 403;
         context.Response.Headers.ContentLength = 0;
@@ -69,7 +70,7 @@ public sealed class McpLoopbackGuard(
         return IPAddress.IsLoopback(normalized);
     }
 
-    internal static bool IsAllowedHost(string? rawHost, McpServerEndpointOptions options)
+    internal static bool IsAllowedHost(string? rawHost, LocalHttpOptions options)
     {
         if (string.IsNullOrWhiteSpace(rawHost))
         {
@@ -169,7 +170,7 @@ public sealed class McpLoopbackGuard(
             }
 
             var originHost = originUri.DnsSafeHost;
-            var isLocalhost = string.Equals(originHost, McpHttpQueueProtocol.DefaultHost, StringComparison.OrdinalIgnoreCase);
+            var isLocalhost = string.Equals(originHost, HttpQueueProtocol.DefaultHost, StringComparison.OrdinalIgnoreCase);
             var isLoopbackIp = IPAddress.TryParse(originHost, out var ip) && IsLoopbackAddress(ip);
             if (!isLocalhost && !isLoopbackIp)
             {
