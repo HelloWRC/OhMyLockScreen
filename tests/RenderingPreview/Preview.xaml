@@ -14,6 +14,9 @@
     <DataTemplate x:Key="Editor">
         <Frame />
     </DataTemplate>
+    <DataTemplate x:Key="DriverSettings">
+        <Frame MaxWidth="600" Style="{StaticResource DesktopRootFrameStyle}" />
+    </DataTemplate>
     <DataTemplate x:Key="Icon">
         <ui:ViewFluentIcon Icon="Edit" />
     </DataTemplate>

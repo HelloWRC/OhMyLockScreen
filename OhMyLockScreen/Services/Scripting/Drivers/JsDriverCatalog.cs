@@ -13,6 +13,15 @@ namespace OhMyLockScreen.Services.Scripting.Drivers;
 
 internal sealed class JsDriverCatalog
 {
+    private static readonly (string Name, string Sample, string Description)[] Waves =
+    [
+        ("useSin", "(1 + Math.sin(2 * Math.PI * t)) / 2", "正弦波，默认从中点上升。"),
+        ("useCos", "(1 + Math.cos(2 * Math.PI * t)) / 2", "余弦波，默认从最大值下降。"),
+        ("useTriangle", "1 - Math.abs(2 * t - 1)", "三角波，从最小值匀速上升，再匀速回落。"),
+        ("useSawtooth", "t", "锯齿波，从最小值匀速上升，周期结束时回到起点。"),
+        ("useSquare", "t < 0.5 ? 1 : 0", "方波，前半周期取最大值，后半周期取最小值。")
+    ];
+
     private static readonly (string Declaration, string Function)[] Helpers =
     [
         ("clamp(value: number, min: number, max: number): number",
@@ -61,10 +70,16 @@ internal sealed class JsDriverCatalog
     {
         var names = new HashSet<string>(StringComparer.Ordinal)
         {
+            "useFrameTime", "useSceneTime", "useLinear",
             "useValue", "undefined", "null", "true", "false", "arguments", "eval", "NaN", "Infinity",
             "Object", "Function", "Array", "Boolean", "String", "Number", "Date", "Math", "JSON",
             "Promise", "Set", "Map", "Symbol", "Error", "TypeError", "RangeError", "globalThis", "__proto__"
         };
+        foreach (var wave in Waves)
+        {
+            names.Add(wave.Name);
+        }
+
         foreach (var helper in Helpers)
         {
             names.Add(helper.Declaration.Split('(')[0]);
@@ -142,6 +157,8 @@ internal sealed class JsDriverCatalog
             declarations.AppendLine($"declare function {helper.Declaration};");
         }
 
+        AppendAnimationDrivers(library, declarations);
+
         foreach (var source in Sources)
         {
             Describe(source.Description);
@@ -165,6 +182,62 @@ internal sealed class JsDriverCatalog
                 declarations.AppendLine($"/** {description.Replace("*/", "* /")} */");
             }
         }
+    }
+
+    private static void AppendAnimationDrivers(StringBuilder library, StringBuilder declarations)
+    {
+        declarations.AppendLine("""
+            /** 当前 Unix 毫秒时间戳，首次立即读取，随后按帧更新。 */
+            declare function useFrameTime(): () => number;
+            /** 场景已运行的毫秒数，隐藏时继续计时，不受系统时间调整影响。 */
+            declare function useSceneTime(): () => number;
+            /** 按场景运行时间匀速变化。speed 是每秒变化量，initial 是起始值，默认为 0。 */
+            declare function useLinear(speed: number, initial?: number): () => number;
+            """);
+        library.AppendLine("""
+            function useLinear(speed, initial = 0) {
+                if (!Number.isFinite(speed) || !Number.isFinite(initial)) {
+                    throw new TypeError("speed 和 initial 必须是有限数值。");
+                }
+                const elapsed = useSceneTime();
+                return () => initial + speed * (elapsed() / 1000);
+            }
+
+            (() => {
+                function wave(sample) {
+                    return (periodMs, options = {}) => {
+                        if (!Number.isFinite(periodMs) || periodMs <= 0) {
+                            throw new RangeError("periodMs 必须是大于零的有限毫秒数。");
+                        }
+                        if (options === null || typeof options !== "object" || Array.isArray(options)) {
+                            throw new TypeError("波形选项必须是对象。");
+                        }
+                        const { min = -1, max = 1, phase = 0 } = options;
+                        if (!Number.isFinite(min) || !Number.isFinite(max) || !Number.isFinite(phase)) {
+                            throw new TypeError("min、max 和 phase 必须是有限数值。");
+                        }
+                        if (min > max) {
+                            throw new RangeError("min 不能大于 max。");
+                        }
+                        const elapsed = useSceneTime();
+                        const offset = phase % 1;
+                        return () => {
+                            const cycle = (elapsed() % periodMs) / periodMs + offset;
+                            const amount = sample(cycle - Math.floor(cycle));
+                            return min * (1 - amount) + max * amount;
+                        };
+                    };
+                }
+            """);
+        foreach (var wave in Waves)
+        {
+            library.AppendLine($"    globalThis.{wave.Name} = wave(t => {wave.Sample});");
+            declarations.AppendLine($$"""
+                /** {{wave.Description}}周期以毫秒为单位。min 和 max 默认为 -1 和 1，phase 表示提前的周期比例，默认为 0。 */
+                declare function {{wave.Name}}(periodMs: number, options?: { min?: number; max?: number; phase?: number }): () => number;
+                """);
+        }
+        library.AppendLine("})();");
     }
 
     public Prepared<Script> Library

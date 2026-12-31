@@ -147,7 +147,7 @@ public sealed partial class App
             DeferredPanelCleanup? deferred = null;
             if (reopenWindow == null)
             {
-                driverPanel = await VerifyJsDriversAsync(dock, model, layer);
+                driverPanel = await VerifyJsDriversAsync(dock, model, layer, Layout);
                 await WaitUntilAsync(() => !Layout() && !Panels(), "driver panel closed");
                 Require(Subscribed(driverPanel, "_view"), "hidden driver panel retains its browser");
                 // 模拟晚于 JS 面板打开的插件，逆序释放时先卡在插件的异步依赖上。

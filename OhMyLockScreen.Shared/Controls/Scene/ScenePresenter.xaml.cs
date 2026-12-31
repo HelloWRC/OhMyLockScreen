@@ -61,7 +61,8 @@ public sealed partial class ScenePresenter : UserControl, ISceneBlobContext, IDe
         nameof(Scene), typeof(SceneSettings), typeof(ScenePresenter), new PropertyMetadata(null, OnSceneChanged));
 
     private FeatureAttacher? _featureAttacher;
-    private IDisposable? _drivers;
+    private IJsDriverAttachment? _drivers;
+    private long _driverVisibilityToken;
     private Window? _viewWindow;
     private Storyboard? _unlockReturnStoryboard;
     private Storyboard? _unlockStoryboard;
@@ -233,11 +234,15 @@ public sealed partial class ScenePresenter : UserControl, ISceneBlobContext, IDe
 
     private void OnLoading(FrameworkElement sender, object args) => EnsureDefaultRequestedTheme();
 
+    private bool IsViewVisible => DesktopVisible ?? _viewWindow?.Visible ?? true;
+    private bool CanUpdateDrivers =>
+        IsActive && IsViewVisible && Visibility == Visibility.Visible && !_backgroundSuspended && !IsDismissing;
+
     private void AttachDrivers()
     {
         _drivers?.Dispose();
         _drivers = Scene is { } scene
-            ? IAppHost.TryGetService<IJsDriverHost>()?.Attach(scene, Dispatcher)
+            ? IAppHost.TryGetService<IJsDriverHost>()?.Attach(scene, Dispatcher, CanUpdateDrivers)
             : null;
     }
 
@@ -267,6 +272,8 @@ public sealed partial class ScenePresenter : UserControl, ISceneBlobContext, IDe
 
         EnsureDefaultRequestedTheme();
         _parallaxClock = IAppHost.TryGetService<TimeProvider>() ?? TimeProvider.System;
+        _driverVisibilityToken = RegisterPropertyChangedCallback(VisibilityProperty,
+            (_, _) => _drivers?.SetVisible(CanUpdateDrivers));
         AttachDrivers();
         UpdateBlobContext();
         Bindings.Update();
@@ -289,6 +296,7 @@ public sealed partial class ScenePresenter : UserControl, ISceneBlobContext, IDe
 
     private void OnWindowVisibilityChanged(object sender, VisibilityChangedEventArgs args)
     {
+        _drivers?.SetVisible(CanUpdateDrivers);
         UpdateBackgroundAudio();
         SyncAccelerometerParallax();
     }
@@ -324,6 +332,7 @@ public sealed partial class ScenePresenter : UserControl, ISceneBlobContext, IDe
         var attacher = _featureAttacher;
         _featureAttacher = null;
         attacher?.Dispose();
+        UnregisterPropertyChangedCallback(VisibilityProperty, _driverVisibilityToken);
         _drivers?.Dispose();
         _drivers = null;
     }
@@ -331,6 +340,7 @@ public sealed partial class ScenePresenter : UserControl, ISceneBlobContext, IDe
     private Task PlayUnlockAnimationCoreAsync()
     {
         IsDismissing = true;
+        _drivers?.SetVisible(false);
         SyncAccelerometerParallax();
         CancelEntranceAnimation();
         StopVideoIdleMonitoring();

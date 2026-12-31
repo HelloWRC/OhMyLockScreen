@@ -96,8 +96,6 @@ public sealed partial class ScenePresenter : ISceneParallax3DHost
     private bool CanAnimateParallax =>
         IsActive && !_backgroundSuspended && _parallaxMultiplier == 1 && _unlockStoryboard == null;
 
-    private bool IsParallaxViewVisible => DesktopVisible ?? _viewWindow?.Visible ?? true;
-
     internal IAccelerometerService? AccelerometerServiceOverride
     {
         get;
@@ -146,7 +144,7 @@ public sealed partial class ScenePresenter : ISceneParallax3DHost
     private bool ShouldUseAccelerometerParallax =>
         CanAnimateParallax
         && !IsDismissing
-        && IsParallaxViewVisible
+        && IsViewVisible
         && HasConfiguredAttitudeParallaxStrength;
 
     private void InitializeParallax()

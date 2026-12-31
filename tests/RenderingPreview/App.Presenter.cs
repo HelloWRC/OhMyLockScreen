@@ -59,6 +59,7 @@ public sealed partial class App
             text.ClearTemporaryValue(TextComponentSettings.TextProperty);
             presenter.ClearValue(FrameworkElement.HorizontalAlignmentProperty);
             Log("Temporary text layout isolated from auto-size configuration");
+            await VerifyDriverFramesAsync(scene);
             await VerifySiblingAutoSizeAsync(scene);
             using var layer = ((ISceneParallax3DHost)scene).RegisterRotation(presenter, rotation, 100, 0);
             var mask = presenter.Decorators.Elements.OfType<StripeMaskDecorator>().Single();

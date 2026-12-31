@@ -181,6 +181,7 @@ public sealed partial class App : Application, IXamlMetadataProvider
             await VerifyCaptureAsync();
             await VerifyPresentersAsync();
             Log("Component visibility and rotation");
+            if (!reverse) await VerifyDriverFrameRateSettingsAsync();
             await VerifyEditorAsync(reverse ? () => VerifyWindowReopenAsync(mainQueue, manual) : null);
             Log("Editor panel, outline, zoom and docking");
         }

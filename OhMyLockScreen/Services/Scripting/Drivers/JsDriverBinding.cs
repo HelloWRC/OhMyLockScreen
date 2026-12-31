@@ -62,10 +62,12 @@ internal sealed class JsDriverBinding(JsDriverSession session, ManagedObject own
                 var catalog = session.Catalog;
                 _values = new JsDriverValues(_engine, catalog);
                 _engine.Execute(catalog.Library);
-                _engine.SetValue("useValue", new ClrFunction(_engine, "useValue", (_, _) => Hook(null)));
+                _engine.SetValue("useValue", new ClrFunction(_engine, "useValue", (_, _) => Hook("useValue")));
+                _engine.SetValue("useFrameTime", new ClrFunction(_engine, "useFrameTime", (_, _) => Hook("useFrameTime")));
+                _engine.SetValue("useSceneTime", new ClrFunction(_engine, "useSceneTime", (_, _) => Hook("useSceneTime")));
                 foreach (var source in catalog.Sources)
                 {
-                    _engine.SetValue(source.Name, new ClrFunction(_engine, source.Name, (_, _) => Hook(source)));
+                    _engine.SetValue(source.Name, new ClrFunction(_engine, source.Name, (_, _) => Hook(source.Name, source)));
                 }
                 foreach (var transform in catalog.Transforms)
                 {
@@ -90,28 +92,36 @@ internal sealed class JsDriverBinding(JsDriverSession session, ManagedObject own
         }
     }
 
-    private JsValue Hook(JsDriverSourceRegistration? source)
+    private JsValue Hook(string name, JsDriverSourceRegistration? source = null)
     {
         if (!_initializing)
         {
             throw new InvalidOperationException("请在脚本初始化时声明 use 函数。");
         }
 
-        var name = source?.Name ?? "useValue";
         if (_readers.TryGetValue(name, out var existing))
         {
             return existing;
         }
 
-        JsDriverSession.Input? input = null;
-        if (source == null)
+        Func<JsValue> read;
+        if (source != null)
+        {
+            var input = session.Connect(source, this);
+            _inputs.Add(input);
+            read = () => _values!.ToScript(input.Read());
+        }
+        else if (name == "useValue")
         {
             UsesBaseValue = true;
+            read = () => _values!.ToScript(property.GetBaseValue(owner));
         }
         else
         {
-            input = session.Connect(source, this);
-            _inputs.Add(input);
+            session.Animate(this);
+            read = name == "useSceneTime"
+                ? () => session.SceneMilliseconds
+                : () => (double)session.UnixMilliseconds;
         }
 
         long lastRead = -1;
@@ -123,7 +133,7 @@ internal sealed class JsDriverBinding(JsDriverSession session, ManagedObject own
                 return snapshot!;
             }
 
-            snapshot = _values!.ToScript(input == null ? property.GetBaseValue(owner) : input.Read());
+            snapshot = read();
             lastRead = _evaluation;
             return snapshot;
         });
@@ -212,6 +222,7 @@ internal sealed class JsDriverBinding(JsDriverSession session, ManagedObject own
             session.ReleaseProgram(definition.Script);
         }
 
+        session.Detach(this);
         _engine?.Dispose();
         _engine = null;
         _values = null;

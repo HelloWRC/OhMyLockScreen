@@ -86,5 +86,10 @@ public sealed class JsDriverTypeAttribute : Attribute;
 
 internal interface IJsDriverHost
 {
-    IDisposable Attach(SceneSettings scene, CoreDispatcher dispatcher);
+    IJsDriverAttachment Attach(SceneSettings scene, CoreDispatcher dispatcher, bool visible = true);
+}
+
+internal interface IJsDriverAttachment : IDisposable
+{
+    void SetVisible(bool visible);
 }

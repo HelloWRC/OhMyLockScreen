@@ -13,6 +13,13 @@ public enum VideoIdlePauseMode
     Never
 }
 
+public enum JsDriverFrameRate
+{
+    FollowRefreshRate,
+    Fps60,
+    Fps30
+}
+
 /// <summary>应用设置。在此添加使用 SetProperty 通知变更的持久化属性。</summary>
 public partial class Settings : ObservableObject
 {
@@ -26,6 +33,10 @@ public partial class Settings : ObservableObject
     private bool _compatibilityUnlockMode;
     [ObservableProperty]
     private bool _enableMicaBackdrop = true;
+    [ObservableProperty]
+    private JsDriverFrameRate _jsDriverFrameRatePluggedIn = JsDriverFrameRate.FollowRefreshRate;
+    [ObservableProperty]
+    private JsDriverFrameRate _jsDriverFrameRateOnBattery = JsDriverFrameRate.Fps30;
     [ObservableProperty]
     private VideoIdlePauseMode _videoIdlePauseMode = VideoIdlePauseMode.OnBattery;
 

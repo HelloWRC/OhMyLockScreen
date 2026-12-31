@@ -404,6 +404,7 @@ public sealed partial class ScenePresenter
     {
         if (DesktopVisible == visible) return;
         DesktopVisible = visible;
+        _drivers?.SetVisible(CanUpdateDrivers);
         UpdateBackgroundAudio();
         SyncAccelerometerParallax();
         DesktopVisibilityChanged?.Invoke(this, EventArgs.Empty);
@@ -521,6 +522,7 @@ public sealed partial class ScenePresenter
         }
 
         _backgroundSuspended = true;
+        _drivers?.SetVisible(false);
         SyncAccelerometerParallax();
         ResetParallaxMotion();
         _resumeBackground = _backgroundPath != null && !_backgroundEnded;
@@ -538,6 +540,7 @@ public sealed partial class ScenePresenter
         DispatchBackground(() =>
         {
             _backgroundSuspended = false;
+            _drivers?.SetVisible(CanUpdateDrivers);
             SyncAccelerometerParallax();
             UpdateParallaxTarget();
             if (_backgroundEnded)

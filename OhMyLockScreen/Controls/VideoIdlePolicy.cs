@@ -1,10 +1,10 @@
 using System.Reactive.Linq;
 using DynamicData.Binding;
+using OhMyLockScreen.Core;
 using OhMyLockScreen.Models;
 using OhMyLockScreen.Services;
-using OhMyLockScreen.Core;
+using OhMyLockScreen.Services.SystemStatus;
 using OhMyLockScreen.Shared.Abstractions.Services.SystemStatus;
-using OhMyLockScreen.Shared.Models.SystemStatus;
 
 namespace OhMyLockScreen.Controls;
 
@@ -25,26 +25,10 @@ internal static class VideoIdlePolicy
         var enabled = Observable.Switch(modes.Select(mode => mode switch
         {
             VideoIdlePauseMode.Always => Observable.Return(true),
-            VideoIdlePauseMode.OnBattery when status != null => ObserveBattery(status),
+            VideoIdlePauseMode.OnBattery when status != null => status.ObserveOnBattery(),
             _ => Observable.Return(false)
         }));
         return enabled.CombineLatest(minutes, (active, value) => active ? TimeSpan.FromMinutes(value) : (TimeSpan?)null)
             .DistinctUntilChanged();
     }
-
-    private static IObservable<bool> ObserveBattery(ISystemStatusService status) =>
-        Observable.Using(() => status.Acquire(SystemStatusKind.Battery), _ =>
-            Observable.FromEventPattern<SystemStatusChangedEventArgs>(
-                    handler => status.Changed += handler,
-                    handler => status.Changed -= handler)
-                .Where(change => change.EventArgs.Kind == SystemStatusKind.Battery)
-                .Select(_ => IsOnBattery(status))
-                .StartWith(IsOnBattery(status)));
-
-    private static bool IsOnBattery(ISystemStatusService status) =>
-        status.GetState(SystemStatusKind.Battery) is
-        {
-            Availability: SystemStatusAvailability.Available,
-            IsPluggedIn: false
-        };
 }

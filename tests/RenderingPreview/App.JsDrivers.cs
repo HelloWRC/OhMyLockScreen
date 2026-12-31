@@ -1,22 +1,28 @@
 using System.Reflection;
 using System.Text.Json;
 using CommunityToolkit.WinUI;
+using CommunityToolkit.WinUI.Controls;
 using FluentIcons.Common;
 using Microsoft.Web.WebView2.Core;
 using OhMyLockScreen.Controls.Components;
 using OhMyLockScreen.Controls.Editor;
+using OhMyLockScreen.Core;
+using OhMyLockScreen.Models;
 using OhMyLockScreen.Models.Editor;
 using OhMyLockScreen.Models.Features.Appearance;
 using OhMyLockScreen.Models.Features.Layout;
 using OhMyLockScreen.Models.Scene;
+using OhMyLockScreen.Services;
 using OhMyLockScreen.Services.Features.Appearance;
 using OhMyLockScreen.Shared.Controls.Editing;
+using OhMyLockScreen.Shared.Controls.Scene;
 using OhMyLockScreen.Shared.Controls.UI;
 using OhMyLockScreen.Shared.Models.FeatureHost;
 using OhMyLockScreen.Shared.Models.Scene;
 using OhMyLockScreen.Shared.Models.Scripting;
 using OhMyLockScreen.ViewModels;
 using OhMyLockScreen.Views.Editor;
+using OhMyLockScreen.Views.SettingsPages;
 using Windows.Storage;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Automation.Peers;
@@ -28,6 +34,135 @@ namespace RenderingPreview;
 
 public sealed partial class App
 {
+    private static async Task VerifyDriverFrameRateSettingsAsync()
+    {
+        var window = Window.Current;
+        var previous = window.Content;
+        var settings = IAppHost.GetRequiredService<SettingsService>().Settings;
+        var pluggedIn = settings.JsDriverFrameRatePluggedIn;
+        var battery = settings.JsDriverFrameRateOnBattery;
+        try
+        {
+            var frame = LoadTemplate<Frame>("DriverSettings");
+            window.Content = frame;
+            Require(frame.Navigate(typeof(GeneralSettingsPage)), "open general settings");
+            var page = (GeneralSettingsPage)frame.Content;
+            await WaitUntilAsync(() => page.IsLoaded, "general settings loaded");
+            var group = page.FindDescendants().OfType<SettingsExpander>().Single(item => item.Header as string == "驱动器动画帧率");
+            group.IsExpanded = true;
+            group.StartBringIntoView();
+            var choices = group.Items.Cast<SettingsCard>().Select(card => (ComboBox)card.Content).ToArray();
+            await WaitUntilAsync(() => choices.All(box => box.IsLoaded && box.ActualWidth > 0), "frame rate choices visible");
+            Require(choices is [{ SelectedIndex: 0 }, { SelectedIndex: 2 }] && choices.All(box => box.Items.Count == 3),
+                "default frame rates and three choices per power source");
+            await CapturePanelAsync(frame, "driver-frame-rate.png");
+            choices[0].SelectedIndex = 1;
+            Require(settings.JsDriverFrameRatePluggedIn == JsDriverFrameRate.Fps60 &&
+                settings.JsDriverFrameRateOnBattery == JsDriverFrameRate.Fps30, "plugged-in rate is independent");
+            choices[1].SelectedIndex = 0;
+            Require(settings.JsDriverFrameRatePluggedIn == JsDriverFrameRate.Fps60 &&
+                settings.JsDriverFrameRateOnBattery == JsDriverFrameRate.FollowRefreshRate, "battery rate is independent");
+            Log("Driver frame rate controls: independent selections and correct defaults");
+        }
+        finally
+        {
+            settings.JsDriverFrameRatePluggedIn = pluggedIn;
+            settings.JsDriverFrameRateOnBattery = battery;
+            window.Content = previous;
+        }
+    }
+
+    private static async Task VerifyDriverFramesAsync(ScenePresenter scene)
+    {
+        var settings = IAppHost.GetRequiredService<SettingsService>().Settings;
+        var pluggedIn = settings.JsDriverFrameRatePluggedIn;
+        var battery = settings.JsDriverFrameRateOnBattery;
+        var text = new TextComponentSettings { Text = "0" };
+        var opacity = new OpacityFeatureSettings();
+        text.SetJsDriver(TextComponentSettings.TextProperty, new JsDriverDefinition
+        {
+            Script = """
+                const now = useFrameTime();
+                const elapsed = useSceneTime();
+                const angle = useLinear(90);
+                const value = useValue();
+                let count = 0;
+                return () => JSON.stringify([++count, now(), elapsed(), angle(), Number(value())]);
+                """
+        });
+        opacity.SetJsDriver(OpacityFeatureSettings.OpacityProperty, new JsDriverDefinition
+        {
+            Script = "return useSin(2000, { min: 0.2, max: 1, phase: 0.25 });"
+        });
+        var component = new ComponentSettings
+        {
+            Id = TextComponent.Id,
+            Settings = text,
+            Features = [new FeatureInfo { Id = OpacityFeature.Id, Settings = opacity }]
+        };
+        var layer = new LayerSettings { Children = [component] };
+        var layers = scene.Scene!.Layers;
+        try
+        {
+            settings.JsDriverFrameRatePluggedIn = settings.JsDriverFrameRateOnBattery = JsDriverFrameRate.Fps30;
+            layers.Add(layer);
+            ComponentPresenter? FindPresenter() => scene.FindDescendants().OfType<ComponentPresenter>()
+                .FirstOrDefault(item => ReferenceEquals(item.Settings, component));
+            await WaitUntilAsync(() => FindPresenter()?.Content is TextComponent { IsLoaded: true }, "animated text loaded");
+            var presenter = FindPresenter()!;
+            var label = (TextBlock)((TextComponent)presenter.Content).TextElement;
+            var decorator = presenter.Decorators.Elements.OfType<OpacityDecorator>().Single();
+            var initial = text.Text;
+            text.Text = "1";
+            text.Text = "2";
+            text.Text = "3";
+            Require(text.Text == initial, "base edits queue until the next animation frame");
+            await WaitUntilAsync(() => label.Text != initial && label.Text.StartsWith('['), "rendered frame after base edits");
+            await MeasureAsync(30);
+            settings.JsDriverFrameRatePluggedIn = settings.JsDriverFrameRateOnBattery = JsDriverFrameRate.Fps60;
+            await MeasureAsync(60);
+            scene.Visibility = Visibility.Collapsed;
+            var hidden = Read();
+            await Task.Delay(200);
+            Require(Read().Count == hidden.Count, "hidden scene stopped submitting frames");
+            scene.Visibility = Visibility.Visible;
+            await WaitUntilAsync(() => Read().Count > hidden.Count, "resumed animation");
+            Require(Read().Milliseconds - hidden.Milliseconds >= 180, "hidden time contributed to the animation");
+            Log("Hidden driver paused submissions and resumed at the current scene time");
+
+            (double Count, double Unix, double Milliseconds, double Angle) Read()
+            {
+                var data = JsonSerializer.Deserialize<double[]>(label.Text)!;
+                Require(data[4] == 3 && label.Text == text.Text, "rendered text used the latest base value");
+                Require(Math.Abs(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - data[1]) < 2000 && data[2] >= 0,
+                    "frame time is a current Unix timestamp and scene time is nonnegative");
+                var expected = 0.6 + 0.4 * Math.Cos(Math.Tau * data[2] / 2000);
+                Require(decorator.OpacitySpec is { } spec && Math.Abs(spec.Opacity - expected) < 0.002,
+                    "rendered opacity and text share one scene clock");
+                return (data[0], data[1], data[2], data[3]);
+            }
+
+            async Task MeasureAsync(int limit)
+            {
+                var start = Read();
+                await Task.Delay(500);
+                var end = Read();
+                var frames = end.Count - start.Count;
+                var ms = end.Milliseconds - start.Milliseconds;
+                Log($"Driver frames at {limit} fps: {frames} updates in {ms:F1} ms");
+                Require(frames >= 2 && frames <= Math.Ceiling(ms * limit / 1000) + 1, "live driver frame limit");
+                Require(Math.Abs(end.Unix - start.Unix - ms) < 50 && Math.Abs(end.Angle - start.Angle - 0.09 * ms) < 0.1,
+                    "animation speed is independent of frame rate");
+            }
+        }
+        finally
+        {
+            layers.Remove(layer);
+            settings.JsDriverFrameRatePluggedIn = pluggedIn;
+            settings.JsDriverFrameRateOnBattery = battery;
+        }
+    }
+
     private static async Task VerifyDriverCompletionsAsync(WebView2 browser, EditorDockPane pane)
     {
         await browser.ExecuteScriptAsync("""
@@ -78,7 +213,8 @@ public sealed partial class App
         }
     }
 
-    private static async Task<JsDriverPanel> VerifyJsDriversAsync(EditorDockHost dock, SceneEditorViewModel model, LayerSettings layer)
+    private static async Task<JsDriverPanel> VerifyJsDriversAsync(EditorDockHost dock, SceneEditorViewModel model,
+        LayerSettings layer, Func<bool> isLayoutAnimating)
     {
         var opacity = new OpacityFeatureSettings { Opacity = 0.8 };
         var component = new ComponentSettings
@@ -114,6 +250,8 @@ public sealed partial class App
             await WaitUntilAsync(() => opacity.HasTemporaryValues && actions.IsChecked == true, "passthrough enabled");
             Require(opacity.GetJsDriver(OpacityFeatureSettings.OpacityProperty)?.Script == JsDriverDefinition.DefaultScript,
                 "default script");
+            // 展开底部面板的最后一帧会写回列宽，等它完成再验证最窄布局。
+            await WaitUntilAsync(() => bottom.Item?.Id == JsDriverPanel.PanelId && !isLayoutAnimating(), "driver dock settled");
             await CapturePanelAsync(right, "driver-inspector.png");
             column.Width = new GridLength(EditorDockLayout.MinimumWidth + 2 * EditorDockGeometry.Gutter);
             await WaitUntilAsync(() => Math.Abs(right.ActualWidth - EditorDockLayout.MinimumWidth) < 1,
@@ -148,7 +286,14 @@ public sealed partial class App
                         const worker = await monaco.languages.typescript.getJavaScriptWorker();
                         const language = await worker(model.uri);
                         const file = model.uri.toString();
-                        const info = await language.getQuickInfoAtPosition(file, model.getValue().indexOf("useValue") + 3);
+                        const position = model.getValue().indexOf("useValue") + 3;
+                        const completions = await language.getCompletionsAtPosition(file, position, {});
+                        const names = new Set(completions.entries.map(entry => entry.name));
+                        for (const name of ["useFrameTime", "useSceneTime", "useLinear", "useSin", "useCos",
+                                            "useTriangle", "useSawtooth", "useSquare"]) {
+                            if (!names.has(name)) throw new Error("Missing completion: " + name);
+                        }
+                        const info = await language.getQuickInfoAtPosition(file, position);
                         window.typeHint = info?.displayParts.map(p => p.text).join("") || "missing";
                     })().catch(e => window.typeHint = String(e));
                     """);

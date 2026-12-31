@@ -1,4 +1,3 @@
-using System.Reactive.Disposables;
 using System.Runtime.CompilerServices;
 using Acornima.Ast;
 using Jint;
@@ -17,38 +16,70 @@ namespace OhMyLockScreen.Services.Scripting.Drivers;
 internal sealed class JsDriverHost(IServiceProvider services) : IJsDriverHost
 {
     private readonly ConditionalWeakTable<SceneSettings, JsDriverSession> _sessions = new();
+    private readonly ConditionalWeakTable<CoreDispatcher, JsDriverFrameClock> _clocks = new();
 
-    public IDisposable Attach(SceneSettings scene, CoreDispatcher dispatcher)
+    public IJsDriverAttachment Attach(SceneSettings scene, CoreDispatcher dispatcher, bool visible = true)
     {
         // 同一编辑场景的多个呈现器共用覆盖值和订阅。不同视图使用各自的场景快照。
-        var session = _sessions.GetValue(scene, _ => new JsDriverSession(services, dispatcher));
-        session.Acquire(scene);
-        return Disposable.Create(() =>
+        var session = _sessions.GetValue(scene, _ => new JsDriverSession(services, dispatcher,
+            _clocks.GetValue(dispatcher, _ => new JsDriverFrameClock(services))));
+        session.Acquire(scene, visible);
+        return new Attachment(this, scene, session, visible);
+    }
+
+    private sealed class Attachment(JsDriverHost host, SceneSettings scene, JsDriverSession session, bool visible)
+        : IJsDriverAttachment
+    {
+        private bool _disposed;
+
+        public void SetVisible(bool value)
         {
+            if (_disposed || visible == value) return;
+            visible = value;
+            session.ChangeVisibility(value);
+        }
+
+        public void Dispose()
+        {
+            if (_disposed) return;
+            _disposed = true;
+            if (visible) session.ChangeVisibility(false);
             if (session.Release())
             {
-                _sessions.Remove(scene);
+                host._sessions.Remove(scene);
             }
-        });
+        }
     }
 }
 
-internal sealed class JsDriverSession(IServiceProvider services, CoreDispatcher dispatcher)
+internal sealed class JsDriverSession(IServiceProvider services, CoreDispatcher dispatcher, JsDriverFrameClock clock)
 {
     private readonly Dictionary<ManagedObject, Dictionary<ManagedProperty, JsDriverBinding>> _active =
         new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<JsDriverSourceRegistration, Input> _inputs = [];
     private readonly Dictionary<string, (Prepared<Script> Script, int Users)> _programs = new(StringComparer.Ordinal);
     private readonly Lock _gate = new();
+    private readonly long _start = clock.Time.GetTimestamp();
+    private readonly HashSet<JsDriverBinding> _continuous = [];
     private HashSet<JsDriverBinding> _pending = [];
     private HashSet<JsDriverBinding> _draining = [];
     private ObservableSettingsGraph? _graph;
     private int _leases;
+    private int _visiblePresenters;
     private bool _disposed;
     private bool _queued;
     private long _cycle;
 
     public JsDriverCatalog Catalog => field ??= services.GetRequiredService<JsDriverCatalog>();
+    public double SceneMilliseconds { get; private set; }
+    public long UnixMilliseconds { get; private set; }
+
+    private void BeginCycle(long timestamp, long unixMilliseconds)
+    {
+        _cycle++;
+        SceneMilliseconds = clock.Time.GetElapsedTime(_start, timestamp).TotalMilliseconds;
+        UnixMilliseconds = unixMilliseconds;
+    }
 
     public Prepared<Script> AcquireProgram(string text)
     {
@@ -76,12 +107,24 @@ internal sealed class JsDriverSession(IServiceProvider services, CoreDispatcher 
         }
     }
 
-    public void Acquire(SceneSettings scene)
+    public void Acquire(SceneSettings scene, bool visible)
     {
+        if (visible) ChangeVisibility(true);
         if (++_leases == 1)
         {
             _graph = new ObservableSettingsGraph(scene, OnChange, null, OnStructureChanged);
         }
+    }
+
+    public void ChangeVisibility(bool visible)
+    {
+        lock (_gate)
+        {
+            var wasVisible = _visiblePresenters > 0;
+            _visiblePresenters += visible ? 1 : -1;
+            if (wasVisible == (_visiblePresenters > 0)) return;
+        }
+        UpdateFrameRequest();
     }
 
     public bool Release()
@@ -111,7 +154,7 @@ internal sealed class JsDriverSession(IServiceProvider services, CoreDispatcher 
 
     private void OnStructureChanged(IReadOnlySet<object> objects)
     {
-        _cycle++;
+        BeginCycle(clock.Time.GetTimestamp(), clock.Time.GetUtcNow().ToUnixTimeMilliseconds());
         foreach (var owner in _active.Keys.ToArray())
         {
             if (objects.Contains(owner))
@@ -145,7 +188,7 @@ internal sealed class JsDriverSession(IServiceProvider services, CoreDispatcher 
 
         if (property == nameof(ManagedObject.JsDrivers))
         {
-            _cycle++;
+            BeginCycle(clock.Time.GetTimestamp(), clock.Time.GetUtcNow().ToUnixTimeMilliseconds());
             Synchronize(owner);
             return;
         }
@@ -215,31 +258,39 @@ internal sealed class JsDriverSession(IServiceProvider services, CoreDispatcher 
         return input;
     }
 
+    public void Animate(JsDriverBinding binding)
+    {
+        if (_continuous.Add(binding) && _continuous.Count == 1)
+        {
+            UpdateFrameRequest();
+        }
+    }
+
+    public void Detach(JsDriverBinding binding)
+    {
+        _continuous.Remove(binding);
+        lock (_gate)
+        {
+            _pending.Remove(binding);
+        }
+        UpdateFrameRequest();
+    }
+
     private void Invalidate(JsDriverBinding binding)
     {
         lock (_gate)
         {
-            if (_disposed)
-            {
-                return;
-            }
-
+            if (_disposed) return;
             _pending.Add(binding);
-            if (_queued)
-            {
-                return;
-            }
-
-            _queued = true;
         }
-        _ = DispatchAsync();
+        UpdateFrameRequest();
     }
 
     private async Task DispatchAsync()
     {
         try
         {
-            if (await dispatcher.TryRunAsync(CoreDispatcherPriority.Normal, Drain))
+            if (await dispatcher.TryRunAsync(CoreDispatcherPriority.Normal, UpdateFrameRequest))
             {
                 return;
             }
@@ -257,26 +308,55 @@ internal sealed class JsDriverSession(IServiceProvider services, CoreDispatcher 
         }
     }
 
-    private void Drain()
+    private void UpdateFrameRequest()
+    {
+        bool request;
+        lock (_gate)
+        {
+            request = !_disposed && _visiblePresenters > 0 && (_continuous.Count > 0 || _pending.Count > 0);
+            _queued = request;
+        }
+
+        if (request)
+        {
+            clock.Request(this);
+        }
+        else
+        {
+            // 只使用 useValue() 的脚本没有外部输入，连续编辑时仍应复用供电订阅。
+            clock.Cancel(this, releasePolicy: _disposed || _visiblePresenters == 0 || _programs.Count == 0);
+        }
+    }
+
+    public void PrepareFrame()
     {
         lock (_gate)
         {
-            if (_disposed)
-            {
-                return;
-            }
-
-            _queued = false;
             (_pending, _draining) = (_draining, _pending);
         }
+        _draining.UnionWith(_continuous);
+    }
 
-        _cycle++;
-        foreach (var binding in _draining)
+    public void Submit(long timestamp, long unixMilliseconds)
+    {
+        if (!_disposed && _visiblePresenters > 0)
         {
-            binding.Evaluate();
+            BeginCycle(timestamp, unixMilliseconds);
+            foreach (var binding in _draining)
+            {
+                binding.Evaluate();
+            }
+        }
+        else if (!_disposed)
+        {
+            lock (_gate)
+            {
+                _pending.UnionWith(_draining);
+            }
         }
 
         _draining.Clear();
+        UpdateFrameRequest();
     }
 
     private void ReleaseInput(JsDriverSourceRegistration source, IDisposable subscription)
@@ -352,7 +432,7 @@ internal sealed class JsDriverSession(IServiceProvider services, CoreDispatcher 
                 }
 
                 _session._pending.UnionWith(_consumers);
-                if (_session._queued)
+                if (_session._queued || _session._visiblePresenters == 0)
                 {
                     return;
                 }

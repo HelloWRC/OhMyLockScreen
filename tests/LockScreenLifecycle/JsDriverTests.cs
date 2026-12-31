@@ -70,7 +70,7 @@ internal partial class ExtendedDriverSettings : ManagedObject, IComponentSetting
     public Dictionary<string, JsonElement> Extra { get; set; } = [];
 }
 
-internal static class JsDriverTests
+internal static partial class JsDriverTests
 {
     private static readonly ManagedProperty<double> Spacing = LayerSettings.SpacingProperty;
     private const string PulseScript = "const pulse = usePulse();\nreturn () => pulse() * 0.3;";
@@ -83,6 +83,11 @@ internal static class JsDriverTests
         run("JS drivers round-trip through settings interfaces and partial script patches", JsDriverSerializationTests.RoundTrip);
         run("JS drivers opt into base changes and use the existing temporary slot", TemporaryValues);
         run("JS hooks share one subscription and one sample per evaluation batch", Notifications);
+        run("Time sources and animation functions sample one scene clock", TimeFunctions);
+        run("Animation arguments are validated and editor declarations match built-ins", InvalidFunctions);
+        run("Frame limits follow display cadence and live power and settings changes", FrameLimits);
+        run("Driver notifications keep the latest sample, avoid empty frames and pause when hidden", FrameBatches);
+        run("Driver edits and notifications during a frame wait for the next batch", NextFrame);
         run("JS drivers survive graph edits and release old scenes, properties and queued callbacks", Lifecycle);
         run("Volume, mute, battery, network, media, spectrum and clock reuse application services", BuiltIns);
         run("A reserved JS constructor name does not disable other drivers", InvalidConverterRegistration);
@@ -179,7 +184,15 @@ internal static class JsDriverTests
             _provider = services.BuildServiceProvider();
         }
 
-        public IDisposable Attach() => _provider.GetRequiredService<IJsDriverHost>().Attach(Scene, Dispatcher);
+        public IJsDriverAttachment Attach(bool visible = true, SceneSettings? scene = null) =>
+            _provider.GetRequiredService<IJsDriverHost>().Attach(scene ?? Scene, Dispatcher, visible);
+
+        public void RenderFrame()
+        {
+            Dispatcher.Drain();
+            CompositionTarget.RenderFrame();
+        }
+
         public void Dispose() => _provider.Dispose();
     }
 
@@ -229,7 +242,7 @@ internal static class JsDriverTests
             Enabled = false
         });
         f.Source.Publish(0.8);
-        f.Dispatcher.Drain();
+        f.RenderFrame();
         Check(opacity.Opacity == 0.24 && saves == 2, $"Driver write saved or did not run: {opacity.GetJsDriverError(key)}, saves {saves}");
         var serialized = JsonSerializer.SerializeToElement(f.Layer, McpJsonOptionsFactory.GetOptions());
         var settings = serialized.GetProperty("Features")[0].GetProperty("Settings");
@@ -294,7 +307,7 @@ internal static class JsDriverTests
         layer.SetJsDriver(Spacing, Script("const p = usePulse(), v = useValue(); return () => p() * v();"));
         Check(layer.Spacing == 0.3 && changes.SequenceEqual([0.3]), "A script edit flashed the base or read the old override.");
         layer.Spacing = 0.2;
-        f.Dispatcher.Drain();
+        f.RenderFrame();
         Check(layer.Spacing == 0.1, "Explicit dependency on a base edit did not update.");
         layer.SetJsDriver(Spacing, new JsDriverDefinition());
         layer.Spacing = 7;
@@ -331,7 +344,7 @@ internal static class JsDriverTests
             f.Layer.GetJsDriverError(Spacing) ?? "Duplicate reads or closure initialization.");
         Task.Run(() => Parallel.For(0, 400, _ => f.Source.Publish(0.25))).Wait();
         Check(f.Dispatcher.PendingCallbacks == 1 && f.Layer.Spacing == 1.5, "Notifications escaped the view dispatcher.");
-        f.Dispatcher.Drain();
+        f.RenderFrame();
         Check(f.Source.Reads == 2 && f.Layer.Spacing == 2.25 && other.Spacing == 2.25,
             "Burst did not coalesce or two instances shared closure state.");
         first.Dispose();
@@ -352,7 +365,7 @@ internal static class JsDriverTests
         Check(model.Opacity == 0.15, "Added child was ignored.");
         f.Source.Publish(1);
         feature.Settings = new OpacityFeatureSettings();
-        f.Dispatcher.Drain();
+        f.RenderFrame();
         Check(!model.HasTemporaryValues && f.Source.Subscribers == 0, "Detached child was updated by a late event.");
         feature.Settings = model;
         f.Layer.Features.Clear();
@@ -362,6 +375,7 @@ internal static class JsDriverTests
     private sealed class Status : ISystemStatusService
     {
         private readonly Dictionary<SystemStatusKind, SystemStatusSnapshot> _values = [];
+        public int Acquisitions { get; private set; }
         public event EventHandler<SystemStatusChangedEventArgs>? Changed;
         public int Leases
         {
@@ -377,6 +391,7 @@ internal static class JsDriverTests
 
         public IDisposable Acquire(SystemStatusKind kind)
         {
+            Acquisitions++;
             Leases++;
             return Disposable.Create(() => Leases--);
         }
@@ -400,7 +415,16 @@ internal static class JsDriverTests
     private sealed class DriverClock : TimeProvider
     {
         public DateTimeOffset Now { get; set; } = DateTimeOffset.UtcNow;
+        private long _timestamp;
+        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+        public override long GetTimestamp() => _timestamp;
         public override DateTimeOffset GetUtcNow() => Now;
+
+        public void Advance(TimeSpan elapsed)
+        {
+            _timestamp += elapsed.Ticks;
+            Now += elapsed;
+        }
     }
 
     private sealed class Spectrum : IAudioSpectrumService
@@ -461,12 +485,12 @@ internal static class JsDriverTests
         layer.SetJsDriver(Spacing, Script("const v = useVolume(), m = useMuted(); return () => m() ? 0 : v() * 0.3;"));
         Check(layer.Spacing == 0.15, layer.GetJsDriverError(Spacing) ?? "Volume not normalized.");
         system.Publish(SystemStatusKind.Volume, new SystemStatusSnapshot { Percent = 50, IsMuted = true });
-        f.Dispatcher.Drain();
+        f.RenderFrame();
         Check(layer.Spacing == 0, "Mute notification missing.");
 
         layer.SetJsDriver(Spacing, Script("const b = useBattery(), c = useCharging(); return () => c() ? b() : 0;"));
         system.Publish(SystemStatusKind.Battery, new SystemStatusSnapshot { Percent = 70, IsCharging = true });
-        f.Dispatcher.Drain();
+        f.RenderFrame();
         Check(layer.Spacing == 0.7, "Battery or charging notification missing.");
         var name = LayerSettings.NameProperty;
         layer.SetJsDriver(name, Script("""
@@ -475,21 +499,21 @@ internal static class JsDriverTests
             """));
         system.Publish(SystemStatusKind.Network, new SystemStatusSnapshot { NetworkKind = SystemNetworkKind.WiFi, NetworkName = "Office" });
         media.Publish(new MediaState { HasSession = true, Title = "Song" });
-        f.Dispatcher.Drain();
+        f.RenderFrame();
         Check(layer.Name == "WiFi Office Song", layer.GetJsDriverError(name) ?? layer.Name);
         layer.SetJsDriver(Spacing, Script("const s = useSpectrum(); return () => s().length === 64 ? s()[0] : -1;"));
         Check(layer.Spacing == 0 && spectrum.Leases == 1, "No initial silence.");
         clock.Now += TimeSpan.FromMilliseconds(33);
         spectrum.Publish(clock.Now);
-        f.Dispatcher.Drain();
+        f.RenderFrame();
         Check(layer.Spacing > 0, layer.GetJsDriverError(Spacing) ?? "No spectrum.");
         clock.Now += TimeSpan.FromMilliseconds(33);
         spectrum.Disconnect();
-        f.Dispatcher.Drain();
+        f.RenderFrame();
         Check(layer.Spacing == 0 && spectrum.Leases == 1, "A single disconnect notification left residual spectrum levels.");
         clock.Now += TimeSpan.FromMilliseconds(33);
         spectrum.Publish(clock.Now);
-        f.Dispatcher.Drain();
+        f.RenderFrame();
         Check(layer.Spacing > 0, "Spectrum did not resume after reconnecting.");
         layer.SetJsDriver(Spacing, Script("const t = useTime(); return () => new Date(t()).getTime();"));
         Check(layer.Spacing == clock.Now.ToUnixTimeMilliseconds() && spectrum.Leases == 0,
@@ -697,7 +721,7 @@ internal static class JsDriverTests
         void Frame(int i)
         {
             f.Source.Publish(i % 2);
-            f.Dispatcher.Drain();
+            f.RenderFrame();
         }
     }
 }
