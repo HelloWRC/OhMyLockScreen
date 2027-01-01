@@ -163,16 +163,7 @@ public class ConfigureFileHelper
                 stream.Flush(flushToDisk: true);
             }
 
-            // 落盘后才替换，避免应用挂起或磁盘写满导致配置被截断。
-            if (File.Exists(path))
-            {
-                // AppContainer 不一定能合并文件元数据，默认 Replace 在 LocalState 会返回 E_INVALIDARG。
-                File.Replace(temporary, path, null, ignoreMetadataErrors: true);
-            }
-            else
-            {
-                File.Move(temporary, path);
-            }
+            ReplaceSnapshot(temporary, path);
         }
         catch
         {
@@ -185,6 +176,20 @@ public class ConfigureFileHelper
                 Logger?.LogWarning(error, "无法清理临时配置文件");
             }
             throw;
+        }
+    }
+
+    // 即使读取方以 FileShare.Delete 打开旧快照，覆盖式移动仍可能被 Windows 拒绝。
+    internal static void ReplaceSnapshot(string temporary, string path)
+    {
+        if (File.Exists(path))
+        {
+            // AppContainer 不一定能合并文件元数据，默认 Replace 在 LocalState 会返回 E_INVALIDARG。
+            File.Replace(temporary, path, null, ignoreMetadataErrors: true);
+        }
+        else
+        {
+            File.Move(temporary, path);
         }
     }
 

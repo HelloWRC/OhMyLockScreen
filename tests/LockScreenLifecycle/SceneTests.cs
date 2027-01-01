@@ -2149,6 +2149,27 @@ internal static class SceneTests
             Throws<System.Text.Json.JsonException>(() => fixture.Service.Load(id));
             Check(File.ReadAllText(path) == "unreadable", "An invalid backup replaced the scene.");
         });
+        run("Saving a scene can replace files still open by a reader", () =>
+        {
+            using var fixture = new Fixture();
+            var scene = fixture.Service.Load(fixture.Service.ActiveSceneId);
+            var directory = fixture.Service.GetSceneDirectory(scene.SceneId);
+            var name = scene.Name;
+            using var snapshot = File.Open(Path.Combine(directory, "scene.json"),
+                FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+            using var metadata = File.Open(Path.Combine(directory, "metadata.json"),
+                FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+
+            scene.Name = "Updated";
+            fixture.Service.QueueSave(scene);
+            fixture.Service.FlushPending();
+            Check(fixture.Service.GetSaveError(scene.SceneId) == null && !fixture.Service.HasPendingChanges(scene.SceneId),
+                "An open snapshot blocked scene persistence.");
+            Check(ConfigureFileHelper.LoadConfigUnWrapped<SceneSettings>(snapshot).Name == name
+                && ConfigureFileHelper.LoadConfigUnWrapped<SceneMetadata>(metadata).Name == name
+                && fixture.Service.Load(scene.SceneId).Name == scene.Name,
+                "Open readers should retain the original snapshot while new readers see the saved scene.");
+        });
         run("Scene save failures preserve pending data and recover on a later flush", () =>
         {
             using var fixture = new Fixture();
