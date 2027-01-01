@@ -172,18 +172,13 @@ internal sealed class SecondaryLockScreenIslandManager : IDisposable
 
     internal void ReloadSceneIfBound(Guid sceneId)
     {
-        if (_state != HostState.Ready || _scenes == null || sceneId == Guid.Empty || _islands.Count == 0)
+        if (_state != HostState.Ready || _scenes == null || sceneId == Guid.Empty)
         {
             return;
         }
 
-        foreach (var entry in _islands.Values)
-        {
-            if (entry.SceneId == sceneId)
-            {
-                LoadFreshSceneIntoEntry(entry, sceneId, prepareEntrance: false);
-            }
-        }
+        // 上次读取失败的屏幕没有窗口，修复后也要重新匹配绑定。
+        ReconcileMonitorsOnUiThread(savedSceneId: sceneId);
     }
 
     internal void BeginDismissalFromPrimary()
@@ -225,7 +220,7 @@ internal sealed class SecondaryLockScreenIslandManager : IDisposable
         _islands.Clear();
     }
 
-    private void ReconcileMonitorsOnUiThread(bool forceReloadBoundScenes = false)
+    private void ReconcileMonitorsOnUiThread(bool forceReloadBoundScenes = false, Guid? savedSceneId = null)
     {
         if (_state != HostState.Ready)
         {
@@ -277,17 +272,27 @@ internal sealed class SecondaryLockScreenIslandManager : IDisposable
             if (_islands.TryGetValue(monitor.DeviceName, out var existing))
             {
                 existing.Monitor = monitor;
-                existing.Host.UpdateBoundsAndDpi(monitor);
-                if (forceReloadBoundScenes || existing.SceneId != sceneId)
+                var changed = existing.SceneId != sceneId;
+                if (forceReloadBoundScenes || changed || savedSceneId == sceneId)
                 {
-                    existing.SceneId = sceneId;
-                    LoadFreshSceneIntoEntry(existing, sceneId, prepareEntrance: false);
+                    var loaded = TryLoadScene(existing, sceneId, prepareEntrance: false);
+                    if (changed && !loaded)
+                    {
+                        // 绑定已改变时不能继续展示上一场景的内容。
+                        _islands.Remove(monitor.DeviceName);
+                        TeardownEntry(existing);
+                        continue;
+                    }
                 }
 
+                existing.Host.UpdateBoundsAndDpi(monitor);
                 continue;
             }
 
-            CreateIslandForMonitor(monitor, sceneId);
+            if (savedSceneId == null || savedSceneId == sceneId)
+            {
+                CreateIslandForMonitor(monitor, sceneId);
+            }
         }
 
         var removedKeys = _islands.Keys.Where(k => !seen.Contains(k)).ToList();
@@ -326,8 +331,14 @@ internal sealed class SecondaryLockScreenIslandManager : IDisposable
                 Host = host,
                 View = view
             };
-            _islands[monitor.DeviceName] = entry;
-            LoadFreshSceneIntoEntry(entry, sceneId, prepareEntrance: true);
+            if (TryLoadScene(entry, sceneId, prepareEntrance: true))
+            {
+                _islands[monitor.DeviceName] = entry;
+            }
+            else
+            {
+                TeardownEntry(entry);
+            }
         }
         catch (Exception exception)
         {
@@ -344,11 +355,11 @@ internal sealed class SecondaryLockScreenIslandManager : IDisposable
         }
     }
 
-    private void LoadFreshSceneIntoEntry(IslandEntry entry, Guid sceneId, bool prepareEntrance)
+    private bool TryLoadScene(IslandEntry entry, Guid sceneId, bool prepareEntrance)
     {
         if (_scenes == null || sceneId == Guid.Empty)
         {
-            return;
+            return false;
         }
 
         try
@@ -357,10 +368,13 @@ internal sealed class SecondaryLockScreenIslandManager : IDisposable
             // so primary and secondary views never share mutable models or XAML DependencyObjects.
             var scene = _scenes.Load(sceneId);
             entry.View.LoadScene(scene, _dispatcher, prepareEntrance);
+            entry.SceneId = sceneId;
+            return true;
         }
         catch (Exception exception)
         {
             _logger?.LogWarning(exception, "无法为副屏 {DeviceName} 加载绑定场景 {SceneId}。", entry.Monitor.DeviceName, sceneId);
+            return false;
         }
     }
 

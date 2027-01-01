@@ -462,6 +462,35 @@ internal static class MultiMonitorBindingTests
                 "Late saves or a queued display update interfered with dismissal.");
         });
 
+        run("An unreadable replacement on a secondary monitor cannot leave the old scene visible", () =>
+        {
+            using var fixture = new IslandFixture();
+            using var manager = fixture.CreateManager();
+            manager.StartAsync().GetAwaiter().GetResult();
+            var original = PrivateXamlIslandHost.Created.Single();
+            var replacement = fixture.Scenes.Service.Create("Replacement");
+            var id = replacement.SceneId;
+            fixture.Bindings.SetMonitorScene(fixture.Secondary, id);
+            var path = Path.Combine(fixture.Scenes.Service.GetSceneDirectory(id), "scene.json");
+            var good = File.ReadAllBytes(path);
+            File.WriteAllText(path, "invalid");
+            File.WriteAllText(path + ".bak", "invalid backup");
+            manager.ReloadActiveScene();
+            Check(original.Disposed && original.View.Scene == null, "A previous monitor scene remained visible.");
+            Check(PrivateXamlIslandHost.Created.All(host => host.Disposed), "An empty secondary window stayed open.");
+
+            File.WriteAllBytes(path, good);
+            manager.ReloadSceneIfBound(id);
+            var recovered = PrivateXamlIslandHost.Created.Single(host => !host.Disposed);
+            Check(recovered.View.Scene?.SceneId == id, "Saving the repaired scene did not restore its monitor.");
+            var current = recovered.View.Scene;
+            File.WriteAllText(path, "unreadable again");
+            File.WriteAllText(path + ".bak", "invalid backup");
+            manager.ReloadSceneIfBound(id);
+            Check(!recovered.Disposed && ReferenceEquals(recovered.View.Scene, current),
+                "A failed refresh of the same selection discarded its last good frame.");
+        });
+
         run("ScenePreviewPage previews all bound monitors using lock-screen island lifecycle and respects host monitor bindings", () =>
         {
             var dataPath = ApplicationData.Current.LocalFolder.Path;
