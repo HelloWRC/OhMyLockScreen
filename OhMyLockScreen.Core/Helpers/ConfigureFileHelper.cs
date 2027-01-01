@@ -58,7 +58,10 @@ public class ConfigureFileHelper
     public static ObservableCollection<ConfigError> Errors { get; } = new();
 
     /// <summary>读取失败时抛出异常；启用备份时，先尝试恢复有效的备份。</summary>
-    public static T LoadConfigUnWrapped<T>(string path, bool? backupEnabled = null, bool isLoadingBackup = false)
+    public static T LoadConfigUnWrapped<T>(string path, bool? backupEnabled = null, bool isLoadingBackup = false) =>
+        LoadFile<T>(path, backupEnabled, isLoadingBackup, requireBackupWrite: true);
+
+    private static T LoadFile<T>(string path, bool? backupEnabled, bool isLoadingBackup, bool requireBackupWrite)
     {
         Logger?.LogInformation("读取 JSON 文件：{Path}", path);
         if (!File.Exists(path))
@@ -73,11 +76,13 @@ public class ConfigureFileHelper
             return config;
         }
 
-        return LoadExistingConfig<T>(path, !isLoadingBackup && (backupEnabled ?? IsBackupEnabled));
+        return LoadExistingConfig<T>(path, !isLoadingBackup && (backupEnabled ?? IsBackupEnabled),
+            requireBackupWrite: requireBackupWrite);
     }
 
     /// <summary>仅加载已有文件，在生成或恢复备份前验证反序列化结果。</summary>
-    internal static T LoadExistingConfig<T>(string path, bool useBackup, Action<T>? validate = null)
+    internal static T LoadExistingConfig<T>(string path, bool useBackup, Action<T>? validate = null,
+        bool requireBackupWrite = false)
     {
         var backupPath = path + ".bak";
         T result;
@@ -92,17 +97,29 @@ public class ConfigureFileHelper
         {
             Logger?.LogWarning(exception, "读取 JSON 文件 {Path} 失败，尝试加载备份", path);
             var backup = LoadExistingConfig(backupPath, false, validate);
-            File.Copy(backupPath, path, true);
+            CopyValidatedFile(backupPath, path, requireBackupWrite);
             RecordError(new ConfigError(path, 0, false, exception));
             return backup;
         }
 
-        // A backup-write failure must not trigger restoration of stale settings.
         if (useBackup)
         {
-            File.Copy(path, backupPath, true);
+            CopyValidatedFile(path, backupPath, requireBackupWrite);
         }
         return result;
+    }
+
+    private static void CopyValidatedFile(string source, string destination, bool required)
+    {
+        try
+        {
+            File.Copy(source, destination, overwrite: true);
+        }
+        catch (Exception exception) when (!required && exception is IOException or UnauthorizedAccessException)
+        {
+            // 保留已读出的有效配置，不能让一次备份失败把默认设置写回主文件。
+            Logger?.LogWarning(exception, "无法同步配置备份：{Path}", destination);
+        }
     }
 
     /// <summary>从流的当前位置读取；调用方负责流的生命周期。</summary>
@@ -118,7 +135,7 @@ public class ConfigureFileHelper
     {
         try
         {
-            return LoadConfigUnWrapped<T>(path, backupEnabled, isLoadingBackup);
+            return LoadFile<T>(path, backupEnabled, isLoadingBackup, requireBackupWrite: false);
         }
         catch (Exception exception)
         {
