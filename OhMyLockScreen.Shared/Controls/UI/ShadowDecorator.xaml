@@ -13,12 +13,14 @@
                         <Grid
                             x:Name="PART_ShadowHost"
                             IsHitTestVisible="False" />
-                        <ContentPresenter
-                            x:Name="PART_Content"
-                            Content="{TemplateBinding Content}"
-                            ContentTemplate="{TemplateBinding ContentTemplate}"
-                            HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
-                            VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}" />
+                        <Grid x:Name="PART_Original">
+                            <ContentPresenter
+                                x:Name="PART_Content"
+                                Content="{TemplateBinding Content}"
+                                ContentTemplate="{TemplateBinding ContentTemplate}"
+                                HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}" />
+                        </Grid>
                     </Grid>
                 </ControlTemplate>
             </Setter.Value>

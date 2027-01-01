@@ -57,8 +57,8 @@
 ### 阴影（`omls.features.appearance.shadow`）
 
 - 面向 `IDecoratorHost`（场景、图层与组件），在目标 `Decorators` 注册 `ShadowDecorator`（优先级 `DecoratorPriorities.Shadow`）并绑定 `ShadowSpec`。
-- `CompositionVisualSurface` 直接采集原内容及描边外扩区域，`AlphaMaskEffect` + `GaussianBlurEffect` 根据实时 Alpha 轮廓着色和模糊。只对最终绘制阴影的 `SpriteVisual` 应用投影偏移。
-- 不要在阴影位置用 `RedirectVisual` 重绘内容树。子树中多个亚克力前景可能在重绘时反复采样背景，导致 DWM 长时间无法完成一帧。
+- 常规阴影把内容在原位绘制到一个 `LayerVisual`，由 `DropShadow` 继承这一层的 Alpha。用合成层透明度隐藏原始包装层，保留 XAML 布局和输入。只对阴影应用偏移，子级描边外扩区域计入合成层尺寸。
+- 亚克力前景会采样背后的画面。在阴影位置重绘整棵子树可能阻塞 DWM，另用原内容的实时表面在下方绘制阴影也可能使亚克力在三维视差期间反复采入阴影而闪烁。只有显式指定轮廓源或编辑器正在显示隐藏条纹时，才用 `CompositionVisualSurface` 提供独立的未遮罩轮廓。
 
 ### 描边（`omls.features.appearance.stroke`）
 
