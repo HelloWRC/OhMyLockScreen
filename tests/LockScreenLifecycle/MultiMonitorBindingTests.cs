@@ -383,6 +383,28 @@ internal static class MultiMonitorBindingTests
                 "Deleting secondary-only scene should automatically unbind Monitor 2.");
         });
 
+        run("A monitor query during display debounce cannot consume the pending topology notification", () =>
+        {
+            using var fixture = new IslandFixture();
+            using var topology = new WindowsDisplayTopologyService();
+            try
+            {
+                DisplayTopologyNative.Monitors = [fixture.Primary];
+                topology.GetMonitors();
+                var notifications = 0;
+                topology.TopologyChanged += (_, _) => notifications++;
+                DisplayTopologyNative.Monitors = [fixture.Primary, fixture.Secondary];
+                Check(topology.GetMonitors().Count == 2, "The synchronous monitor read was stale.");
+                topology.Refresh();
+                topology.Refresh();
+                Check(notifications == 1, "A synchronous read swallowed a change or duplicate refreshes raised events.");
+            }
+            finally
+            {
+                DisplayTopologyNative.Monitors = null;
+            }
+        });
+
         run("Background scene saves resolve display bindings only on the active lock view", () =>
         {
             using var fixture = new SceneTests.Fixture();

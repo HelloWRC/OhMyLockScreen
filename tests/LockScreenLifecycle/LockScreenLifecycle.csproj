@@ -108,7 +108,6 @@
     <Compile Remove="../../OhMyLockScreen.Shared/Controls/UI/StripeMaskDecorator.cs" />
     <Compile Remove="../../OhMyLockScreen/Services/Scene/WindowsPrimaryDisplayService.cs" />
     <Compile Remove="../../OhMyLockScreen/Services/Display/DisplayTopologyNative.cs" />
-    <Compile Remove="../../OhMyLockScreen/Services/Display/WindowsDisplayTopologyService.cs" />
     <Compile Remove="../../OhMyLockScreen/Services/Update/WindowsStoreUpdateSource.cs" />
   </ItemGroup>
   <ItemGroup>
