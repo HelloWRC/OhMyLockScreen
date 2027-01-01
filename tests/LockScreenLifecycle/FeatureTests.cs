@@ -11,6 +11,7 @@ using OhMyLockScreen.Shared.Extensions.FeatureHost;
 using OhMyLockScreen.Shared.Models.FeatureHost;
 using OhMyLockScreen.Shared.Services.FeatureHost;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using Microsoft.Extensions.Hosting;
 using Windows.UI.Xaml.Controls;
 
@@ -148,6 +149,25 @@ internal static class FeatureTests
             var secondRegistry = secondProvider.GetRequiredService<FeatureRegistryService>();
             Check(ReferenceEquals(firstRegistry, firstProvider.GetRequiredService<FeatureRegistryService>()) && firstRegistry.Find("test.plain") == null && secondRegistry.Find("test.probe") == null, "Feature registry lifetime or host isolation was incorrect.");
         });
+        run("Released features and their scene settings can be collected while the host is alive", () =>
+        {
+            using var provider = CreateProvider();
+            var service = provider.GetRequiredService<IFeatureService>();
+            var (instance, settings) = CreateAndRelease(service);
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+            GC.Collect();
+            Check(!instance.IsAlive && !settings.IsAlive, "The host retained a detached feature or its settings.");
+            GC.KeepAlive(provider);
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            static (WeakReference, WeakReference) CreateAndRelease(IFeatureService service)
+            {
+                using var feature = (ProbeFeature)service.CreateFeature(new FeatureInfo { Id = "test.probe" })!;
+                feature.Attach(new UserControl());
+                return (new WeakReference(feature), new WeakReference(feature.Settings));
+            }
+        });
         run("Feature service creates independent features with shared settings and injected dependencies", () =>
         {
             using var provider = CreateProvider();
@@ -244,6 +264,7 @@ internal static class FeatureTests
             dependency.FailFeatureConstruction = false;
             dependency.FailSettingsInitialization = true;
             Throws<InvalidOperationException>(() => service.CreateFeature(settings));
+            Check(dependency.FeaturesDetached == 1, "A feature whose initialization failed was not released.");
             Check(ReferenceEquals(settings.Settings, createdSettings), "Feature initialization failure replaced the existing model.");
             dependency.FailSettingsInitialization = false;
             dependency.FailControlConstruction = true;
@@ -315,6 +336,7 @@ internal static class FeatureTests
         {
             get; set;
         }
+        public int FeaturesDetached { get; set; }
         public bool FailFeatureConstruction
         {
             get; set;
@@ -402,6 +424,12 @@ internal static class FeatureTests
             }
 
             SettingsCallbacks++;
+        }
+
+        public override void Detach()
+        {
+            Dependency.FeaturesDetached++;
+            base.Detach();
         }
     }
 

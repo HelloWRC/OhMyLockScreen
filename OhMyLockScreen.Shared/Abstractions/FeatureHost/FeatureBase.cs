@@ -43,7 +43,6 @@ public abstract class FeatureBase : INotifyPropertyChanged, IDisposable
             return;
         }
 
-        // 瞬态特性也由 DI 容器跟踪，宿主关闭时可能再次释放已卸载的实例。
         _isDisposed = true;
         Detach();
     }

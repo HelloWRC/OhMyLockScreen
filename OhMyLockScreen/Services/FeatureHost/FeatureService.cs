@@ -23,10 +23,19 @@ public sealed class FeatureService(
         }
 
         var clientSettings = info.ClientSettingsType != null ? settings.GetSettingsOrCreate(info.ClientSettingsType) : null;
-        var feature = (FeatureBase)services.GetRequiredService(info.FeatureType);
-        feature.SetSettings(clientSettings);
-        settings.Settings = clientSettings;
-        return feature;
+        // 根容器会一直持有从中解析的 IDisposable 瞬态实例。挂载方负责释放特性，依赖仍由容器提供。
+        var feature = (FeatureBase)ActivatorUtilities.CreateInstance(services, info.FeatureType);
+        try
+        {
+            feature.SetSettings(clientSettings);
+            settings.Settings = clientSettings;
+            return feature;
+        }
+        catch
+        {
+            feature.Dispose();
+            throw;
+        }
     }
 
     public FeatureSettingsControlBase? CreateSettingsControl(FeatureInfo settings)
