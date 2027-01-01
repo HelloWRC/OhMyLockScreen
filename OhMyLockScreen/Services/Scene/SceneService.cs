@@ -179,17 +179,7 @@ public sealed partial class SceneService : ISceneService, IDisposable
 
                 try
                 {
-                    if ((File.GetAttributes(directory) & FileAttributes.ReparsePoint) != 0)
-                    {
-                        throw new IOException("场景目录不能是链接。");
-                    }
-
-                    if (!Guid.TryParseExact(folderName, "N", out var id) || id == Guid.Empty)
-                    {
-                        throw new InvalidDataException("场景标识与文件名不一致。");
-                    }
-
-                    ids.Add(id);
+                    ids.Add(ReadDirectoryId(directory));
                 }
                 catch (Exception exception)
                 {
@@ -288,7 +278,7 @@ public sealed partial class SceneService : ISceneService, IDisposable
             {
                 if (errorMessage != null)
                 {
-                    RecordLoadErrorLocked(id.ToString("N"), errorMessage);
+                    RecordLoadErrorLocked(Path.GetFileName(directory), errorMessage);
                 }
 
                 return null;
@@ -742,6 +732,29 @@ public sealed partial class SceneService : ISceneService, IDisposable
         }
     }
 
+    private Guid ReadDirectoryId(string directory)
+    {
+        if ((File.GetAttributes(directory) & FileAttributes.ReparsePoint) != 0)
+        {
+            throw new IOException("场景目录不能是链接。");
+        }
+
+        var name = Path.GetFileName(directory);
+        var hyphenated = name.Length == 36;
+        if (name.Length is not (32 or 36) || !Guid.TryParseExact(name, hyphenated ? "D" : "N", out var id)
+            || id == Guid.Empty)
+        {
+            throw new InvalidDataException("场景目录名必须是有效的 GUID。");
+        }
+
+        if (hyphenated && Directory.Exists(Path.Combine(ScenesPath, id.ToString("N"))))
+        {
+            throw new InvalidDataException("已存在同一标识的不带连字符的场景目录。");
+        }
+
+        return id;
+    }
+
     private string GetDirectory(Guid id)
     {
         if (id == Guid.Empty)
@@ -751,6 +764,16 @@ public sealed partial class SceneService : ISceneService, IDisposable
 
         var root = Path.GetFullPath(ScenesPath) + Path.DirectorySeparatorChar;
         var path = Path.GetFullPath(Path.Combine(ScenesPath, id.ToString("N")));
+        if (!Directory.Exists(path))
+        {
+            // 手动复制的场景可能直接用 JSON 中带连字符的 ID 命名，原地使用它的正文和资产。
+            var alternate = Path.GetFullPath(Path.Combine(ScenesPath, id.ToString("D")));
+            if (File.Exists(Path.Combine(alternate, "scene.json")))
+            {
+                path = alternate;
+            }
+        }
+
         if (!path.StartsWith(root, StringComparison.OrdinalIgnoreCase))
         {
             throw new InvalidOperationException("场景目录超出数据目录。");
@@ -996,22 +1019,13 @@ public sealed partial class SceneService : ISceneService, IDisposable
                 continue;
             }
 
-            if (Guid.TryParseExact(folderName, "N", out var folderId) && folderId != Guid.Empty && _scenes.ContainsKey(folderId))
-            {
-                // Keep already-indexed scenes (including pending in-memory edits or newly created/imported scenes).
-                continue;
-            }
-
             try
             {
-                if ((File.GetAttributes(directory) & FileAttributes.ReparsePoint) != 0)
+                var id = ReadDirectoryId(directory);
+                if (_scenes.ContainsKey(id))
                 {
-                    throw new IOException("场景目录不能是链接。");
-                }
-
-                if (!Guid.TryParseExact(folderName, "N", out var id) || id == Guid.Empty)
-                {
-                    throw new InvalidDataException("场景标识与文件名不一致。");
+                    // 保留枚举前已缓存的场景及待保存编辑。
+                    continue;
                 }
 
                 var metadataPath = Path.Combine(directory, MetadataFileName);

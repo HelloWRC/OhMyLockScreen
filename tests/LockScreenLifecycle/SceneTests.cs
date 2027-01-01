@@ -3746,7 +3746,7 @@ internal static class SceneTests
         }
     }
 
-    private sealed class Fixture : IDisposable
+    internal sealed class Fixture : IDisposable
     {
         internal SettingsService Settings
         {

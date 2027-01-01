@@ -15,13 +15,13 @@ internal sealed class SceneBlobStorageService(SceneService scenes) : ISceneBlobS
 
     public Uri? GetBlobUri(Guid sceneId, string? blobId)
     {
-        if (GetBlobFilePath(sceneId, blobId) == null)
+        if (GetBlobFilePath(sceneId, blobId) is not { } path)
         {
             return null;
         }
 
-        var hash = blobId!.ToLowerInvariant();
-        return new Uri($"ms-appdata:///local/Scenes/{sceneId:N}/Blobs/{hash[..2]}/{hash}");
+        var relative = Path.GetRelativePath(scenes.ScenesPath, path).Replace(Path.DirectorySeparatorChar, '/');
+        return new Uri($"ms-appdata:///local/Scenes/{relative}");
     }
 
     public string? GetBlobFilePath(Guid sceneId, string? blobId)

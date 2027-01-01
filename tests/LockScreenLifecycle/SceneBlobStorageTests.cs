@@ -66,6 +66,38 @@ internal static class SceneBlobStorageTests
             Check(json.Contains(expected) && !json.Contains("ms-appdata") && !json.Contains(relativePath), "The scene persisted a runtime location.");
         });
 
+        await run("A copied scene in a hyphenated GUID folder retains its resources without renaming or duplicating it", async () =>
+        {
+            using var fixture = new SceneTests.Fixture();
+            var id = fixture.Service.ActiveSceneId;
+            var canonical = fixture.Service.GetSceneDirectory(id);
+            var alternate = Path.Combine(fixture.Service.ScenesPath, id.ToString("D"));
+            using var input = new MemoryStream("copied asset"u8.ToArray());
+            var blob = await fixture.Blobs.ImportAsync(id, input);
+            Directory.Move(canonical, alternate);
+            fixture.Service.Reload();
+            Check(fixture.Service.ActiveSceneId == id && (await fixture.Service.EnumerateSceneIdsAsync()).Single() == id
+                && (await fixture.Service.LoadSceneInfoAsync(id))?.Id == id, "Copied scene was not discovered.");
+            var scene = fixture.Service.Load(id);
+            Check(fixture.Blobs.GetBlobUri(id, blob)?.AbsoluteUri == $"ms-appdata:///local/Scenes/{id:D}/Blobs/{blob[..2]}/{blob}",
+                "Resource URI used the wrong scene directory.");
+            scene.Name = "Edited copy";
+            fixture.Service.QueueSave(scene);
+            fixture.Service.FlushPending();
+            Check(!Directory.Exists(canonical) && fixture.Service.GetScenes().Single().Name == scene.Name
+                && fixture.Service.Load(id).Name == scene.Name, "Saving created a second directory or lost data.");
+
+            Directory.CreateDirectory(canonical);
+            scene.Name = "Canonical";
+            ConfigureFileHelper.SaveConfig(Path.Combine(canonical, "scene.json"), scene);
+            fixture.Service.Reload();
+            Check((await fixture.Service.EnumerateSceneIdsAsync()).Single() == id
+                && fixture.Service.GetScenes().Single().Name == scene.Name && fixture.Service.LoadErrors.Count == 1,
+                "Conflicting folders were merged or indexed twice.");
+            Check(ConfigureFileHelper.LoadConfigUnWrapped<SceneSettings>(Path.Combine(alternate, "scene.json"), false).Name == "Edited copy",
+                "A conflicting directory was modified.");
+        });
+
         await run("Canceled and failed blob imports clean staging files, and duplication skips pending files", async () =>
         {
             var root = ApplicationData.Current.LocalFolder.Path;
