@@ -37,6 +37,7 @@ public sealed partial class MainPage : Page
     private readonly ILockScreenUnlockService? _lockScreenUnlockService;
     private readonly LockScreenDismissalController _dismissal;
     private SecondaryLockScreenIslandManager? _secondaryIslands;
+    private Window? _monitorWindow;
     private Guid _loadedPrimarySceneId;
     private Func<Task<bool>>? requestUnlock;
     private DispatcherTimer? unlockSignalTimer;
@@ -133,17 +134,66 @@ public sealed partial class MainPage : Page
         }
 
         _dismissal.Attach(viewDispatcher);
-        if (LockScreenHosting.IsWindowHostedByLockScreen()
-            && _monitorBindings?.HasAnyConfiguredSecondaryBinding() == true)
+        if (_monitorBindings != null && LockScreenHosting.IsWindowHostedByLockScreen())
         {
-            _secondaryIslands?.Dispose();
+            // 单屏启动时没有副屏窗口可接收 WM_DISPLAYCHANGE，仍需监听随后接入的显示器。
+            _monitorWindow = Window.Current;
+            _monitorWindow.Closed += OnMonitorWindowClosed;
+            _monitorBindings.BindingsChanged += OnMonitorConfigurationChanged;
+            if (_displayTopology != null) _displayTopology.TopologyChanged += OnMonitorConfigurationChanged;
+            RefreshMonitorScenes(initial: true);
+        }
+    }
+
+    private void OnMonitorWindowClosed(object sender, CoreWindowEventArgs args) => DetachSceneSubscriptions();
+
+    private async void OnMonitorConfigurationChanged(object? sender, EventArgs args)
+    {
+        if (viewDispatcher is not { } dispatcher) return;
+        try
+        {
+            await dispatcher.RunAsync(CoreDispatcherPriority.Normal, () =>
+            {
+                if (ReferenceEquals(viewDispatcher, dispatcher)) RefreshMonitorScenes(initial: false);
+            });
+        }
+        catch (Exception exception)
+        {
+            Debug.WriteLine($"无法调度锁屏显示器更新：{exception}");
+        }
+    }
+
+    private void RefreshMonitorScenes(bool initial)
+    {
+        if (_monitorWindow == null || _monitorBindings == null || !isPageLoaded || IsDismissalStarted) return;
+        try
+        {
+            var monitors = _monitorBindings.GetMonitors();
+            if (!initial)
+            {
+                var primaryId = _monitorBindings.ResolvePrimarySceneId(monitors);
+                if (primaryId != _loadedPrimarySceneId)
+                {
+                    LoadActiveScene(resolvedPrimaryId: primaryId);
+                    // 主屏切换已经同步刷新了在运行的副屏。
+                    if (_secondaryIslands != null) return;
+                }
+            }
+
+            if (_secondaryIslands != null)
+            {
+                _secondaryIslands.RefreshMonitors(monitors);
+                return;
+            }
+
+            if (!_monitorBindings.HasAnyConfiguredSecondaryBinding(monitors)) return;
             _secondaryIslands = new SecondaryLockScreenIslandManager(
-                Window.Current,
-                _scenes,
-                _displayTopology,
-                _monitorBindings,
-                () => _dismissal.RequestDismissal());
+                _monitorWindow, _scenes, _displayTopology, _monitorBindings, () => _dismissal.RequestDismissal());
             _ = _secondaryIslands.StartAsync();
+        }
+        catch (Exception exception)
+        {
+            IAppHost.TryGetService<ILogger<MainPage>>()?.LogWarning(exception, "无法更新锁屏显示器配置");
         }
     }
 
@@ -164,6 +214,14 @@ public sealed partial class MainPage : Page
 
     private void DetachSceneSubscriptions()
     {
+        if (_monitorWindow != null)
+        {
+            _monitorWindow.Closed -= OnMonitorWindowClosed;
+            _monitorWindow = null;
+            _monitorBindings!.BindingsChanged -= OnMonitorConfigurationChanged;
+            if (_displayTopology != null) _displayTopology.TopologyChanged -= OnMonitorConfigurationChanged;
+        }
+
         if (_scenes != null)
         {
             _scenes.SceneSaved -= OnSceneSaved;

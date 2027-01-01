@@ -449,6 +449,60 @@ internal static class MultiMonitorBindingTests
             }
         });
 
+        run("The lock view follows monitor hotplug, primary changes and unbinding without reloading unchanged scenes", () =>
+        {
+            using var fixture = new IslandFixture();
+            var side = fixture.Scenes.Service.Create("Side");
+            fixture.Bindings.SetMonitorScene(fixture.Secondary, side.SceneId);
+            fixture.Topology.SetMonitors(fixture.Primary);
+            IAppHost.Host = new HostBuilder().ConfigureServices(services =>
+            {
+                services.AddSingleton<ISceneService>(fixture.Scenes.Service);
+                services.AddSingleton<IDisplayTopologyService>(fixture.Topology);
+                services.AddSingleton<IMonitorSceneBindingService>(fixture.Bindings);
+            }).Build();
+            var window = Window.Current;
+            var page = new OhMyLockScreen.MainPage();
+            page.Load();
+            window.Dispatcher.Drain();
+            var primaryScene = page.RootScenePresenter.Scene;
+            Check(PrivateXamlIslandHost.Created.Count == 0, "An unplugged monitor acquired a window.");
+
+            Window.Current = new Window();
+            fixture.Topology.SetMonitors(fixture.Primary, fixture.Secondary);
+            Window.Current = window;
+            Check(PrivateXamlIslandHost.Created.Count == 0, "A topology worker created a XAML island.");
+            window.Dispatcher.Drain();
+            Check(PrivateXamlIslandHost.Created is [{ View.Scene.SceneId: var scene }] && scene == side.SceneId,
+                "Reconnecting a configured display did not restore its scene.");
+            var host = PrivateXamlIslandHost.Created.Single();
+            var previous = host.View.Scene;
+            fixture.Topology.SetMonitors(fixture.Primary, fixture.Secondary with { DpiX = 144, DpiY = 144 });
+            window.Dispatcher.Drain();
+            Check(host.Monitor.DpiX == 144 && ReferenceEquals(host.View.Scene, previous)
+                && ReferenceEquals(page.RootScenePresenter.Scene, primaryScene), "A DPI change restarted unrelated scenes.");
+
+            fixture.Topology.SetMonitors(fixture.Primary with { IsPrimary = false }, fixture.Secondary with { IsPrimary = true });
+            window.Dispatcher.Drain();
+            Check(page.RootScenePresenter.Scene?.SceneId == side.SceneId && host.Disposed,
+                "The primary view kept the old binding or left a duplicate secondary window.");
+            fixture.Topology.SetMonitors(fixture.Primary, fixture.Secondary);
+            window.Dispatcher.Drain();
+            Check(page.RootScenePresenter.Scene?.SceneId == primaryScene!.SceneId && PrivateXamlIslandHost.Created.Count == 2,
+                "Restoring primary and secondary assignments did not restore the original scenes.");
+            fixture.Bindings.ClearMonitorScene(fixture.Secondary);
+            window.Dispatcher.Drain();
+            Check(PrivateXamlIslandHost.Created.All(item => item.Disposed), "Unbinding a monitor kept its scene on screen.");
+
+            fixture.Bindings.SetMonitorScene(fixture.Secondary, side.SceneId);
+            window.Close();
+            window.Dispatcher.Drain();
+            fixture.Topology.Refresh();
+            Check(PrivateXamlIslandHost.Created.Count == 2 && window.Dispatcher.PendingCallbacks == 0,
+                "A pending or new display notification recreated a window after close.");
+            page.Unload();
+        });
+
         run("Scene reloads cannot create secondary lock windows before the lock band is ready or during dismissal", () =>
         {
             using var fixture = new IslandFixture();

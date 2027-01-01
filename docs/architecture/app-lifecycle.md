@@ -36,6 +36,7 @@
 - **场景隔离与无自定义背景兜底**：每个已绑定场景的副屏通过 `IMonitorSceneBindingService` 解析其稳定绑定的 `SceneId`，在 UI 线程调用 `ISceneService.Load` 反序列化独立的 `SceneSettings`，并在视图与 `ScenePresenter` 均完成 `Loaded` 后再应用场景并触发进场动画。Windows 不会在副屏绘制系统锁屏壁纸，因此当场景为 `BackgroundMode.None` 时，副屏 `SecondaryLockScreenView` 启用 `ScenePresenter.ShowSystemBackgroundPreview` 自行渲染系统锁屏壁纸并参与视差与进退场动效。
 - **嵌套弹出层与降级约束**：岛内若弹出无主窗口化 `Popup` 会落入段 1 并被段 17 岛遮挡，因此非主 `XamlRoot` 下的 `WebView2SecurityOverlay` 设置 `Popup.ShouldConstrainToRootBounds = true`。若目标系统版本上私有 COM 接口不可用或任意初始化步骤返回失败 `HRESULT`，宿主会立即清理已创建资源并记录警告日志，平滑降级为仅主屏显示，不影响主锁屏解锁流程。
 - 系统锁屏必须等主窗口进入锁屏窗口段后才能创建副屏。等待期间、等待超时后或已经开始退场时，场景保存和显示器变更回调均不能重新创建或刷新副屏。桌面预览无需等待锁屏窗口段。
+- 主屏监听拓扑与场景绑定变化，即使最初只有一块屏幕，也能在接入已配置的副屏时启动托管。几何或 DPI 单独变化时只更新窗口布局。主屏切换时按当前绑定重新解析场景，窗口关闭、卸载和退场时解除监听。
 - 副屏切换至不同的场景失败时立即撤下旧画面，重新保存目标场景后重试。刷新同一场景失败时保留最近一次成功加载的画面。
 - 副屏与主 `MainPage` 遵循相同的视图不可复用约束。主屏退场完成、页面卸载或窗口关闭前按 `DetachForTeardown` → `IXamlIsland::put_Content(null)` → `IClosable::Close` → `IFrameworkApplicationPrivate::RemoveIsland` → `DestroyWindow` 幂等清理。
 

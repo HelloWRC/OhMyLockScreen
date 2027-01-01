@@ -220,14 +220,17 @@ internal sealed class SecondaryLockScreenIslandManager : IDisposable
         _islands.Clear();
     }
 
-    private void ReconcileMonitorsOnUiThread(bool forceReloadBoundScenes = false, Guid? savedSceneId = null)
+    internal void RefreshMonitors(IReadOnlyList<DisplayMonitorInfo> monitors) => ReconcileMonitorsOnUiThread(monitors);
+
+    private void ReconcileMonitorsOnUiThread(IReadOnlyList<DisplayMonitorInfo>? monitors = null,
+        bool forceReloadBoundScenes = false, Guid? savedSceneId = null)
     {
         if (_state != HostState.Ready)
         {
             return;
         }
 
-        var monitors = _displayTopology?.GetMonitors() ?? DisplayTopologyNative.EnumerateMonitors();
+        monitors ??= _displayTopology?.GetMonitors() ?? DisplayTopologyNative.EnumerateMonitors();
         if (monitors.Count <= 1 || _monitorBindings == null)
         {
             foreach (var entry in _islands.Values)
