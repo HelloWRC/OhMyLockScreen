@@ -14,6 +14,7 @@ public sealed class SettingsService(ILogger<SettingsService> logger, string sett
 {
     private readonly object _sync = new();
     private Settings _settings = new();
+    private Exception? _readFailure;
     private bool _isLoaded;
     private bool _isDisposed;
 
@@ -50,7 +51,16 @@ public sealed class SettingsService(ILogger<SettingsService> logger, string sett
             _isLoaded = false;
             try
             {
-                Settings = ConfigureFileHelper.LoadConfig<Settings>(settingsPath);
+                var loaded = ConfigureFileHelper.LoadConfig<Settings>(settingsPath, out var error);
+                // 文件被占用不代表内容已损坏，不能在解锁文件后用启动默认值或旧模型覆盖它。
+                if (error is IOException or UnauthorizedAccessException && File.Exists(settingsPath))
+                {
+                    _readFailure = error;
+                    return;
+                }
+
+                _readFailure = null;
+                Settings = loaded;
             }
             finally
             {
@@ -65,6 +75,11 @@ public sealed class SettingsService(ILogger<SettingsService> logger, string sett
         lock (_sync)
         {
             ObjectDisposedException.ThrowIf(_isDisposed, this);
+            if (_readFailure != null)
+            {
+                throw new IOException("上次读取应用设置失败，请在文件可用后重新加载设置。", _readFailure);
+            }
+
             logger.LogInformation("写入应用设置：{Note}", note);
             ConfigureFileHelper.SaveConfig(settingsPath, _settings);
         }
@@ -74,7 +89,7 @@ public sealed class SettingsService(ILogger<SettingsService> logger, string sett
     {
         lock (_sync)
         {
-            if (!_isLoaded || _isDisposed || !ReferenceEquals(sender, _settings)) return;
+            if (!_isLoaded || _isDisposed || _readFailure != null || !ReferenceEquals(sender, _settings)) return;
             try
             {
                 SaveSettings(e.PropertyName ?? "");

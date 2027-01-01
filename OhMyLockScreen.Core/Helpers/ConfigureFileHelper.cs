@@ -131,14 +131,20 @@ public class ConfigureFileHelper
     }
 
     /// <summary>读取及备份恢复均失败时，记录错误并返回默认配置。</summary>
-    public static T LoadConfig<T>(string path, bool? backupEnabled = null, bool isLoadingBackup = false)
+    public static T LoadConfig<T>(string path, bool? backupEnabled = null, bool isLoadingBackup = false) =>
+        LoadConfig<T>(path, out _, backupEnabled, isLoadingBackup);
+
+    internal static T LoadConfig<T>(string path, out Exception? loadError, bool? backupEnabled = null,
+        bool isLoadingBackup = false)
     {
+        loadError = null;
         try
         {
             return LoadFile<T>(path, backupEnabled, isLoadingBackup, requireBackupWrite: false);
         }
         catch (Exception exception)
         {
+            loadError = exception;
             Logger?.LogError(exception, "无法读取 JSON 文件 {Path}，已返回默认值", path);
             RecordError(new ConfigError(path, 1, true, exception));
             return CreateDefault<T>();
