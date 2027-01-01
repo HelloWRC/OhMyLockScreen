@@ -91,6 +91,7 @@ public sealed partial class App
             await OpenEditorAsync();
             var editor = (SceneEditorPage)frame.Content;
             var model = editor.ViewModel;
+            EditorModels.Add(new WeakReference(model));
             var dock = (EditorDockHost)editor.FindName("ComponentPanels");
             var viewport = (Grid)editor.FindName("SceneViewport");
             var transform = (CompositeTransform)((Grid)editor.FindName("CanvasStage")).RenderTransform;
@@ -102,6 +103,17 @@ public sealed partial class App
 
             await WaitUntilAsync(() => editor.IsLoaded && model.Scene != null && !Panels(), "editor home");
             var scene = model.Scene!;
+            if (reopenWindow == null)
+            {
+                Require(frame.Navigate(typeof(ScenePreviewPage), scene.SceneId, new SuppressNavigationTransitionInfo()),
+                    "Preview the current edit");
+                await WaitUntilAsync(() => !editor.IsLoaded && frame.Content is ScenePreviewPage { IsLoaded: true },
+                    "Editor suspended during preview");
+                frame.GoBack(new SuppressNavigationTransitionInfo());
+                await WaitUntilAsync(() => editor.IsLoaded && !Panels(), "Return to the cached editor");
+                Require(ReferenceEquals(frame.Content, editor) && ReferenceEquals(editor.ViewModel, model)
+                    && ReferenceEquals(model.Scene, scene), "Temporary navigation must retain the live editor");
+            }
             scene.Description = Guid.NewGuid().ToString();
             scenes.QueueSave(scene);
             model.RefreshSaveStatus();
@@ -197,9 +209,17 @@ public sealed partial class App
             Require(Outlines() && Zoom() && Layout(), "editor work pending before navigation");
             var interrupted = session.CaptureScreenshotAsync(null, 320, 180);
             var unloaded = false;
-            editor.Unloaded += (_, _) => unloaded = true;
-            frame.GoBack(new SuppressNavigationTransitionInfo());
-            await WaitUntilAsync(() => unloaded && !dock.IsLoaded, "editor unloaded");
+            void OnUnloaded(object sender, RoutedEventArgs args) => unloaded = true;
+            editor.Unloaded += OnUnloaded;
+            try
+            {
+                frame.GoBack(new SuppressNavigationTransitionInfo());
+                await WaitUntilAsync(() => unloaded && !dock.IsLoaded, "editor unloaded");
+            }
+            finally
+            {
+                editor.Unloaded -= OnUnloaded;
+            }
             if (driverPanel != null)
             {
                 Require(deferred!.Started && !Subscribed(driverPanel, "_view") && !Subscribed(driverPanel, "_core"),
@@ -221,11 +241,18 @@ public sealed partial class App
             await WaitUntilAsync(() => frame.Content == manager && Ready(), "cached manager re-entry");
             await OpenEditorAsync();
             await WaitUntilAsync(() => !manager.IsLoaded && !Panels(), "editor reopened and settled");
+            var reopened = (SceneEditorPage)frame.Content;
+            Require(!ReferenceEquals(reopened.ViewModel, model) && reopened.ViewModel.Scene?.SceneId == saved.SceneId,
+                "Reopening a cached editor binds a new model for the requested scene");
+            Require(ReferenceEquals(((ScenePresenter)reopened.FindName("EditorPresenter")).Scene, reopened.ViewModel.Scene),
+                "The reopened editor canvas uses the new model");
+            EditorModels.Add(new WeakReference(reopened.ViewModel));
             DesktopNavigation.LeaveEditor(frame, scenes);
             await WaitUntilAsync(() => frame.Content == manager && !editor.IsLoaded, "normal editor return");
             await WaitUntilAsync(Ready, "offset armed on normal return");
             await OpenEditorAsync();
             await WaitUntilAsync(() => !manager.IsLoaded && !Panels(), "second editor settled");
+            EditorModels.Add(new WeakReference(((SceneEditorPage)frame.Content).ViewModel));
             Log("Reopened from the scene card after normal Back");
             if (reopenWindow != null)
             {

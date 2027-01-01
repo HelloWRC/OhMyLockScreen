@@ -33,6 +33,7 @@ public sealed partial class App : Application, IXamlMetadataProvider
 {
     private readonly OhMyLockScreen.OhMyLockScreen_XamlTypeInfo.XamlMetaDataProvider _metadata = new();
     private static readonly string Report = Path.Combine(ApplicationData.Current.LocalFolder.Path, "rendering.txt");
+    private static readonly List<WeakReference> EditorModels = [];
 
     public IXamlType GetXamlType(Type type) => _metadata.GetXamlType(type);
     public IXamlType GetXamlType(string fullName) => _metadata.GetXamlType(fullName);
@@ -86,6 +87,9 @@ public sealed partial class App : Application, IXamlMetadataProvider
                 await WaitUntilAsync(() => CoreApplication.Views.Count == originalViews, "Secondary views removed");
                 Log("Both secondary queues shut down and views removed");
                 await CollectAsync();
+                Log($"Retained editor models {EditorModels.Count(item => item.IsAlive)}/{EditorModels.Count}");
+                Require(EditorModels.Count == 6 && EditorModels.All(item => !item.IsAlive),
+                    "Closed editor models are collectible while the host is alive");
                 var icon = LoadTemplate<ViewFluentIcon>("Icon");
                 Window.Current.Content = icon;
                 Require(icon.FontFamily.Source == new ViewFluentIconSource().FontFamily.Source,

@@ -1,5 +1,6 @@
 using CommunityToolkit.WinUI;
 using DynamicData.Binding;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Xaml.Controls;
 using System.ComponentModel;
 using System.Diagnostics;
@@ -173,17 +174,17 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
     private SceneTreeItem? DraggedTreeItem => ActiveTree?.DraggedItem;
     internal ComponentRegisterInfo? DraggedLibraryItem => ActiveLibrary?.DraggedItem;
 
-    public SceneEditorViewModel ViewModel
-    {
-        get;
-    }
+    private SceneEditorViewModel? _viewModel;
+
+    // 由编辑会话持有模型，避免根容器和导航缓存长期保留已退出的场景。
+    public SceneEditorViewModel ViewModel =>
+        _viewModel ??= ActivatorUtilities.CreateInstance<SceneEditorViewModel>(IAppHost.Host!.Services);
 
     public SceneEditorPage()
     {
         _scenes = IAppHost.GetRequiredService<ISceneService>();
         _blobs = IAppHost.GetRequiredService<ISceneBlobStorageService>();
         _settings = IAppHost.GetRequiredService<SettingsService>();
-        ViewModel = IAppHost.GetRequiredService<SceneEditorViewModel>();
         InitializeComponent();
         EditorPresenter.SuppressParallaxWithoutBackground = true;
         EditorPresenter.ShowSystemBackgroundPreview = true;
@@ -388,6 +389,7 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
         _selectionPending = false;
         ClearHover();
         _layerParallaxSettleDeadline = 0;
+        Bindings.StopTracking();
         ViewModel.Dispose();
         _window = null;
         _viewDispatcher = null;
