@@ -61,10 +61,18 @@ public sealed partial class App
             Check(ConfigureFileHelper.LoadConfigUnWrapped<string>(reader) == "first"
                 && ConfigureFileHelper.LoadConfigUnWrapped<string>(path, false) == "second",
                 "Concurrent UWP readers see complete configuration snapshots");
+            ConfigureFileHelper.LoadConfigUnWrapped<string>(path);
+            using var backup = File.Open(path + ".bak", FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+            ConfigureFileHelper.SaveConfig(path, "third");
+            Check(ConfigureFileHelper.LoadConfigUnWrapped<string>(path) == "third"
+                && ConfigureFileHelper.LoadConfigUnWrapped<string>(backup) == "second"
+                && ConfigureFileHelper.LoadConfigUnWrapped<string>(path + ".bak", false) == "third",
+                "Backup writes preserve snapshots held by UWP readers");
         }
         finally
         {
             File.Delete(path);
+            File.Delete(path + ".bak");
         }
     }
 

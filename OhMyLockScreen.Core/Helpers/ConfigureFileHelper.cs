@@ -84,36 +84,45 @@ public class ConfigureFileHelper
     internal static T LoadExistingConfig<T>(string path, bool useBackup, Action<T>? validate = null,
         bool requireBackupWrite = false)
     {
+        T ReadValidated(Stream stream)
+        {
+            var config = ReadConfig<T>(stream, requireValue: true);
+            validate?.Invoke(config);
+            return config;
+        }
+
         var backupPath = path + ".bak";
+        using var source = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
         T result;
         try
         {
-            using var stream = File.OpenRead(path);
-            result = ReadConfig<T>(stream, requireValue: true);
-            validate?.Invoke(result);
+            result = ReadValidated(source);
         }
         catch (Exception exception) when (useBackup && exception is not IOException
             && exception is not UnauthorizedAccessException && File.Exists(backupPath))
         {
             Logger?.LogWarning(exception, "读取 JSON 文件 {Path} 失败，尝试加载备份", path);
-            var backup = LoadExistingConfig(backupPath, false, validate);
-            CopyValidatedFile(backupPath, path, requireBackupWrite);
+            using var backupStream = File.Open(backupPath, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+            var backup = ReadValidated(backupStream);
+            CopyValidatedFile(backupStream, path, requireBackupWrite);
             RecordError(new ConfigError(path, 0, false, exception));
             return backup;
         }
 
         if (useBackup)
         {
-            CopyValidatedFile(path, backupPath, requireBackupWrite);
+            CopyValidatedFile(source, backupPath, requireBackupWrite);
         }
         return result;
     }
 
-    private static void CopyValidatedFile(string source, string destination, bool required)
+    private static void CopyValidatedFile(Stream source, string destination, bool required)
     {
         try
         {
-            File.Copy(source, destination, overwrite: true);
+            // 路径可能已被另一个写入者替换，必须复制刚刚校验过的快照。
+            source.Position = 0;
+            WriteSnapshot(destination, source.CopyTo);
         }
         catch (Exception exception) when (!required && exception is IOException or UnauthorizedAccessException)
         {
@@ -180,12 +189,17 @@ public class ConfigureFileHelper
         }
 
         var json = JsonSerializer.SerializeToUtf8Bytes(o, GetOptions(writeIndented));
+        WriteSnapshot(path, stream => stream.Write(json));
+    }
+
+    private static void WriteSnapshot(string path, Action<Stream> write)
+    {
         var temporary = $"{path}.{Guid.NewGuid():N}.tmp";
         try
         {
             using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             {
-                stream.Write(json);
+                write(stream);
                 stream.Flush(flushToDisk: true);
             }
 
