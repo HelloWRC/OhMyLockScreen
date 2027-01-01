@@ -15,6 +15,7 @@ using OhMyLockScreen.Shared.Extensions.FeatureHost;
 using OhMyLockScreen.Shared.Extensions.Registry;
 using OhMyLockScreen.Shared.Models.FeatureHost;
 using OhMyLockScreen.Shared.Models.Scene;
+using OhMyLockScreen.Shared.Models.Scripting;
 using OhMyLockScreen.Shared.Services.FeatureHost;
 using OhMyLockScreen.Shared.Services.Registry;
 using OhMyLockScreen.ViewModels;
@@ -310,6 +311,41 @@ public static class EditorPanelTests
             view.Dispose();
             layer.Name = "after disposal";
             Check(name.BaseValue == before, "A closed debug panel still received updates.");
+        });
+
+        run("Error list tracks existing, changed, recovered and detached drivers across the entire scene", () =>
+        {
+            using var fixture = new SceneTests.Fixture(services => services.AddFeature<OpacityFeature>());
+            using var editor = fixture.Editor();
+            editor.Open(fixture.Service.ActiveSceneId);
+            var layer = editor.Scene!.Layers[0];
+            var row = new GridElement();
+            layer.Rows.Add(row);
+            var opacity = new OpacityFeatureSettings();
+            var feature = new FeatureInfo { Id = OpacityFeature.Id, Settings = opacity };
+            var component = new ComponentSettings { Id = TextComponent.Id, Name = "A", Features = [feature] };
+            layer.Children.Add(component);
+            var property = OpacityFeatureSettings.OpacityProperty;
+            var diagnostic = new JsDriverError(JsDriverErrorKind.Runtime, "test", 2, 3);
+            opacity.SetJsDriver(property, new JsDriverDefinition());
+            opacity.SetJsDriverError(property, diagnostic);
+            using var list = new DriverErrorList(editor, fixture.Registry);
+            Check(list.Rows is [{ ObjectName: "A", Label: "不透明度", Line: "2" }] && list.Rows[0].Node == component,
+                "Opening the list missed an existing error on an unselected feature.");
+            component.Name = "B";
+            var first = list.Rows.Single();
+            opacity.SetJsDriverError(property, diagnostic);
+            Check(list.Rows.Single() == first && first.ObjectName == "B", "Rename or duplicate notification failed.");
+            opacity.SetJsDriverError(property, diagnostic with { Line = 5 });
+            row.SetJsDriver(GridElement.ValueProperty, new JsDriverDefinition());
+            row.SetJsDriverError(GridElement.ValueProperty, diagnostic);
+            Check(list.Rows is [{ Line: "5" }, { Line: "2" }] && list.Rows[1].Node == layer,
+                "A grid track did not resolve to its parent layer.");
+            feature.Settings = new OpacityFeatureSettings();
+            opacity.SetJsDriverError(property, diagnostic);
+            Check(list.Rows.Single().Owner == row, "Detached feature kept publishing errors.");
+            row.SetJsDriverError(GridElement.ValueProperty, null);
+            Check(list.Rows.Count == 0, "Recovery retained a stale error.");
         });
 
         run("Editor reports detached driver owners without changing selection, including after resume", () =>

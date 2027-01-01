@@ -25,6 +25,9 @@ namespace OhMyLockScreen.Views.Editor
     [EditorPanelInfo("omls.jsDrivers", "JS 驱动器", Icon.FStop, EditorDockGroup.BottomLeft)]
     public sealed class JsDriverPanel : EditorPanelPageBase;
 
+    [EditorPanelInfo("omls.errors", "错误列表", Icon.ErrorCircle, EditorDockGroup.BottomRight)]
+    public sealed class ErrorListPanel : EditorPanelPageBase;
+
     [EditorPanelInfo("omls.managedProperties", "托管属性", Icon.Bug, EditorDockGroup.RightBottom)]
     public sealed class ManagedPropertiesPanel : EditorPanelPageBase;
 }

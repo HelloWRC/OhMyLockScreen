@@ -88,7 +88,7 @@ internal sealed class JsDriverBinding(JsDriverSession session, ManagedObject own
         }
         catch (Exception error)
         {
-            Fail(error, stop: true);
+            Fail(error, initializing: true);
         }
     }
 
@@ -148,6 +148,7 @@ internal sealed class JsDriverBinding(JsDriverSession session, ManagedObject own
             return;
         }
 
+        var converting = false;
         try
         {
             _evaluation++;
@@ -163,6 +164,7 @@ internal sealed class JsDriverBinding(JsDriverSession session, ManagedObject own
                     return;
                 }
 
+                converting = true;
                 if (property is ManagedProperty<double> numeric)
                 {
                     // 动画和频谱驱动的数值更新直接走强类型路径，避免每次求值装箱。
@@ -184,21 +186,21 @@ internal sealed class JsDriverBinding(JsDriverSession session, ManagedObject own
         }
         catch (Exception error)
         {
-            Fail(error, error is MemoryLimitExceededException or StatementsCountOverflowException
-                or RecursionDepthOverflowException or TimeoutException);
+            Fail(error, initializing: false, converting);
         }
     }
 
-    private void Fail(Exception error, bool stop)
+    private void Fail(Exception error, bool initializing, bool converting = false)
     {
-        if (stop)
+        var diagnostic = JsDriverDiagnostics.Describe(error, initializing, _engine, definition.Script,
+            converting ? _evaluate : null);
+        if (initializing || diagnostic.Kind == JsDriverErrorKind.Limit)
         {
             Stop();
         }
 
         property.ClearTemporaryValue(owner, this);
-        var message = error.Message;
-        owner.SetJsDriverError(property, message.Length <= 512 ? message : message[..512]);
+        owner.SetJsDriverError(property, diagnostic);
     }
 
     private void Stop()

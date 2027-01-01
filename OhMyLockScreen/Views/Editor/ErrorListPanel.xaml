@@ -1,0 +1,116 @@
+<controls:EditorPanelPageBase
+    x:Class="OhMyLockScreen.Views.Editor.ErrorListPanel"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:OhMyLockScreen.Shared.Abstractions.Controls"
+    xmlns:ui="using:OhMyLockScreen.Shared.Controls.UI"
+    xmlns:vm="using:OhMyLockScreen.ViewModels"
+    Loaded="OnLoaded"
+    Unloaded="OnUnloaded"
+    SizeChanged="OnSizeChanged">
+    <controls:EditorPanelPageBase.Resources>
+        <Style x:Key="Cell" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+            <Setter Property="MaxLines" Value="1" />
+        </Style>
+        <Style x:Key="Heading" TargetType="TextBlock" BasedOn="{StaticResource Cell}">
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
+        </Style>
+        <Style x:Key="ErrorIcon" TargetType="ui:ViewFluentIcon">
+            <Setter Property="Icon" Value="DismissCircle" />
+            <Setter Property="IconVariant" Value="Filled" />
+            <Setter Property="FontSize" Value="16" />
+            <Setter Property="Foreground" Value="{ThemeResource SystemFillColorCriticalBrush}" />
+        </Style>
+        <DataTemplate x:Key="TableRow" x:DataType="vm:DriverErrorRow">
+            <Grid Padding="12,0" ColumnSpacing="10" ToolTipService.ToolTip="{x:Bind Tooltip}">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="16" />
+                    <ColumnDefinition Width="56" />
+                    <ColumnDefinition Width="3*" />
+                    <ColumnDefinition Width="1.3*" />
+                    <ColumnDefinition Width="1.2*" />
+                    <ColumnDefinition Width="36" />
+                    <ColumnDefinition Width="36" />
+                </Grid.ColumnDefinitions>
+                <ui:ViewFluentIcon Style="{StaticResource ErrorIcon}" />
+                <TextBlock Grid.Column="1" Style="{StaticResource Cell}" Text="{x:Bind Kind}" />
+                <TextBlock Grid.Column="2" Style="{StaticResource Cell}" Text="{x:Bind Message}" />
+                <TextBlock Grid.Column="3" Style="{StaticResource Cell}" Text="{x:Bind ObjectName}" />
+                <TextBlock Grid.Column="4" Style="{StaticResource Cell}" Text="{x:Bind Label}" />
+                <TextBlock Grid.Column="5" Style="{StaticResource Cell}" Text="{x:Bind Line}" />
+                <TextBlock Grid.Column="6" Style="{StaticResource Cell}" Text="{x:Bind Column}" />
+            </Grid>
+        </DataTemplate>
+        <DataTemplate x:Key="CompactRow" x:DataType="vm:DriverErrorRow">
+            <Grid Padding="12,5" ColumnSpacing="10" ToolTipService.ToolTip="{x:Bind Tooltip}">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="16" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <ui:ViewFluentIcon Style="{StaticResource ErrorIcon}" VerticalAlignment="Top" Margin="0,2,0,0" />
+                <StackPanel Grid.Column="1" Spacing="2">
+                    <TextBlock Style="{StaticResource Cell}" Text="{x:Bind Message}" />
+                    <TextBlock Style="{StaticResource Heading}" Text="{x:Bind Details}" />
+                </StackPanel>
+            </Grid>
+        </DataTemplate>
+    </controls:EditorPanelPageBase.Resources>
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+        <Grid
+            x:Name="Headings"
+            Padding="12,5"
+            ColumnSpacing="10"
+            Background="{ThemeResource SubtleFillColorSecondaryBrush}"
+            BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}"
+            BorderThickness="0,1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="16" />
+                <ColumnDefinition Width="56" />
+                <ColumnDefinition Width="3*" />
+                <ColumnDefinition Width="1.3*" />
+                <ColumnDefinition Width="1.2*" />
+                <ColumnDefinition Width="36" />
+                <ColumnDefinition Width="36" />
+            </Grid.ColumnDefinitions>
+            <TextBlock Grid.Column="1" Style="{StaticResource Heading}" Text="类型" />
+            <TextBlock Grid.Column="2" Style="{StaticResource Heading}" Text="说明" />
+            <TextBlock Grid.Column="3" Style="{StaticResource Heading}" Text="对象" />
+            <TextBlock Grid.Column="4" Style="{StaticResource Heading}" Text="属性" />
+            <TextBlock Grid.Column="5" Style="{StaticResource Heading}" Text="行" />
+            <TextBlock Grid.Column="6" Style="{StaticResource Heading}" Text="列" />
+        </Grid>
+        <ListView
+            x:Name="Errors"
+            Grid.Row="1"
+            AutomationProperties.Name="JS 驱动器错误"
+            IsItemClickEnabled="True"
+            ItemClick="OnItemClick"
+            ItemTemplate="{StaticResource TableRow}"
+            SelectionMode="Single">
+            <ListView.ItemContainerStyle>
+                <Style TargetType="ListViewItem">
+                    <Setter Property="MinHeight" Value="30" />
+                    <Setter Property="Padding" Value="0" />
+                    <Setter Property="Margin" Value="0" />
+                    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                </Style>
+            </ListView.ItemContainerStyle>
+        </ListView>
+        <TextBlock
+            x:Name="Empty"
+            Grid.Row="1"
+            HorizontalAlignment="Center"
+            VerticalAlignment="Center"
+            Style="{StaticResource CaptionTextBlockStyle}"
+            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+            Text="未发现错误" />
+    </Grid>
+</controls:EditorPanelPageBase>

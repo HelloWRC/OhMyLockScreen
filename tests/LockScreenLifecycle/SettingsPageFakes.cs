@@ -159,6 +159,7 @@ namespace OhMyLockScreen.Controls.Settings
 {
     public sealed partial class LockScreenProviderControl
     {
+        private new Shared.Controls.Scene.TestCompiledBindings Bindings { get; } = new(() => { });
         internal ProviderSettingsCard ProviderCard { get; } = new();
         internal ProviderSettingsCard LegacySetupCard { get; } = new();
         internal Button SwitcherLink { get; } = new() { Visibility = Visibility.Collapsed };
@@ -229,6 +230,7 @@ namespace OhMyLockScreen.Views.SettingsPages
 {
     public sealed partial class GeneralSettingsPage
     {
+        private new Shared.Controls.Scene.TestCompiledBindings Bindings { get; } = new(() => { });
         internal Grid PageRoot { get; } = new();
         internal ContentDialog EnableMcpDialog { get; } = new();
         internal ToggleSwitch McpEnableToggleSwitch { get; } = new();

@@ -56,12 +56,20 @@ public sealed partial class App
             Require(choices is [{ SelectedIndex: 0 }, { SelectedIndex: 2 }] && choices.All(box => box.Items.Count == 3),
                 "default frame rates and three choices per power source");
             await CapturePanelAsync(frame, "driver-frame-rate.png");
+            var repeaters = page.FindDescendants().OfType<Microsoft.UI.Xaml.Controls.ItemsRepeater>().ToArray();
+            Require(repeaters.Length > 0 && repeaters.All(SecondaryViewShutdown.GetTrack), "track settings template repeaters");
             choices[0].SelectedIndex = 1;
             Require(settings.JsDriverFrameRatePluggedIn == JsDriverFrameRate.Fps60 &&
                 settings.JsDriverFrameRateOnBattery == JsDriverFrameRate.Fps30, "plugged-in rate is independent");
             choices[1].SelectedIndex = 0;
             Require(settings.JsDriverFrameRatePluggedIn == JsDriverFrameRate.Fps60 &&
                 settings.JsDriverFrameRateOnBattery == JsDriverFrameRate.FollowRefreshRate, "battery rate is independent");
+            window.Content = previous;
+            await WaitUntilAsync(() => !page.IsLoaded, "settings unloaded");
+            settings.JsDriverFrameRatePluggedIn = JsDriverFrameRate.Fps30;
+            Require(choices[0].SelectedIndex == 1, "unloaded bindings stopped observing settings");
+            window.Content = frame;
+            await WaitUntilAsync(() => page.IsLoaded && choices[0].SelectedIndex == 2, "settings bindings restored on reload");
             Log("Driver frame rate controls: independent selections and correct defaults");
         }
         finally
@@ -211,6 +219,84 @@ public sealed partial class App
         {
             await browser.ExecuteScriptAsync("monaco.editor.getEditors()[0].trigger('preview', 'hideSuggestWidget', {});");
         }
+    }
+
+    private static async Task VerifyDriverErrorsAsync(EditorDockHost dock, SceneEditorViewModel model,
+        LayerSettings layer, ComponentSettings component, OpacityFeatureSettings opacity, WebView2 browser,
+        Func<bool> isLayoutAnimating)
+    {
+        var pane = (EditorDockPane)dock.FindName("BottomRight");
+        var driver = (EditorDockPane)dock.FindName("BottomLeft");
+        var entry = dock.FindDescendants().OfType<Button>().Single(button =>
+            button.DataContext is EditorDockButton data && data.Item.Id == ErrorListPanel.PanelId);
+        var property = OpacityFeatureSettings.OpacityProperty;
+        var original = opacity.GetJsDriver(property);
+        var grid = new GridElement();
+        layer.Rows.Add(grid);
+        try
+        {
+            model.Select(layer);
+            dock.Toggle(driver.Item!);
+            await WaitUntilAsync(() => !isLayoutAnimating() && driver.Item == null, "close driver before navigation");
+            var script = string.Concat(Enumerable.Repeat("// test\r\n", 30)) + "return () => {\r\n  return missing;\r\n}";
+            opacity.SetJsDriver(property, new JsDriverDefinition { Script = script });
+            grid.SetJsDriver(GridElement.ValueProperty, new JsDriverDefinition { Script = "const x = ;" });
+            ((IInvokeProvider)new ButtonAutomationPeer(entry).GetPattern(PatternInterface.Invoke)).Invoke();
+            await WaitUntilAsync(() => !isLayoutAnimating() && pane.Item?.Id == ErrorListPanel.PanelId, "open error list");
+            var panel = pane.FindDescendants().OfType<ErrorListPanel>().Single();
+            var errors = (ListView)panel.FindName("Errors");
+            await WaitUntilAsync(() => errors.Items.Count == 2 && errors.ContainerFromIndex(1) != null, "two live errors");
+            var row = errors.Items.Cast<DriverErrorRow>().Single(item => item.Kind == "运行时");
+            Require(row.ObjectName == "晚间问候" && row.Label == "不透明度" && row.Line == "32" && row.Column == "10",
+                "unselected runtime error and CRLF location");
+            model.SelectedItem!.IsExpanded = false;
+            await CapturePanelAsync((Grid)dock.FindName("BottomArea"), "driver-errors.png");
+            Require(!model.SelectedItem.IsExpanded, "parent collapsed before navigation");
+            var peer = FrameworkElementAutomationPeer.CreatePeerForElement(errors);
+            var item = peer.GetChildren()[errors.Items.IndexOf(row)];
+            ((IInvokeProvider)item.GetPattern(PatternInterface.Invoke)).Invoke();
+            await WaitUntilAsync(() => !isLayoutAnimating() && model.SelectedModel == component &&
+                driver.Item?.Id == JsDriverPanel.PanelId && browser.Visibility == Visibility.Visible, "navigate to feature");
+            Require(model.SelectedItem?.Parent?.IsExpanded == true, "reveal selected component in collapsed tree");
+            await CapturePanelAsync(pane, "driver-errors-split.png");
+            var location = await browser.ExecuteScriptAsync("""
+                (() => {
+                    const editor = monaco.editor.getEditors()[0];
+                    const { lineNumber, column } = editor.getPosition();
+                    const visible = editor.getVisibleRanges().some(r => r.startLineNumber <= lineNumber && r.endLineNumber >= lineNumber);
+                    return [lineNumber, column, visible, editor.getModel().getLineContent(lineNumber)];
+                })()
+                """);
+            Require(location == """[32,10,true,"  return missing;"]""", "Monaco error navigation: " + location);
+            var width = panel.Width;
+            panel.Width = EditorDockLayout.MinimumWidth;
+            await WaitUntilAsync(() => ((Grid)panel.FindName("Headings")).Visibility == Visibility.Collapsed,
+                "compact error list");
+            await CapturePanelAsync((Grid)dock.FindName("BottomArea"), "driver-errors-narrow.png");
+            panel.Width = width;
+            grid.SetJsDriver(GridElement.ValueProperty, null);
+            await browser.ExecuteScriptAsync("monaco.editor.getEditors()[0].getModel().setValue('return () => 0.5;')");
+            await WaitUntilAsync(() => errors.Items.Count == 0 && opacity.Opacity == 0.5, "repair clears errors");
+            opacity.SetJsDriver(property, new JsDriverDefinition
+            {
+                Script = "const read = useValue();\nreturn () => {\n  if (read() < 0.5) throw Error('low');\n  return 0.75;\n};"
+            });
+            Require(opacity.Opacity == 0.75 && errors.Items.Count == 0, "valid first evaluation");
+            opacity.Opacity = 0.25;
+            await WaitUntilAsync(() => errors.Items.Count == 1 && errors.Items[0] is DriverErrorRow { Line: "3", Message: "low" },
+                "input change creates a runtime error after successful initialization");
+            opacity.Opacity = 0.8;
+            await WaitUntilAsync(() => errors.Items.Count == 0 && opacity.Opacity == 0.75,
+                "successful input change clears the error without editing");
+            Log("Error list selected a feature, opened its script, revealed line 32 column 10 and cleared after repair");
+        }
+        finally
+        {
+            if (pane.Item != null) dock.Toggle(pane.Item);
+            layer.Rows.Remove(grid);
+            opacity.SetJsDriver(property, original);
+        }
+        await WaitUntilAsync(() => !isLayoutAnimating() && pane.Item == null, "close error list");
     }
 
     private static async Task<JsDriverPanel> VerifyJsDriversAsync(EditorDockHost dock, SceneEditorViewModel model,
@@ -378,6 +464,7 @@ public sealed partial class App
             Click(textActions);
             await WaitUntilAsync(() => panel.IsLoaded && textActions.IsChecked == true, "reopen preserved text script");
             Log("F Stop toggle, click to enable/open, Alt branch, panel disable, live title and retained script");
+            await VerifyDriverErrorsAsync(dock, model, layer, component, opacity, browser, isLayoutAnimating);
             model.Select(layer);
             await WaitUntilAsync(() => browser.Visibility == Visibility.Collapsed, "clear target on selection change");
             var row = new GridElement();

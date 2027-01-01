@@ -204,6 +204,7 @@ public sealed partial class App
         services.AddEditorPanel<ComponentLibraryPanel>();
         services.AddEditorPanel<InspectorPanel>();
         services.AddEditorPanel<JsDriverPanel>();
+        services.AddEditorPanel<ErrorListPanel>();
         services.AddEditorPanel<ManagedPropertiesPanel>();
         services.AddSettingsPage<GeneralSettingsPage>();
         services.AddSettingsPage<WeatherSettingsPage>();

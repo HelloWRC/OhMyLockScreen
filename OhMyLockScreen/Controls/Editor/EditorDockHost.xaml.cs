@@ -4,6 +4,7 @@ using OhMyLockScreen.Models.Editor;
 using OhMyLockScreen.Core.Properties;
 using OhMyLockScreen.Shared.Controls.Editing;
 using OhMyLockScreen.Shared.Models;
+using OhMyLockScreen.Shared.Models.Scripting;
 using OhMyLockScreen.Views.Editor;
 using OhMyLockScreen.Shared.Abstractions.Controls;
 using OhMyLockScreen.Shared.Attributes;
@@ -231,7 +232,10 @@ public sealed partial class EditorDockHost : UserControl, IJsDriverEditor
 
     private void Save() => LayoutChanged?.Invoke(_layout.Snapshot());
 
-    void IJsDriverEditor.EditDriver(ManagedObject owner, ManagedProperty property, string label)
+    void IJsDriverEditor.EditDriver(ManagedObject owner, ManagedProperty property, string label) =>
+        EditDriver(owner, property, label);
+
+    internal void EditDriver(ManagedObject owner, ManagedProperty property, string label, JsDriverError? error = null)
     {
         if (!_opened || _resolve == null || !_buttons.TryGetValue(JsDriverPanel.PanelId, out var button))
         {
@@ -242,7 +246,7 @@ public sealed partial class EditorDockHost : UserControl, IJsDriverEditor
         Commit(button.Item, true);
         if (button.Item.IsOpen && _resolve(button.Item.Id) is JsDriverPanel panel)
         {
-            panel.Edit(owner, property, label);
+            panel.Edit(owner, property, label, error);
         }
     }
 

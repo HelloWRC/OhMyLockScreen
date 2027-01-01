@@ -41,7 +41,7 @@ public static class SecondaryViewShutdown
     {
         private static readonly Guid IidUnknown = new("00000000-0000-0000-C000-000000000046");
         private readonly List<IWeakReference> _pivots = [];
-        private readonly List<WeakReference<ItemsRepeater>> _repeaters = [];
+        private readonly List<IWeakReference> _repeaters = [];
         private readonly List<IObjectReference> _pendingRelease = [];
         internal HashSet<FeatureAttacher> Features { get; } = [];
         private bool _closing;
@@ -58,21 +58,21 @@ public static class SecondaryViewShutdown
         internal void Track(DependencyObject target)
         {
             if (_closing) return;
-            if (target is Pivot pivot)
+            var entries = target switch
             {
-                // 原生控件可能比托管投影更长寿。平时只保留 WinRT 弱引用。
-                _pivots.RemoveAll(entry =>
-                {
-                    using var reference = entry.Resolve(IidUnknown);
-                    return reference == null;
-                });
-                _pivots.Add(pivot.As<IWeakReferenceSource>().GetWeakReference());
-            }
-            else if (target is ItemsRepeater repeater)
+                Pivot => _pivots,
+                ItemsRepeater => _repeaters,
+                _ => null
+            };
+            if (entries == null) return;
+
+            // 原生控件可能比托管投影更长寿。平时只保留 WinRT 弱引用。
+            entries.RemoveAll(entry =>
             {
-                _repeaters.RemoveAll(entry => !entry.TryGetTarget(out _));
-                _repeaters.Add(new WeakReference<ItemsRepeater>(repeater));
-            }
+                using var reference = entry.Resolve(IidUnknown);
+                return reference == null;
+            });
+            entries.Add(target.As<IWeakReferenceSource>().GetWeakReference());
         }
 
         private void OnShutdownStarting(DispatcherQueue sender, DispatcherQueueShutdownStartingEventArgs args)
@@ -91,7 +91,11 @@ public static class SecondaryViewShutdown
             // 不能让 WinUI 在终结器线程撤销集合订阅。
             foreach (var entry in _repeaters)
             {
-                if (entry.TryGetTarget(out var repeater)) repeater.ItemsSource = null;
+                using var reference = entry.Resolve(IidUnknown);
+                if (reference != null)
+                {
+                    MarshalInspectable<ItemsRepeater>.FromAbi(reference.ThisPtr).ItemsSource = null;
+                }
             }
 
             foreach (var entry in _pivots)

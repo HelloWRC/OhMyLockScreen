@@ -24,6 +24,8 @@ using Windows.UI.Xaml.Controls;
 using Windows.UI.Xaml.Hosting;
 using Windows.UI.Xaml.Markup;
 using Windows.UI.Xaml.Media;
+using WinRT;
+using WinRT.Interop;
 
 namespace RenderingPreview;
 
@@ -153,6 +155,11 @@ public sealed partial class App : Application, IXamlMetadataProvider
                 await result;
                 await WaitUntilAsync(() => frames > 0, "A while B open");
             }
+            catch (Exception error)
+            {
+                Log($"Verification failed before closing the secondary view: {error}");
+                throw;
+            }
             finally
             {
                 await second.RunAsync(CoreDispatcherPriority.Normal, () =>
@@ -175,6 +182,7 @@ public sealed partial class App : Application, IXamlMetadataProvider
         {
             Require(second.HasThreadAccess && !first.HasThreadAccess, "Distinct UI dispatchers");
             Log($"B thread {Environment.CurrentManagedThreadId}, reverse={reverse}");
+            if (reverse) VerifyRepeaterShutdown(failed);
             var source = new ViewFluentIconSource();
             Require(source.FontFamily.Source.Contains("Size20.otf"), "B can create an icon source");
             await VerifyCardsAsync(reverse ? () => first.RunAsync(CoreDispatcherPriority.Normal, Subscribe).AsTask() : null);
@@ -185,6 +193,32 @@ public sealed partial class App : Application, IXamlMetadataProvider
             await VerifyEditorAsync(reverse ? () => VerifyWindowReopenAsync(mainQueue, manual) : null);
             Log("Editor panel, outline, zoom and docking");
         }
+    }
+
+    private static void VerifyRepeaterShutdown(TaskCompletionSource failed)
+    {
+        // 只保留原生引用，允许托管投影在窗口合并期间被回收。
+        var cards = LoadTemplate<ItemsRepeater>("Cards");
+        cards.ItemsSource = new ObservableCollection<SceneCardItem>();
+        var native = cards.As<IWeakReferenceSource>().GetWeakReference()
+            .Resolve(new Guid("00000000-0000-0000-C000-000000000046"))
+            ?? throw new InvalidOperationException("Cannot retain the native repeater.");
+        DispatcherQueue.GetForCurrentThread().ShutdownStarting += (_, _) =>
+        {
+            try
+            {
+                var repeater = MarshalInspectable<ItemsRepeater>.FromAbi(native.ThisPtr);
+                Require(repeater.ItemsSource == null, "secondary view released native repeater source");
+            }
+            catch (Exception error)
+            {
+                failed.TrySetException(error);
+            }
+            finally
+            {
+                native.Dispose();
+            }
+        };
     }
 
     private static async Task VerifyCardsAsync(Func<Task>? subscribeFirst)

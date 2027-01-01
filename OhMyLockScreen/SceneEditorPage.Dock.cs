@@ -82,6 +82,9 @@ public sealed partial class SceneEditorPage
             case JsDriverPanel drivers:
                 drivers.Attach(ViewModel);
                 break;
+            case ErrorListPanel errors:
+                errors.Attach(ViewModel, ComponentPanels);
+                break;
         }
 
         return page;
@@ -141,6 +144,7 @@ public sealed partial class SceneEditorPage
             ComponentPanels.Unbind();
             // 作用域中的异步依赖可能在线程池上继续释放，先在窗口线程解除内置页的 XAML 引用。
             ActiveDriverPanel?.Detach(ViewModel);
+            (session.TryGet(ErrorListPanel.PanelId) as ErrorListPanel)?.Detach();
             ActiveTree?.Detach();
             ActiveLibrary?.Detach();
             ActiveInspector?.Detach();

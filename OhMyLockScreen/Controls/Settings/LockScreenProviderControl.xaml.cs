@@ -83,11 +83,17 @@ public sealed partial class LockScreenProviderControl : UserControl
     {
         if (!IsLoaded)
         {
-            Stop();
+            DetachView();
         }
     }
 
-    private void OnWindowClosed(object sender, CoreWindowEventArgs args) => Stop();
+    private void OnWindowClosed(object sender, CoreWindowEventArgs args) => DetachView();
+
+    private void DetachView()
+    {
+        Bindings.StopTracking();
+        Stop();
+    }
 
     private void Stop()
     {

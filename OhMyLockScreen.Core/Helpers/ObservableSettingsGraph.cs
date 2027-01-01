@@ -13,6 +13,7 @@ public sealed class ObservableSettingsGraph : IDisposable
     private readonly Action<object, string?, bool> _changed;
     private readonly Action<object, string?>? _temporaryChanged;
     private readonly Action<IReadOnlySet<object>>? _graphChanged;
+    private readonly Action<object, object?>? _visited;
     private readonly CompositeDisposable _subscriptions = new();
     private bool _disposed;
     public ObservableSettingsGraph(object root, Action<object, string?, bool> changed)
@@ -26,12 +27,14 @@ public sealed class ObservableSettingsGraph : IDisposable
     }
 
     internal ObservableSettingsGraph(object root, Action<object, string?, bool> changed,
-        Action<object, string?>? temporaryChanged, Action<IReadOnlySet<object>>? graphChanged)
+        Action<object, string?>? temporaryChanged, Action<IReadOnlySet<object>>? graphChanged,
+        Action<object, object?>? visited = null)
     {
         _root = root;
         _changed = changed;
         _temporaryChanged = temporaryChanged;
         _graphChanged = graphChanged;
+        _visited = visited;
         Subscribe();
     }
 
@@ -39,17 +42,18 @@ public sealed class ObservableSettingsGraph : IDisposable
     {
         _subscriptions.Clear();
         var visited = new HashSet<object>(ReferenceEqualityComparer.Instance);
-        Visit(_root, visited);
+        Visit(_root, null, visited);
         _graphChanged?.Invoke(visited);
     }
 
-    private void Visit(object? value, HashSet<object> visited)
+    private void Visit(object? value, object? parent, HashSet<object> visited)
     {
         if (value == null || value is string || !visited.Add(value))
         {
             return;
         }
 
+        _visited?.Invoke(value, parent);
         if (value is INotifyCollectionChanged collection)
         {
             NotifyCollectionChangedEventHandler handler = (_, _) => OnChanged(value, null, true);
@@ -61,7 +65,7 @@ public sealed class ObservableSettingsGraph : IDisposable
         {
             foreach (var item in items)
             {
-                Visit(item, visited);
+                Visit(item, value, visited);
             }
 
             return;
@@ -107,7 +111,7 @@ public sealed class ObservableSettingsGraph : IDisposable
                 var child = managed != null && ManagedProperty.GetRegistered(value.GetType()).TryGetValue(property.Name, out var descriptor)
                     ? descriptor.GetBaseValue(managed)
                     : property.GetValue(value);
-                Visit(child, visited);
+                Visit(child, value, visited);
             }
         }
     }

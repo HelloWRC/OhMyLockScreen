@@ -41,6 +41,8 @@ public sealed partial class SceneEditorViewModel : ObservableObject, IDisposable
     private readonly ComponentRegistryService _components;
     private readonly IPrimaryDisplayService _primaryDisplay;
     private ObservableSettingsGraph? _graph;
+    private readonly Dictionary<object, INode> _settingsNodes = new(ReferenceEqualityComparer.Instance);
+    internal IReadOnlyDictionary<object, INode> SettingsNodes => _settingsNodes;
     private object? _pendingSelectionModel;
     private IReadOnlyDictionary<object, bool>? _pendingExpansionStates;
     private bool _updatingTree;
@@ -216,7 +218,18 @@ public sealed partial class SceneEditorViewModel : ObservableObject, IDisposable
     }
 
     private ObservableSettingsGraph ObserveScene(SceneSettings scene) =>
-        new(scene, OnSceneChanged, OnTemporaryValueChanged, objects => SettingsGraphChanged?.Invoke(objects));
+        new(scene, OnSceneChanged, OnTemporaryValueChanged, objects => SettingsGraphChanged?.Invoke(objects), IndexSetting);
+
+    private void IndexSetting(object value, object? parent)
+    {
+        // 与驱动器共用设置树的遍历规则，覆盖插件的嵌套设置、特性和网格行列。
+        if (parent == null)
+        {
+            _settingsNodes.Clear();
+        }
+        _settingsNodes[value] = value is SceneSettings or LayerSettings or ComponentSettings
+            ? (INode)value : _settingsNodes[parent!];
+    }
 
     internal void SetAlignmentGuides(
         IReadOnlyList<CanvasGuideLine> lines,
@@ -1122,6 +1135,7 @@ public sealed partial class SceneEditorViewModel : ObservableObject, IDisposable
     {
         _graph?.Dispose();
         _graph = null;
+        _settingsNodes.Clear();
         _scenes.FlushPending();
     }
 

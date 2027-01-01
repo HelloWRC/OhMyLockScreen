@@ -96,6 +96,7 @@ internal static partial class JsDriverTests
         run("JS drivers convert complex brushes, wallpaper options, nullable numbers, dates and enums", SpecialValues);
         run("Wallpaper Engine pushes effective edits and resets through pass-through drivers", WallpaperEdits);
         run("Invalid scripts fall back independently, enforce limits and recover on edit", Failures);
+        run("JS diagnostics map syntax, initialization, runtime, library and limit failures back to the source", Diagnostics);
     }
 
     private static void Check(bool condition, string message)
@@ -655,6 +656,32 @@ internal static partial class JsDriverTests
         web.ClearWallpaperEngineProperties();
         Check(updates.Count == 0 && web.WallpaperEngineProperties!["speed"].GetInt32() == 5,
             "Edits hidden by an override should not be pushed.");
+    }
+
+    private static void Diagnostics()
+    {
+        using var f = new Fixture();
+        using var session = f.Attach();
+        var changes = 0;
+        f.Layer.JsDriverErrorChanged += _ => changes++;
+        Verify("\r\n  const a = ;", JsDriverErrorKind.Syntax, 2, 13);
+        Verify("\n  throw Error('bad');", JsDriverErrorKind.Initialization, 2, 9);
+        Verify("return () => {\n  return missing;\n}", JsDriverErrorKind.Runtime, 2, 10);
+        Verify("return () => {\n  return 'text';\n}", JsDriverErrorKind.Runtime, 2, 10);
+        Verify("return () => {\n  return map(1, 0, 0, 1, 2);\n}", JsDriverErrorKind.Runtime, 2, 10);
+        Verify("return () => {\n  while (true) {}\n}", JsDriverErrorKind.Limit, 2, 16);
+        Verify("\nreturn () => {\n  while (true) {}\n}", JsDriverErrorKind.Limit, 3, 16);
+        Check(changes == 7, "A diagnostic at a new position must notify even if its message is unchanged.");
+        f.Layer.SetJsDriver(Spacing, null);
+        Check(changes == 8 && f.Layer.GetJsDriverDiagnostic(Spacing) == null, "Removed driver retained its error.");
+
+        void Verify(string script, JsDriverErrorKind kind, int line, int column)
+        {
+            f.Layer.SetJsDriver(Spacing, Script(script));
+            var result = f.Layer.GetJsDriverDiagnostic(Spacing);
+            Check(result != null && result.Kind == kind && result.Line == line && result.Column == column,
+                $"Expected {kind} at {line}:{column}, got {result}");
+        }
     }
 
     private static void Failures()

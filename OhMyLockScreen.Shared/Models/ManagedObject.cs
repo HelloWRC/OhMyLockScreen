@@ -10,16 +10,18 @@ public abstract class ManagedObject : ObservableObject, IManagedObject, ITempora
 {
     private ManagedBaseValues? _baseValues;
     private ImmutableDictionary<string, JsDriverDefinition>? _jsDrivers;
-    private Dictionary<ManagedProperty, string>? _driverErrors;
+    private Dictionary<ManagedProperty, JsDriverError>? _driverErrors;
     private int _temporaryCount;
 
     public event EventHandler<BaseValueChangedEventArgs>? BaseValueChanged;
     internal event Action<ManagedProperty>? TemporaryValuePresenceChanged;
     internal event Action<ManagedProperty>? JsDriverErrorChanged;
 
-    internal string? GetJsDriverError(ManagedProperty property) => _driverErrors?.GetValueOrDefault(property);
+    internal string? GetJsDriverError(ManagedProperty property) => GetJsDriverDiagnostic(property)?.Message;
 
-    internal void SetJsDriverError(ManagedProperty property, string? error)
+    internal JsDriverError? GetJsDriverDiagnostic(ManagedProperty property) => _driverErrors?.GetValueOrDefault(property);
+
+    internal void SetJsDriverError(ManagedProperty property, JsDriverError? error)
     {
         if (error == null)
         {
@@ -30,7 +32,7 @@ public abstract class ManagedObject : ObservableObject, IManagedObject, ITempora
         }
         else
         {
-            if (GetJsDriverError(property) == error)
+            if (GetJsDriverDiagnostic(property) == error)
             {
                 return;
             }

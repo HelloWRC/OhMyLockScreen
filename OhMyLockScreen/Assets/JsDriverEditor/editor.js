@@ -116,6 +116,11 @@ require(["vs/editor/editor.main"], () => {
             model.onDidChangeContent(() => send("change"));
         }
         editor.layout();
+        if (data.line && model.getValue(monaco.editor.EndOfLinePreference.LF) === data.script.replace(/\r\n?/g, "\n")) {
+            const position = model.validatePosition({ lineNumber: data.line, column: data.column ?? 1 });
+            editor.setPosition(position);
+            editor.revealPositionInCenter(position, monaco.editor.ScrollType.Immediate);
+        }
         editor.focus();
     });
 

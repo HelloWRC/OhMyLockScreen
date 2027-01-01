@@ -42,6 +42,7 @@ public sealed partial class JsDriverPanel : EditorPanelPageBase
     private bool _disposed;
     private string? _pending;
     private string? _script;
+    private JsDriverError? _navigation;
     private INode? _selection;
     private INotifyPropertyChanged? _nameSource;
     private string _label = "";
@@ -68,7 +69,7 @@ public sealed partial class JsDriverPanel : EditorPanelPageBase
         }
     }
 
-    internal void Edit(ManagedObject owner, ManagedProperty property, string label)
+    internal void Edit(ManagedObject owner, ManagedProperty property, string label, JsDriverError? error = null)
     {
         if (_disposed)
         {
@@ -102,6 +103,7 @@ public sealed partial class JsDriverPanel : EditorPanelPageBase
             RefreshStatus();
         }
 
+        _navigation = error;
         _label = label;
         UpdateHeader();
         if (IsLoaded)
@@ -172,6 +174,7 @@ public sealed partial class JsDriverPanel : EditorPanelPageBase
         }
         _selection = null;
         _script = null;
+        _navigation = null;
         Header = "JS 驱动器";
         if (_view != null)
         {
@@ -348,14 +351,18 @@ public sealed partial class JsDriverPanel : EditorPanelPageBase
 
         _view.Opacity = 1;
         _view.Visibility = Visibility.Visible;
+        var target = _owner?.GetJsDriverDiagnostic(_property) == _navigation ? _navigation : null;
         _core.PostWebMessageAsJson(JsonSerializer.Serialize(new
         {
             kind = "open",
             revision = _revision,
             theme = Theme,
             script = _script,
+            line = target?.Line,
+            column = target?.Column,
             declarations = _catalog.GetDeclarations(_property)
         }));
+        _navigation = null;
     }
 
     private void OnTimer(object? sender, object args) => Commit();
@@ -414,6 +421,7 @@ public sealed partial class JsDriverPanel : EditorPanelPageBase
 
         _pending = null;
         _script = script;
+        _navigation = null;
         _revision++;
         if (_ready && IsLoaded)
         {

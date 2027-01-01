@@ -217,6 +217,8 @@ public sealed partial class GeneralSettingsPage : SettingsPageBase
         {
             _window.Activated -= OnWindowActivated;
             _window.Activated += OnWindowActivated;
+            _window.Closed -= OnWindowClosed;
+            _window.Closed += OnWindowClosed;
         }
 
         if (_httpServer is not null)
@@ -243,11 +245,20 @@ public sealed partial class GeneralSettingsPage : SettingsPageBase
             return;
         }
 
+        DetachView();
+    }
+
+    private void OnWindowClosed(object sender, CoreWindowEventArgs args) => DetachView();
+
+    private void DetachView()
+    {
+        Bindings.StopTracking();
         Settings.PropertyChanged -= OnSettingsPropertyChanged;
 
         if (_window is not null)
         {
             _window.Activated -= OnWindowActivated;
+            _window.Closed -= OnWindowClosed;
             _window = null;
         }
 

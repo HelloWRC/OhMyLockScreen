@@ -20,6 +20,10 @@
 
 .NET 10 的 UWP 次视图退出后，终结器仍可能释放 XAML 对象，见 [dotnet/runtime#133849](https://github.com/dotnet/runtime/issues/133849)。本项目中 `Pivot` 析构需要访问视图的显示信息，WinUI 2 `ItemsRepeater` 析构也可能撤销集合订阅。使用 `SecondaryViewShutdown.Track` 在次视图真正退出时先解绑集合，并在调度队列仍可处理 COM 调用期间等待终结器，最后由原 UI 线程释放临时保留的原生引用。等待有时限，不能在 UI 线程同步等待终结器。
 
+跟踪 `Pivot` 和 `ItemsRepeater` 时使用 WinRT 弱引用，托管投影回收后原生控件可能仍在。`SettingsExpander` 模板中的列表可能在首次展开后才挂载，展开事件发生时还找不到列表。应用在展开器加载和尺寸变化时登记模板中的列表。
+
+共享设置上的 `x:Bind` 也会跨视图存活。通用设置页和锁屏提供方控件在实际卸载或窗口关闭时停止跟踪，重新加载时由 XAML 恢复绑定。否则其他视图更改设置时，旧的绑定监听器可能在清理过程中访问已释放的控件。
+
 独立的 `tests/RenderingPreview` 使用模拟锁屏服务。以 Debug x64 构建后，通过 `tests/ComponentBackgroundPreview/LaunchMediaPreview.ps1 -Scenario rendering` 验证页面往返、窗口重新显示、直接关闭和立即新建次视图。使用 `rendering-user` 时，在第二个编辑器窗口标题出现 `Editor close check` 后点击 ×。结果写入该预览包的 `LocalState/rendering.txt`。
 
 ### 锁屏副屏窗口的兼容性与进程内托管
