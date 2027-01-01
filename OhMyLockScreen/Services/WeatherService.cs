@@ -12,6 +12,7 @@ using OhMyLockScreen.Models;
 using OhMyLockScreen.Shared.Abstractions.Services.Weather;
 using OhMyLockScreen.Shared.Models.Weather;
 using Windows.Devices.Geolocation;
+using Windows.Networking.Connectivity;
 using Windows.UI.Core;
 using Windows.UI.Xaml;
 
@@ -24,7 +25,7 @@ internal sealed class WeatherService : ObservableRecipient, IWeatherService, IHo
     private readonly TimeProvider _clock;
     private readonly ILogger<WeatherService> _logger;
     private readonly CoreDispatcher? _dispatcher;
-    private readonly Lock _timerLock = new();
+    private readonly Lock _lifetimeLock = new();
     private DispatcherTimer? _updateTimer;
     private readonly CancellationTokenSource _shutdown = new();
     private Settings _observedSettings;
@@ -35,6 +36,7 @@ internal sealed class WeatherService : ObservableRecipient, IWeatherService, IHo
     private volatile bool _started;
     private volatile bool _disposed;
     private int _queryVersion;
+    private bool _retryWhenOnline;
     private string? _automaticMessage;
 
     private Settings Settings => _settingsService.Settings;
@@ -84,7 +86,7 @@ internal sealed class WeatherService : ObservableRecipient, IWeatherService, IHo
             : default;
         await OnUiAsync(() =>
         {
-            lock (_timerLock)
+            lock (_lifetimeLock)
             {
                 if (_disposed || _started) return;
                 _updateTimer = new DispatcherTimer { Interval = TimeSpan.FromMinutes(5) };
@@ -105,10 +107,11 @@ internal sealed class WeatherService : ObservableRecipient, IWeatherService, IHo
     private void Stop()
     {
         DispatcherTimer? timer;
-        lock (_timerLock)
+        lock (_lifetimeLock)
         {
             _started = false;
             Interlocked.Increment(ref _queryVersion);
+            SetNetworkRetry(false);
             timer = _updateTimer;
             _updateTimer = null;
         }
@@ -143,15 +146,25 @@ internal sealed class WeatherService : ObservableRecipient, IWeatherService, IHo
 
     public async Task QueryWeatherAsync() => await QueryWeatherWithResultAsync();
 
-    public async Task<WeatherQueryResult> QueryWeatherWithResultAsync()
+    public Task<WeatherQueryResult> QueryWeatherWithResultAsync() => QueryWeatherCoreAsync(isRetry: false);
+
+    private async Task<WeatherQueryResult> QueryWeatherCoreAsync(bool isRetry)
     {
-        if (_disposed) return new();
-        var version = Interlocked.Increment(ref _queryVersion);
+        int version;
+        CancellationToken cancellationToken;
+        lock (_lifetimeLock)
+        {
+            if (_disposed || isRetry && (!_started || !_retryWhenOnline)) return new();
+            SetNetworkRetry(false);
+            version = Interlocked.Increment(ref _queryVersion);
+            cancellationToken = _shutdown.Token;
+        }
+
         var query = Location.Query;
         if (!query.IsConfigured) return new();
 
         var result = new WeatherQueryResult();
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(_shutdown.Token);
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(TimeSpan.FromSeconds(25));
         try
         {
@@ -186,11 +199,49 @@ internal sealed class WeatherService : ObservableRecipient, IWeatherService, IHo
             await OnUiAsync(() =>
             {
                 if (_disposed || version != _queryVersion || query != Location.Query) return;
+                if (!isRetry && exception is (HttpRequestException { StatusCode: null } or OperationCanceledException))
+                {
+                    lock (_lifetimeLock)
+                    {
+                        if (_started && version == _queryVersion) SetNetworkRetry(true);
+                    }
+                }
                 IsWeatherRefreshed = false;
                 result = new WeatherQueryResult(ErrorMessage: error);
             });
         }
         return result;
+    }
+
+    private void SetNetworkRetry(bool enabled)
+    {
+        if (enabled == _retryWhenOnline) return;
+        try
+        {
+            if (enabled) NetworkInformation.NetworkStatusChanged += OnNetworkStatusChanged;
+            else NetworkInformation.NetworkStatusChanged -= OnNetworkStatusChanged;
+            _retryWhenOnline = enabled;
+        }
+        catch (Exception error)
+        {
+            System.Diagnostics.Debug.WriteLine($"无法切换天气网络监听：{error.GetType().Name}");
+        }
+    }
+
+    private async void OnNetworkStatusChanged(object sender)
+    {
+        try
+        {
+            var profile = NetworkInformation.GetInternetConnectionProfile();
+            if (profile?.GetNetworkConnectivityLevel() == NetworkConnectivityLevel.InternetAccess)
+            {
+                await QueryWeatherCoreAsync(isRetry: true).ConfigureAwait(false);
+            }
+        }
+        catch (Exception error)
+        {
+            System.Diagnostics.Debug.WriteLine($"无法在网络恢复后刷新天气：{error.GetType().Name}");
+        }
     }
 
     public string GetWeatherTextByCode(string? code) => WeatherSymbols.ConditionText(code);
