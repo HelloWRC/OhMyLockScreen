@@ -61,7 +61,7 @@ public sealed partial class SceneService : ISceneService, IDisposable
         _logger = logger;
         ScenesPath = Path.Combine(dataPath, "Scenes");
         _previewsPath = Path.Combine(dataPath, "ScenePreviews");
-        _replaceFile = replaceFile ?? ReplaceSnapshotFile;
+        _replaceFile = replaceFile ?? ConfigureFileHelper.ReplaceSnapshot;
         _deleteTemporaryFile = deleteTemporaryFile ?? File.Delete;
         _retryDelay = retryDelay ?? Thread.Sleep;
         _retryDelays = retryDelays ?? DefaultSnapshotRetryDelays;
@@ -611,8 +611,7 @@ public sealed partial class SceneService : ISceneService, IDisposable
                 },
                 canRetry: () => !Directory.Exists(temporaryPath));
 
-            // Windows MoveFileEx can transiently fail with UnauthorizedAccessException or IOException
-            // while antivirus, search indexing, or another process briefly holds the target file.
+            // 杀毒软件和索引服务可能短暂独占目标文件。
             ExecuteWithTransientFileRetry(
                 () => _replaceFile(temporaryPath, path),
                 canRetry: () => !Directory.Exists(path));
@@ -641,7 +640,7 @@ public sealed partial class SceneService : ISceneService, IDisposable
                 canRetry: () => !Directory.Exists(temporaryPath));
 
             ExecuteWithTransientFileRetry(
-                () => ReplaceSnapshotFile(temporaryPath, metadataPath),
+                () => ConfigureFileHelper.ReplaceSnapshot(temporaryPath, metadataPath),
                 canRetry: () => !Directory.Exists(metadataPath));
         }
         finally
@@ -681,9 +680,6 @@ public sealed partial class SceneService : ISceneService, IDisposable
             }
         }
     }
-
-    private static void ReplaceSnapshotFile(string sourcePath, string destinationPath) =>
-        File.Move(sourcePath, destinationPath, overwrite: true);
 
     private static bool IsTransientFileLockException(Exception exception) =>
         exception is UnauthorizedAccessException
