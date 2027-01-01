@@ -4,6 +4,7 @@ using System.Reflection;
 using System.Runtime.ExceptionServices;
 using System.Security.Cryptography;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
 using FluentIcons.Common;
 using OhMyLockScreen;
@@ -2101,6 +2102,45 @@ internal static class SceneTests
             Check(File.ReadAllText(settingsPath).Contains(id.ToString("D")), "Saved IDs are no longer canonical.");
             using var invalid = new MemoryStream("""{"SceneId":"not-a-guid"}"""u8.ToArray());
             Throws<System.Text.Json.JsonException>(() => ConfigureFileHelper.LoadConfigUnWrapped<SceneSettings>(invalid));
+        });
+        run("An unreadable primary lock scene shows a temporary clock and recovers on reload", () =>
+        {
+            using var fixture = new Fixture();
+            IAppHost.Host = new HostBuilder().ConfigureServices(services =>
+            {
+                services.AddSingleton<ISceneService>(fixture.Service);
+                services.AddSingleton(fixture.Settings);
+                services.AddSingleton(fixture.Registry);
+            }).Build();
+            var id = fixture.Service.ActiveSceneId;
+            var path = Path.Combine(fixture.Service.GetSceneDirectory(id), "scene.json");
+            var original = File.ReadAllBytes(path);
+            File.WriteAllText(path, "broken primary");
+            File.WriteAllText(path + ".bak", "broken backup");
+
+            var page = new MainPage();
+            page.Load();
+            Window.Current.Dispatcher.Drain();
+            var fallback = page.RootScenePresenter.Scene;
+            Check(fallback != null && fallback.SceneId != id
+                && fallback.Layers.SelectMany(layer => layer.Children).Single().Id == ClockComponent.Id,
+                "The primary lock view remained empty or exposed unrelated components.");
+            Check(fixture.Service.ActiveSceneId == id && File.ReadAllText(path) == "broken primary"
+                && File.ReadAllText(path + ".bak") == "broken backup" && fixture.Service.GetScenes().Count == 1,
+                "The temporary clock replaced the selected scene or its original files.");
+
+            File.WriteAllBytes(path, original);
+            page.RefreshActiveScene();
+            Window.Current.Dispatcher.Drain();
+            var recovered = page.RootScenePresenter.Scene;
+            Check(recovered?.SceneId == id, "A repaired scene did not replace the temporary clock.");
+            File.WriteAllText(path, "broken again");
+            File.WriteAllText(path + ".bak", "broken backup");
+            page.RefreshActiveScene();
+            Window.Current.Dispatcher.Drain();
+            Check(ReferenceEquals(recovered, page.RootScenePresenter.Scene),
+                "A failed refresh discarded a previously loaded good scene.");
+            page.Unload();
         });
         run("Corrupt scene configs recover from backups and retain unrecoverable original bytes", () =>
         {
