@@ -2073,6 +2073,35 @@ internal static class SceneTests
             fixture.Service.FlushPending();
             Check(fixture.Service.Load(editor.Scene.SceneId).Layers[1].Children.Count == 0, "Deleting a component was not saved.");
         });
+        await runAsync("Compact scene IDs load consistently from settings, metadata and the scene body", async () =>
+        {
+            using var fixture = new Fixture();
+            var id = fixture.Service.ActiveSceneId;
+            var directory = fixture.Service.GetSceneDirectory(id);
+            var settingsPath = Path.Combine(ApplicationData.Current.LocalFolder.Path, "Settings.json");
+            File.WriteAllText(settingsPath, $$"""
+                {
+                    "ActiveSceneId":"{{id:N}}",
+                    "LastEditedSceneId":"{{id:N}}",
+                    "MonitorSceneBindings":[{"SceneId":"{{id:N}}"},{"SceneId":null}],
+                    "EnableSentryTelemetry":false
+                }
+                """);
+            File.WriteAllText(Path.Combine(directory, "scene.json"), $$"""{"SceneId":"{{id:N}}","Name":"Body"}""");
+            File.WriteAllText(Path.Combine(directory, "metadata.json"), $$"""{"SceneId":"{{id:N}}","Name":"Card"}""");
+            fixture.Service.Reload();
+            var settings = fixture.Settings.Settings;
+            Check(settings.ActiveSceneId == id && settings.LastEditedSceneId == id && !settings.EnableSentryTelemetry
+                && settings.MonitorSceneBindings is [{ SceneId: var bound }, { SceneId: null }] && bound == id,
+                "A compact ID reset the other settings or lost monitor bindings.");
+            Check((await fixture.Service.LoadSceneInfoAsync(id))?.Name == "Card"
+                && fixture.Service.Load(id) is { Name: "Card", SceneId: var loaded } && loaded == id,
+                "The manager and presenter did not agree on a compact ID.");
+            fixture.Settings.SaveSettings();
+            Check(File.ReadAllText(settingsPath).Contains(id.ToString("D")), "Saved IDs are no longer canonical.");
+            using var invalid = new MemoryStream("""{"SceneId":"not-a-guid"}"""u8.ToArray());
+            Throws<System.Text.Json.JsonException>(() => ConfigureFileHelper.LoadConfigUnWrapped<SceneSettings>(invalid));
+        });
         run("Corrupt scene configs recover from backups and retain unrecoverable original bytes", () =>
         {
             using var fixture = new Fixture();

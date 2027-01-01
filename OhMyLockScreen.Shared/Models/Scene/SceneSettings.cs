@@ -4,6 +4,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using OhMyLockScreen.Shared.Abstractions.Models.FeatureHost;
 using OhMyLockScreen.Shared.Abstractions.Models.Scene;
 using OhMyLockScreen.Shared.Attributes.Schema;
+using OhMyLockScreen.Shared.Helpers.Serialization;
 using OhMyLockScreen.Shared.Models.FeatureHost;
 
 namespace OhMyLockScreen.Shared.Models.Scene;
@@ -18,6 +19,7 @@ public partial class SceneSettings : ObservableObject, IFeatureContainer, INode,
     }
 
     [ObservableProperty]
+    [property: JsonConverter(typeof(SceneIdJsonConverter))]
     [NotifyPropertyChangedFor(nameof(NodeId))]
     private Guid _sceneId = Guid.NewGuid();
     [ObservableProperty]
