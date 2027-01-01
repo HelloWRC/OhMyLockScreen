@@ -77,6 +77,7 @@ public sealed partial class App : Application, IXamlMetadataProvider
             {
                 IAppHost.Host = host;
                 IAppHost.GetRequiredService<ISceneService>().Initialize();
+                await VerifyCharacterSpacingAsync();
                 var originalViews = CoreApplication.Views.Count;
                 var shutdowns = new List<Task>();
                 await RunViewsAsync(false, failed, shutdowns, false);

@@ -16,6 +16,7 @@
             Text="{x:Bind HoursText, Mode=OneWay}" />
         <TextBlock
             x:Name="MinuteSeparator"
+            Margin="{x:Bind SeparatorMargin(TextContent.CharacterSpacing, TextContent.FontSize), Mode=OneWay}"
             Visibility="{x:Bind Settings.ShowMinuteSeparator, Mode=OneWay}"
             Text=":"
             Opacity="{x:Bind SeparatorOpacity, Mode=OneWay}"
@@ -24,6 +25,7 @@
             TextDecorations="{x:Bind TextContent.TextDecorations, Mode=OneWay}" />
         <TextBlock
             x:Name="MinutesContent"
+            CharacterSpacing="{x:Bind TextContent.CharacterSpacing, Mode=OneWay}"
             Visibility="{x:Bind Settings.ShowMinutes, Mode=OneWay}"
             Text="{x:Bind MinutesText, Mode=OneWay}"
             LineHeight="{x:Bind TextContent.LineHeight, Mode=OneWay}"
@@ -31,6 +33,7 @@
             TextDecorations="{x:Bind TextContent.TextDecorations, Mode=OneWay}" />
         <TextBlock
             x:Name="SecondSeparator"
+            Margin="{x:Bind SeparatorMargin(TextContent.CharacterSpacing, TextContent.FontSize), Mode=OneWay}"
             Text=":"
             Opacity="{x:Bind SeparatorOpacity, Mode=OneWay}"
             Visibility="{x:Bind Settings.ShowSecondSeparator, Mode=OneWay}"
@@ -39,6 +42,7 @@
             TextDecorations="{x:Bind TextContent.TextDecorations, Mode=OneWay}" />
         <TextBlock
             x:Name="SecondsContent"
+            CharacterSpacing="{x:Bind TextContent.CharacterSpacing, Mode=OneWay}"
             Text="{x:Bind SecondsText, Mode=OneWay}"
             Visibility="{x:Bind SecondsVisibility, Mode=OneWay}"
             LineHeight="{x:Bind TextContent.LineHeight, Mode=OneWay}"

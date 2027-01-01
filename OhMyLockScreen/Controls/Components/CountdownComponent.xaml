@@ -81,6 +81,7 @@
                 <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
                     <TextBlock
                         x:Name="Prefix"
+                        CharacterSpacing="{x:Bind PartCharacterSpacing(Settings.CustomizeConnectorsText, InheritedText.CharacterSpacing), Mode=OneWay}"
                         Text="距离"
                         VerticalAlignment="Center"
                         Visibility="{x:Bind ConnectorVisibility(Settings.Compact), Mode=OneWay}"
@@ -90,6 +91,7 @@
                         TextDecorations="{x:Bind PartDecorations(Settings.CustomizeConnectorsText, InheritedText.TextDecorations), Mode=OneWay}" />
                     <TextBlock
                         x:Name="EventText"
+                        CharacterSpacing="{x:Bind PartCharacterSpacing(Settings.CustomizeEventNameText, InheritedText.CharacterSpacing), Mode=OneWay}"
                         Text="{x:Bind Settings.EventName, Mode=OneWay}"
                         VerticalAlignment="Center"
                         LineHeight="{x:Bind PartLineHeight(Settings.CustomizeEventNameText, InheritedText.LineHeight), Mode=OneWay}"
@@ -98,6 +100,7 @@
                         TextDecorations="{x:Bind PartDecorations(Settings.CustomizeEventNameText, InheritedText.TextDecorations), Mode=OneWay}" />
                     <TextBlock
                         x:Name="ConnectorText"
+                        CharacterSpacing="{x:Bind PartCharacterSpacing(Settings.CustomizeConnectorsText, InheritedText.CharacterSpacing), Mode=OneWay}"
                         Text="{x:Bind Settings.Connector, Mode=OneWay}"
                         VerticalAlignment="Center"
                         Visibility="{x:Bind Prefix.Visibility, Mode=OneWay}"
@@ -108,6 +111,7 @@
                 </StackPanel>
                 <TextBlock
                     x:Name="ValueText"
+                    CharacterSpacing="{x:Bind PartCharacterSpacing(Settings.CustomizeCountdownText, InheritedText.CharacterSpacing), Mode=OneWay}"
                     Text="{x:Bind DisplayText, Mode=OneWay}"
                     VerticalAlignment="Center"
                     LineHeight="{x:Bind PartLineHeight(Settings.CustomizeCountdownText, InheritedText.LineHeight), Mode=OneWay}"
