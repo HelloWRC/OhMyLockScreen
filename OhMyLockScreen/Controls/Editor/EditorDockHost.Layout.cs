@@ -48,7 +48,7 @@ public sealed partial class EditorDockHost
     {
         bool Showing(EditorDockPane pane) => pane.Item is { } item && IsDisplayed(item);
 
-        BottomRail.MaxHeight = _size.Height / 2;
+        BottomLeftRail.MaxHeight = BottomRightRail.MaxHeight = _size.Height / 2;
         var target = EditorDockGeometry.Measure(preview ?? _layout, _size.Width, _size.Height, _maximized != null,
             Showing(LeftTop), Showing(LeftBottom), Showing(RightTop), Showing(RightBottom),
             Showing(BottomLeft), Showing(BottomRight));

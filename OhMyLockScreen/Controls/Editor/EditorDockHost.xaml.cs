@@ -119,7 +119,8 @@ public sealed partial class EditorDockHost : UserControl, IJsDriverEditor
         _pointerPending = false;
         _pointerTarget = null;
         _buttons.Clear();
-        LeftIcons.ItemsSource = RightIcons.ItemsSource = BottomIcons.ItemsSource = null;
+        LeftIcons.ItemsSource = RightIcons.ItemsSource = null;
+        BottomLeftIcons.ItemsSource = BottomRightIcons.ItemsSource = null;
         foreach (var pane in _panes.Values)
         {
             pane.Detach();
@@ -149,7 +150,8 @@ public sealed partial class EditorDockHost : UserControl, IJsDriverEditor
         var visible = buttons.Where(button => button.Item.IsVisible).OrderBy(button => button.Item.Group).ToList();
         SetRail(LeftIcons, visible.Where(button => IsLeft(button.Item.Group)));
         SetRail(RightIcons, visible.Where(button => IsRight(button.Item.Group)));
-        SetRail(BottomIcons, visible.Where(button => IsBottom(button.Item.Group)));
+        SetRail(BottomLeftIcons, visible.Where(button => button.Item.Group == EditorDockGroup.BottomLeft));
+        SetRail(BottomRightIcons, visible.Where(button => button.Item.Group == EditorDockGroup.BottomRight));
         MorePanels.Visibility = Visible(visible.Count < buttons.Length);
     }
 

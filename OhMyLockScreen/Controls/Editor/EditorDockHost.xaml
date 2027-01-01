@@ -142,8 +142,8 @@
                     </Button>
                 </StackPanel>
             </ScrollViewer>
-            <ScrollViewer x:Name="BottomRail" Grid.Row="1" VerticalScrollBarVisibility="Auto">
-                <ItemsControl x:Name="BottomIcons" ItemTemplate="{StaticResource PanelIconTemplate}" />
+            <ScrollViewer x:Name="BottomLeftRail" Grid.Row="1" VerticalScrollBarVisibility="Auto">
+                <ItemsControl x:Name="BottomLeftIcons" ItemTemplate="{StaticResource PanelIconTemplate}" />
             </ScrollViewer>
         </Grid>
         <Grid
@@ -163,6 +163,9 @@
                 <StackPanel Spacing="4" Padding="0,0,0,4">
                     <ItemsControl x:Name="RightIcons" ItemTemplate="{StaticResource PanelIconTemplate}" />
                 </StackPanel>
+            </ScrollViewer>
+            <ScrollViewer x:Name="BottomRightRail" Grid.Row="1" VerticalScrollBarVisibility="Auto">
+                <ItemsControl x:Name="BottomRightIcons" ItemTemplate="{StaticResource PanelIconTemplate}" />
             </ScrollViewer>
         </Grid>
         <Grid x:Name="LeftArea" Grid.Column="1" Style="{StaticResource DockAreaStyle}">
