@@ -24,6 +24,7 @@ internal sealed class WeatherService : ObservableRecipient, IWeatherService, IHo
     private readonly TimeProvider _clock;
     private readonly ILogger<WeatherService> _logger;
     private readonly CoreDispatcher? _dispatcher;
+    private readonly Lock _timerLock = new();
     private DispatcherTimer? _updateTimer;
     private readonly CancellationTokenSource _shutdown = new();
     private Settings _observedSettings;
@@ -31,8 +32,8 @@ internal sealed class WeatherService : ObservableRecipient, IWeatherService, IHo
     private bool _isWeatherRefreshed;
     private bool _isPosUpdated;
     private bool _locating;
-    private bool _started;
-    private bool _disposed;
+    private volatile bool _started;
+    private volatile bool _disposed;
     private int _queryVersion;
     private string? _automaticMessage;
 
@@ -83,27 +84,62 @@ internal sealed class WeatherService : ObservableRecipient, IWeatherService, IHo
             : default;
         await OnUiAsync(() =>
         {
-            if (_disposed || _started) return;
-            _started = true;
-            if (_updateTimer == null)
+            lock (_timerLock)
             {
+                if (_disposed || _started) return;
                 _updateTimer = new DispatcherTimer { Interval = TimeSpan.FromMinutes(5) };
                 _updateTimer.Tick += OnUpdateTimerTick;
+                _updateTimer.Start();
+                _started = true;
             }
-            _updateTimer.Start();
             _ = QueryWeatherAsync();
         }).ConfigureAwait(false);
     }
 
-    public Task StopAsync(CancellationToken cancellationToken) => OnUiAsync(Stop);
+    public Task StopAsync(CancellationToken cancellationToken)
+    {
+        Stop();
+        return Task.CompletedTask;
+    }
 
     private void Stop()
     {
-        _started = false;
-        _updateTimer?.Stop();
+        DispatcherTimer? timer;
+        lock (_timerLock)
+        {
+            _started = false;
+            Interlocked.Increment(ref _queryVersion);
+            timer = _updateTimer;
+            _updateTimer = null;
+        }
+
+        // 退出可能由另一个视图发起。原窗口不再处理消息时，主机仍需继续停止其他服务。
+        if (timer != null) _ = ReleaseTimerAsync(timer);
     }
 
-    private async void OnUpdateTimerTick(object? sender, object args) => await QueryWeatherAsync();
+    private async Task ReleaseTimerAsync(DispatcherTimer timer)
+    {
+        try
+        {
+            await OnUiAsync(() =>
+            {
+                timer.Tick -= OnUpdateTimerTick;
+                timer.Stop();
+            }).ConfigureAwait(false);
+        }
+        catch (Exception exception)
+        {
+            System.Diagnostics.Debug.WriteLine($"无法释放天气定时器：{exception}");
+        }
+    }
+
+    private async void OnUpdateTimerTick(object? sender, object args)
+    {
+        if (_started && ReferenceEquals(sender, _updateTimer))
+        {
+            await QueryWeatherAsync();
+        }
+    }
 
     public async Task QueryWeatherAsync() => await QueryWeatherWithResultAsync();
 
@@ -282,15 +318,7 @@ internal sealed class WeatherService : ObservableRecipient, IWeatherService, IHo
     {
         if (_disposed) return;
         _disposed = true;
-        _ = OnUiAsync(() =>
-        {
-            Stop();
-            if (_updateTimer != null)
-            {
-                _updateTimer.Tick -= OnUpdateTimerTick;
-                _updateTimer = null;
-            }
-        });
+        Stop();
         _observedSettings.PropertyChanged -= OnSettingsChanged;
         _settingsService.PropertyChanged -= OnSettingsReplaced;
         IWeatherService.RegisteredTemplates.CollectionChanged -= OnIconTemplatesChanged;

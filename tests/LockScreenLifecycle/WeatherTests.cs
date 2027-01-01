@@ -201,6 +201,33 @@ internal static class WeatherTests
             Check(!timer.IsEnabled && settings.Settings.LastWeatherInfo != null, "Stopping lost the persisted weather or left a timer active.");
         });
 
+        await run("Stopping weather does not wait for a closed view and ignores delayed timer ticks", async () =>
+        {
+            using var settings = CreateSettings();
+            var handler = new WeatherHttp();
+            var owner = Window.Current;
+            owner.EnforceThreadAccess = true;
+            using var service = CreateService(settings, handler);
+            await service.StartAsync(default);
+            var timer = DispatcherTimer.LastCreated!;
+            var requests = handler.Requests.Count;
+            Window.Current = new Window();
+            try
+            {
+                await service.StopAsync(default).WaitAsync(TimeSpan.FromSeconds(1));
+            }
+            finally
+            {
+                Window.Current = owner;
+            }
+
+            timer.Advance();
+            owner.Dispatcher.Drain();
+            Check(!timer.IsEnabled && timer.TickSubscribers == 0 && DispatcherTimer.WrongThreadAccesses == 0,
+                "Weather cleanup left the timer running or touched it from another view.");
+            Check(handler.Requests.Count == requests, "A delayed tick restarted weather after shutdown.");
+        });
+
         await run("Xiaomi city search is escaped and manual coordinates fall back to lower precision", async () =>
         {
             var handler = new WeatherHttp();

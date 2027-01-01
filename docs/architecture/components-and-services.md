@@ -49,6 +49,7 @@ UWP 的 `TextBlock.CharacterSpacing` 可读到父级的继承值，但字形布�
 ### 天气组件
 
 - 沿用 ClassIsland 的共享 `IWeatherService`、五分钟 `DispatcherTimer`、`Settings.LastWeatherInfo` 与按 ID 选择的图标模板注册表（注册表仅存资源键）。
+- 停止服务时立即使旧的定时回调和查询结果失效。定时器由创建它的视图异步解除订阅并停止，主机退出不等待已关闭窗口的调度队列。
 - 锁屏视图仅使用已保存的位置；Windows 定位权限只在桌面前台请求。
 
 ### 视频组件
