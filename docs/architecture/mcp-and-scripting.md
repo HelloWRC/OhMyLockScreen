@@ -27,3 +27,4 @@
 
 - MCP `tools/call` 通过 `CallToolFilter` 经 `McpToolSentryTelemetry` 向 Sentry 上报 `mcp.tool.calls` / `mcp.tool.duration` 指标、`mcp.server` 事务与 `mcp.tool` 面包屑。
 - 仅记录规范工具名（未匹配工具归一化为 `unknown`）、成功/失败状态与错误分类，不记录参数、输出或异常文本。
+- MCP SDK 自带的日志可能含原始工具名与参数绑定异常。Sentry 的事件过滤器与结构化日志回调是两条独立路径，均排除该 SDK 的原始日志，保留宿主的规范化调用记录。

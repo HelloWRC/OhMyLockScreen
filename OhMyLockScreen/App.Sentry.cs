@@ -333,7 +333,8 @@ public sealed partial class App
     private static bool ContainsPrivateLogData(SentryLog log)
     {
         // 结构化日志会在格式化消息之外再次传输原始参数。
-        return ContainsPrivateText(log.Message) || ContainsPrivateText(log.Template)
+        return log.TryGetAttribute("category.name", out var category) && IsMcpSdkCategory(category as string)
+            || ContainsPrivateText(log.Message) || ContainsPrivateText(log.Template)
             || !log.Parameters.IsDefaultOrEmpty && log.Parameters.Any(pair => ContainsPrivateText(pair.Value as string))
             || log.TryGetAttribute("exception.message", out var message) && ContainsPrivateText(message as string)
             || log.TryGetAttribute("exception.stacktrace", out var stack) && ContainsPrivateText(stack as string);
@@ -427,11 +428,15 @@ public sealed partial class App
             breadcrumb.Level);
     }
 
+    // SDK 日志含客户端原始工具名及工具抛出的异常。调用结果由 McpToolSentryTelemetry 单独上报。
+    private static bool IsMcpSdkCategory(string? category) =>
+        category?.StartsWith("ModelContextProtocol.", StringComparison.Ordinal) == true;
+
     internal static bool ShouldFilterSentryLogEntry(
         string? category,
         LogLevel level,
         EventId eventId,
-        Exception? exception) => IsMarkedUnhandledException(exception);
+        Exception? exception) => IsMcpSdkCategory(category) || IsMarkedUnhandledException(exception);
 
     internal static bool IsMarkedUnhandledException(Exception? exception) =>
         exception is not null &&
