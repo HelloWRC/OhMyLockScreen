@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using CommunityToolkit.WinUI;
 using Microsoft.UI.Xaml.Controls;
 using OhMyLockScreen.Shared.FeatureHost;
@@ -27,15 +29,20 @@ public static class SecondaryViewShutdown
     public static bool GetTrack(DependencyObject target) => (bool)target.GetValue(TrackProperty);
     public static void SetTrack(DependencyObject target, bool value) => target.SetValue(TrackProperty, value);
 
+    /// <summary>只在次视图永久关闭时执行清理，不延长控件的生命周期。</summary>
+    internal static void RegisterCleanup(FrameworkElement owner, Action cleanup) =>
+        GetView()?.RegisterCleanup(owner, cleanup);
+
     private static void OnTrackChanged(DependencyObject target, DependencyPropertyChangedEventArgs args)
     {
-        if (args.NewValue is not true || Window.Current == null || CoreApplication.GetCurrentView().IsMain)
-        {
-            return;
-        }
+        if (args.NewValue is true) GetView()?.Track(target);
+    }
 
-        _view ??= new ViewState(DispatcherQueue.GetForCurrentThread());
-        _view.Track(target);
+    private static ViewState? GetView()
+    {
+        if (_view != null) return _view;
+        if (Window.Current == null || CoreApplication.GetCurrentView().IsMain) return null;
+        return _view = new ViewState(DispatcherQueue.GetForCurrentThread());
     }
 
     private sealed class ViewState
@@ -44,10 +51,34 @@ public static class SecondaryViewShutdown
         private readonly List<IWeakReference> _pivots = [];
         private readonly List<IWeakReference> _repeaters = [];
         private readonly List<IObjectReference> _pendingRelease = [];
+        private readonly ConditionalWeakTable<FrameworkElement, Action> _cleanup = new();
         internal HashSet<FeatureAttacher> Features { get; } = [];
         private bool _closing;
 
-        internal ViewState(DispatcherQueue queue) => queue.ShutdownStarting += OnShutdownStarting;
+        internal ViewState(DispatcherQueue queue)
+        {
+            queue.ShutdownStarting += OnShutdownStarting;
+            Window.Current.Closed += OnWindowClosed;
+        }
+
+        internal void RegisterCleanup(FrameworkElement owner, Action cleanup)
+        {
+            if (!_closing) _cleanup.Add(owner, cleanup);
+        }
+
+        private static void OnWindowClosed(object sender, Windows.UI.Core.CoreWindowEventArgs args)
+        {
+            if (sender is not Window window) return;
+            window.Closed -= OnWindowClosed;
+            try
+            {
+                window.Content = null;
+            }
+            catch (Exception error) when (error is COMException or ObjectDisposedException)
+            {
+                Debug.WriteLine(error);
+            }
+        }
 
         internal bool TryAttach(FeatureAttacher attacher)
         {
@@ -107,33 +138,71 @@ public static class SecondaryViewShutdown
             _repeaters.Clear();
             _pivots.Clear();
 
+            var pages = new List<WeakReference>();
+            foreach (var entry in _cleanup)
+            {
+                if (entry.Key is Page page) pages.Add(new WeakReference(page));
+                try
+                {
+                    entry.Value();
+                }
+                catch (Exception error) when (error is COMException or ObjectDisposedException)
+                {
+                    Debug.WriteLine(error);
+                }
+            }
+            _cleanup.Clear();
+
             // 不要从后台并发触发回收。XAML 在销毁绑定时持有引用跟踪锁，也可能等待 GC 结束。
             // 终结器可能需要调度到本视图完成 COM 释放，只能在后台等待。
             var deferral = args.GetDeferral();
-            if (!sender.TryEnqueue(DispatcherQueuePriority.Low, () => _ = DrainFinalizersAsync(sender, deferral)))
+            if (!sender.TryEnqueue(DispatcherQueuePriority.Low, () => _ = DrainFinalizersAsync(sender, deferral, pages)))
             {
                 deferral.Complete();
             }
         }
 
-        private static async Task DrainFinalizersAsync(DispatcherQueue queue, Deferral deferral)
+        private async Task DrainFinalizersAsync(DispatcherQueue queue, Deferral deferral, List<WeakReference> pages)
         {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(2));
             try
             {
-                using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(2));
-                GC.Collect();
-                await Task.Run(GC.WaitForPendingFinalizers).WaitAsync(timeout.Token).ConfigureAwait(false);
-                await queue.EnqueueAsync(GC.Collect, DispatcherQueuePriority.Low)
-                    .WaitAsync(timeout.Token).ConfigureAwait(false);
-                await Task.Run(GC.WaitForPendingFinalizers).WaitAsync(timeout.Token).ConfigureAwait(false);
+                var hasPivots = _pendingRelease.Count != 0;
+                await CollectAsync().ConfigureAwait(false);
+                await CollectAsync().ConfigureAwait(false);
+                if (hasPivots)
+                {
+                    // 托管投影释放后，原生 Pivot 才能在所属线程安全析构。
+                    await queue.EnqueueAsync(ReleasePivots, DispatcherQueuePriority.Low)
+                        .WaitAsync(timeout.Token).ConfigureAwait(false);
+                }
+
+                // 原生控件释放后，仍可能有异步回调持有页面。仅对仍存活的页面补做清理。
+                for (var retry = 0; retry < 2 && pages.Any(page => page.IsAlive); retry++)
+                {
+                    await Task.Delay(50, timeout.Token).ConfigureAwait(false);
+                    await CollectAsync().ConfigureAwait(false);
+                }
             }
             catch (OperationCanceledException)
             {
                 Debug.WriteLine("等待次视图 XAML 终结器超时。");
             }
+            catch (Exception error) when (error is COMException or InvalidOperationException)
+            {
+                Debug.WriteLine(error);
+            }
             finally
             {
                 deferral.Complete();
+            }
+
+            async Task CollectAsync()
+            {
+                await queue.EnqueueAsync(GC.Collect, DispatcherQueuePriority.Low)
+                    .WaitAsync(timeout.Token).ConfigureAwait(false);
+                await Task.Run(GC.WaitForPendingFinalizers, timeout.Token)
+                    .WaitAsync(timeout.Token).ConfigureAwait(false);
             }
         }
 
@@ -141,6 +210,11 @@ public static class SecondaryViewShutdown
         {
             sender.ShutdownCompleted -= OnShutdownCompleted;
             _view = null;
+            ReleasePivots();
+        }
+
+        private void ReleasePivots()
+        {
             // Pivot 析构时会访问当前视图的 DisplayInformation，最后一个引用必须在所属线程释放。
             foreach (var reference in _pendingRelease) reference.Dispose();
             _pendingRelease.Clear();

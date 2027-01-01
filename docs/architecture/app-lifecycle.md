@@ -18,9 +18,9 @@
 
 从编辑器返回是同一窗口内的页面导航。点击窗口关闭按钮可能只触发 [Consolidated](https://learn.microsoft.com/windows/uwp/api/windows.ui.viewmanagement.applicationview.tryconsolidateasync)，原窗口、页面和调度队列仍可复用。不能在此时销毁控件。反之，永久关闭窗口时可能收不到 `Unloaded`，已挂载的特性还需要在 `Window.Closed` 时解除绑定。
 
-.NET 10 的 UWP 次视图退出后，终结器仍可能释放 XAML 对象，见 [dotnet/runtime#133849](https://github.com/dotnet/runtime/issues/133849)。本项目中 `Pivot` 析构需要访问视图的显示信息，WinUI 2 `ItemsRepeater` 析构也可能撤销集合订阅。使用 `SecondaryViewShutdown.Track` 在次视图真正退出时先解绑集合，并在调度队列仍可处理 COM 调用期间等待终结器，最后由原 UI 线程释放临时保留的原生引用。等待有时限，不能在 UI 线程同步等待终结器。
+.NET 10 的 UWP 次视图退出后，终结器仍可能释放 XAML 对象，见 [dotnet/runtime#133849](https://github.com/dotnet/runtime/issues/133849)。本项目中 `Pivot` 析构需要访问视图的显示信息，WinUI 2 `ItemsRepeater` 析构也可能撤销集合订阅。使用 `SecondaryViewShutdown.Track` 在调度队列关闭时先解绑集合，临时保留原生 `Pivot`。场景库和编辑器通过弱关联登记退出清理，解除回收池中场景卡片对页面的事件引用，用 `UnloadObject` 断开导航控件的生成字段和绑定。`Window.Closed` 解除窗口对根内容的引用。这些清理不在窗口合并或普通页面导航时执行。
 
-销毁绑定期间 XAML 可能持有引用跟踪锁并等待 GC，同时后台发起的 GC 也需要这把锁，进程会在超时回调执行前停住。关闭回调先返回，再在原视图调度队列中发起回收。仅等待终结器的操作放在线程池，让视图继续处理跨单元 COM 调用。
+销毁绑定期间 XAML 可能持有引用跟踪锁并等待 GC，同时后台发起的 GC 也需要这把锁，进程会在超时回调执行前停住。关闭回调先返回，再在原视图调度队列中发起回收。仅等待终结器的操作放在线程池，让视图继续处理跨单元 COM 调用。托管投影完成清理后，由原 UI 线程释放临时保留的 `Pivot`，仅在跟踪的页面仍存活时，再给异步释放留出时间并进行有限次回收。等待有时限，剩余的原生引用在调度队列关闭完成时由原线程释放。
 
 跟踪 `Pivot` 和 `ItemsRepeater` 时使用 WinRT 弱引用，托管投影回收后原生控件可能仍在。`SettingsExpander` 模板中的列表可能在首次展开后才挂载，展开事件发生时还找不到列表。应用在展开器加载和尺寸变化时登记模板中的列表。
 

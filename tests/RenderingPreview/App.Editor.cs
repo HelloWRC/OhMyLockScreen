@@ -39,6 +39,15 @@ public sealed partial class App
         }
     }
 
+    private static void TrackEditor(SceneEditorPage page)
+    {
+        EditorModels.Add(new WeakReference(page.ViewModel));
+        if (!EditorPages.Any(reference => ReferenceEquals(reference.Target, page)))
+        {
+            EditorPages.Add(new WeakReference(page));
+        }
+    }
+
     private static async Task VerifyEditorAsync(Func<Task>? reopenWindow)
     {
         var window = Window.Current;
@@ -54,6 +63,7 @@ public sealed partial class App
         {
             Require(frame.Navigate(typeof(SceneManagerPage)), "open manager");
             var manager = (SceneManagerPage)frame.Content;
+            ManagerPages.Add(new WeakReference(manager));
             var repeater = (Microsoft.UI.Xaml.Controls.ItemsRepeater)manager.FindName("ScenesRepeater");
             ScenePreviewCard? Card() => repeater.TryGetElement(0) as ScenePreviewCard;
             bool Ready() => Card() is { IsLoaded: true, Item.IsLoading: false } card
@@ -91,7 +101,7 @@ public sealed partial class App
             await OpenEditorAsync();
             var editor = (SceneEditorPage)frame.Content;
             var model = editor.ViewModel;
-            EditorModels.Add(new WeakReference(model));
+            TrackEditor(editor);
             var dock = (EditorDockHost)editor.FindName("ComponentPanels");
             var viewport = (Grid)editor.FindName("SceneViewport");
             var transform = (CompositeTransform)((Grid)editor.FindName("CanvasStage")).RenderTransform;
@@ -246,13 +256,13 @@ public sealed partial class App
                 "Reopening a cached editor binds a new model for the requested scene");
             Require(ReferenceEquals(((ScenePresenter)reopened.FindName("EditorPresenter")).Scene, reopened.ViewModel.Scene),
                 "The reopened editor canvas uses the new model");
-            EditorModels.Add(new WeakReference(reopened.ViewModel));
+            TrackEditor(reopened);
             DesktopNavigation.LeaveEditor(frame, scenes);
             await WaitUntilAsync(() => frame.Content == manager && !editor.IsLoaded, "normal editor return");
             await WaitUntilAsync(Ready, "offset armed on normal return");
             await OpenEditorAsync();
             await WaitUntilAsync(() => !manager.IsLoaded && !Panels(), "second editor settled");
-            EditorModels.Add(new WeakReference(((SceneEditorPage)frame.Content).ViewModel));
+            TrackEditor((SceneEditorPage)frame.Content);
             Log("Reopened from the scene card after normal Back");
             if (reopenWindow != null)
             {

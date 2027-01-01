@@ -186,6 +186,7 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
         _blobs = IAppHost.GetRequiredService<ISceneBlobStorageService>();
         _settings = IAppHost.GetRequiredService<SettingsService>();
         InitializeComponent();
+        SecondaryViewShutdown.RegisterCleanup(this, ReleaseEditorView);
         EditorPresenter.SuppressParallaxWithoutBackground = true;
         EditorPresenter.ShowSystemBackgroundPreview = true;
         NavigationCacheMode = NavigationCacheMode.Enabled;
@@ -217,6 +218,16 @@ public sealed partial class SceneEditorPage : Page, Controls.Rules.IRulesetDrawe
         AddHandler(UIElement.DropEvent, new DragEventHandler(OnPageDrop), true);
         Loaded += OnLoaded;
         Unloaded += OnUnloaded;
+    }
+
+    private void ReleaseEditorView()
+    {
+        CloseEditor();
+        if (EditorNavigation is { } navigation)
+        {
+            navigation.SelectionChanged -= OnNavigationChanged;
+            UnloadObject(navigation);
+        }
     }
 
     protected override void OnNavigatedTo(NavigationEventArgs args)

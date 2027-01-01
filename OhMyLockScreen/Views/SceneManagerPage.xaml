@@ -135,6 +135,7 @@
 
             <Pivot
                 x:Name="LibraryNavigation"
+                x:Load="True"
                 ui:SecondaryViewShutdown.Track="True"
                 Grid.Column="0"
                 HorizontalAlignment="Left"
