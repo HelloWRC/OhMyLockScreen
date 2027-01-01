@@ -379,11 +379,7 @@ public sealed partial class SceneService : ISceneService, IDisposable
                 throw new FileNotFoundException("场景文件已被移除。", path);
             }
 
-            var scene = ConfigureFileHelper.LoadConfigUnWrapped<SceneSettings>(path);
-            if (scene.SceneId != id)
-            {
-                throw new InvalidDataException("场景文件的标识发生了变化。");
-            }
+            var scene = ReadScene(path, id);
 
             var metadataPath = GetMetadataPath(id);
             if (TryReadMetadataFile(metadataPath, id, out var metadata) && metadata != null)
@@ -397,6 +393,19 @@ public sealed partial class SceneService : ISceneService, IDisposable
             }
 
             return scene;
+        }
+    }
+
+    private static SceneSettings ReadScene(string path, Guid id)
+    {
+        return ConfigureFileHelper.LoadExistingConfig<SceneSettings>(path, ConfigureFileHelper.IsBackupEnabled, Validate);
+
+        void Validate(SceneSettings value)
+        {
+            if (value.SceneId != id)
+            {
+                throw new InvalidDataException("场景标识与文件名不一致。");
+            }
         }
     }
 
@@ -841,12 +850,13 @@ public sealed partial class SceneService : ISceneService, IDisposable
         {
             throw;
         }
-        catch (Exception) when (File.Exists(scenePath + ".bak"))
+        catch (Exception exception) when (exception is JsonException or InvalidDataException
+            && ConfigureFileHelper.IsBackupEnabled && File.Exists(scenePath + ".bak"))
         {
             var backupPath = scenePath + ".bak";
             var backupBytes = await File.ReadAllBytesAsync(backupPath, cancellationToken).ConfigureAwait(false);
-            migrated = ReadMetadataFromSceneBytes(backupBytes, id);
-            File.Copy(backupPath, scenePath, overwrite: true);
+            // 卡片只读取摘要。完整场景在 UI 线程通过反序列化和标识校验后才能恢复。
+            return ReadMetadataFromSceneBytes(backupBytes, id);
         }
 
         TryWriteMetadataSilently(metadataPath, migrated);
@@ -972,11 +982,7 @@ public sealed partial class SceneService : ISceneService, IDisposable
                 }
                 else
                 {
-                    var scene = ConfigureFileHelper.LoadConfigUnWrapped<SceneSettings>(path);
-                    if (id != scene.SceneId)
-                    {
-                        throw new InvalidDataException("场景标识与文件名不一致。");
-                    }
+                    var scene = ReadScene(path, id);
 
                     var migrated = SceneMetadata.From(scene);
                     _scenes.Add(id, migrated.ToSceneInfo());

@@ -2046,6 +2046,42 @@ internal static class SceneTests
             Throws<System.Text.Json.JsonException>(() => fixture.Service.Load(scene.SceneId));
             Check(File.ReadAllText(path) == "broken primary", "Corrupt input was silently overwritten.");
         });
+        run("A different scene ID never poisons a matching backup or restores an unrelated scene", () =>
+        {
+            using var fixture = new Fixture();
+            var id = fixture.Service.ActiveSceneId;
+            var path = Path.Combine(fixture.Service.GetSceneDirectory(id), "scene.json");
+            var original = File.ReadAllBytes(path);
+            var other = DefaultSceneFactory.Create("Other");
+            ConfigureFileHelper.SaveConfig(path, other);
+            File.WriteAllBytes(path + ".bak", original);
+
+            Check(fixture.Service.Load(id).SceneId == id && File.ReadAllBytes(path).SequenceEqual(original)
+                && File.ReadAllBytes(path + ".bak").SequenceEqual(original), "The matching scene was lost.");
+
+            File.WriteAllText(path, "invalid");
+            ConfigureFileHelper.SaveConfig(path + ".bak", other);
+            Throws<InvalidDataException>(() => fixture.Service.Load(id));
+            Check(File.ReadAllText(path) == "invalid", "A different scene was copied over the primary file.");
+        });
+        await runAsync("Reading card metadata never restores a scene before validating its contents", async () =>
+        {
+            using var fixture = new Fixture();
+            var id = fixture.Service.ActiveSceneId;
+            var directory = fixture.Service.GetSceneDirectory(id);
+            var path = Path.Combine(directory, "scene.json");
+            var metadata = Path.Combine(directory, "metadata.json");
+            File.Delete(metadata);
+            File.WriteAllText(path, "unreadable");
+            File.WriteAllText(path + ".bak", $$"""{"SceneId":"{{id}}","Name":"Card","Layers":false}""");
+            fixture.Service.Reload();
+
+            var info = await fixture.Service.LoadSceneInfoAsync(id);
+            Check(info?.Name == "Card" && File.ReadAllText(path) == "unreadable" && !File.Exists(metadata),
+                "A partial card read committed an unvalidated backup.");
+            Throws<System.Text.Json.JsonException>(() => fixture.Service.Load(id));
+            Check(File.ReadAllText(path) == "unreadable", "An invalid backup replaced the scene.");
+        });
         run("Scene save failures preserve pending data and recover on a later flush", () =>
         {
             using var fixture = new Fixture();
