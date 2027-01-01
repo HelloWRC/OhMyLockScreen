@@ -1966,6 +1966,11 @@ internal static class InfrastructureTests
                     recordedBreadcrumb.Data["safe"] == "ok",
                     "BeforeBreadcrumb did not redact coordinates while preserving safe metadata.");
 
+                const string privatePath = @"C:\Users\Sample Resident\AppData\Local\Packages\Example\LocalState\scene.json";
+                const string redirectedPath = @"D:\WpSystem\S-1-5-21-99999\AppData\Local\test.json";
+                scope.AddBreadcrumb(new Sentry.Breadcrumb("Opening " + privatePath, "log",
+                    new Dictionary<string, string> { ["path"] = redirectedPath }, "Test", Sentry.BreadcrumbLevel.Info));
+
                 var transport = new RecordingSentryTransport();
                 options.Transport = transport;
                 options.CacheDirectoryPath = null;
@@ -1975,27 +1980,37 @@ internal static class InfrastructureTests
                     Message = new Sentry.SentryMessage
                     {
                         Message = "raw latitude=39.9",
-                        Formatted = "formatted longitude=116.4"
+                        Formatted = "formatted longitude=116.4 " + privatePath,
+                        Params = [redirectedPath, "latitude=-12.3"]
                     },
                     SentryExceptions =
                     [
                         new Sentry.Protocol.SentryException
                         {
                             Type = "TestException",
-                            Value = "failed at latitude=-12.3&longitude=+45.6"
+                            Value = "failed at latitude=-12.3&longitude=+45.6 " + privatePath,
+                            Stacktrace = new Sentry.SentryStackTrace
+                            {
+                                Frames = [new Sentry.SentryStackFrame { FileName = "C:/Users/Sample Resident/Source.cs" }]
+                            }
                         }
                     ]
                 };
+                dirtyEvent.SetTag("Path", privatePath);
+                dirtyEvent.SetExtra("location", redirectedPath);
                 App.UpdateSentryLifetimeTag(isLockScreen: false);
                 client.CaptureEvent(dirtyEvent, scope);
                 client.FlushAsync(TimeSpan.FromSeconds(2)).GetAwaiter().GetResult();
 
                 var payload = transport.Payloads.FirstOrDefault(p => p.Contains("TestException", StringComparison.Ordinal));
+                Check(payload is not null && !payload.Contains("Sample Resident") && !payload.Contains("S-1-5-21-99999")
+                    && payload.Contains("scene.json") && payload.Contains("Source.cs"),
+                    "A user profile path reached the Sentry transport or the diagnostic filename was lost.");
                 Check(payload is not null &&
-                    !payload.Contains("39.9", StringComparison.Ordinal) &&
-                    !payload.Contains("116.4", StringComparison.Ordinal) &&
-                    !payload.Contains("-12.3", StringComparison.Ordinal) &&
-                    !payload.Contains("+45.6", StringComparison.Ordinal) &&
+                    !payload.Contains("latitude=39.9", StringComparison.Ordinal) &&
+                    !payload.Contains("longitude=116.4", StringComparison.Ordinal) &&
+                    !payload.Contains("latitude=-12.3", StringComparison.Ordinal) &&
+                    !payload.Contains("longitude=+45.6", StringComparison.Ordinal) &&
                     payload.Contains("latitude=***", StringComparison.Ordinal) &&
                     payload.Contains("longitude=***", StringComparison.Ordinal) &&
                     payload.Contains("\"lifetime\":\"editor\"", StringComparison.Ordinal),
@@ -2031,6 +2046,28 @@ internal static class InfrastructureTests
                 Environment.SetEnvironmentVariable("SENTRY_ENVIRONMENT", previousEnv);
                 Environment.SetEnvironmentVariable("SENTRY_RELEASE", previousRelease);
             }
+        });
+
+        await runAsync("Sentry structured logs omit private parameters and keep safe diagnostics", async () =>
+        {
+            var options = new Sentry.Extensions.Hosting.SentryGenericHostOptions();
+            App.ConfigureSentry(options, "https://public@example.ingest.sentry.io/1");
+            var transport = new RecordingSentryTransport();
+            options.Transport = transport;
+            options.CacheDirectoryPath = null;
+            options.AutoSessionTracking = false;
+            using (Sentry.SentrySdk.Init(options))
+            {
+                Sentry.SentrySdk.Logger.LogInfo("Settings saved successfully");
+                Sentry.SentrySdk.Logger.LogInfo("Path {path}", @"C:\Users\Sample Resident\LocalState\Settings.json");
+                Sentry.SentrySdk.Logger.LogWarning(log => log.SetAttribute("exception.message",
+                    @"D:\WpSystem\S-1-5-21-99999\LocalState\scene.json"), "File failed");
+                await Sentry.SentrySdk.FlushAsync(TimeSpan.FromSeconds(3));
+            }
+
+            var payload = string.Join("", transport.Payloads);
+            Check(payload.Contains("Settings saved successfully") && !payload.Contains("Sample Resident")
+                && !payload.Contains("S-1-5-21-99999"), "Structured logs leaked private paths or lost safe events.");
         });
 
         await runAsync("Sentry telemetry setting defaults to enabled and skips Sentry initialization on next launch when disabled", async () =>
