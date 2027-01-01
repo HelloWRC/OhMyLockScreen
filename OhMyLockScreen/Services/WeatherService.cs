@@ -163,15 +163,19 @@ internal sealed class WeatherService : ObservableRecipient, IWeatherService, IHo
         var query = Location.Query;
         if (!query.IsConfigured) return new();
 
+        // 窗口退出时，连读取 Dispatcher.HasThreadAccess 都可能失败。
+        bool IsCurrent() => !_disposed && version == Volatile.Read(ref _queryVersion);
+
         var result = new WeatherQueryResult();
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(TimeSpan.FromSeconds(25));
         try
         {
             var (reading, precision) = await ReadWeatherAsync(query, timeout.Token).ConfigureAwait(false);
+            if (!IsCurrent()) return result;
             await OnUiAsync(() =>
             {
-                if (_disposed || version != _queryVersion || query != Location.Query) return;
+                if (!IsCurrent() || query != Location.Query) return;
                 var exclusions = (Settings.ExcludedWeatherAlerts ?? string.Empty)
                     .Split(['\r', '\n'], StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
                 var alerts = reading.Alerts
@@ -188,6 +192,7 @@ internal sealed class WeatherService : ObservableRecipient, IWeatherService, IHo
         }
         catch (Exception exception)
         {
+            if (!IsCurrent()) return result;
             var error = exception switch
             {
                 OperationCanceledException => "天气查询超时。",
@@ -198,7 +203,7 @@ internal sealed class WeatherService : ObservableRecipient, IWeatherService, IHo
             _logger.LogWarning("天气刷新失败：{ErrorType}", exception.GetType().Name);
             await OnUiAsync(() =>
             {
-                if (_disposed || version != _queryVersion || query != Location.Query) return;
+                if (!IsCurrent() || query != Location.Query) return;
                 if (!isRetry && exception is (HttpRequestException { StatusCode: null } or OperationCanceledException))
                 {
                     lock (_lifetimeLock)
