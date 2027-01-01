@@ -2197,6 +2197,46 @@ internal static class SceneTests
             Throws<System.Text.Json.JsonException>(() => fixture.Service.Load(scene.SceneId));
             Check(File.ReadAllText(path) == "broken primary", "Corrupt input was silently overwritten.");
         });
+        await runAsync("An incomplete scene tree cannot replace a usable backup or be installed from a package", async () =>
+        {
+            using var fixture = new Fixture();
+            var id = fixture.Service.ActiveSceneId;
+            var path = Path.Combine(fixture.Service.GetSceneDirectory(id), "scene.json");
+            var original = File.ReadAllBytes(path);
+            File.WriteAllBytes(path + ".bak", original);
+            string[] invalid =
+            [
+                """{"Background":null}""",
+                """{"Layers":null}""",
+                """{"Layers":[null]}""",
+                """{"Layers":[{"Children":[null]}]}""",
+                """{"Layers":[{"Features":[null]}]}""",
+                """{"Features":[{"Id":null}]}""",
+                """{"Layers":[{"Children":[{"Id":null}]}]}""",
+                """{"Layers":[{"Columns":[null]}]}""",
+                """{"Layers":[{"Children":[{"Settings":{"$type":"omls.container","Children":null}}]}]}"""
+            ];
+            foreach (var field in invalid)
+            {
+                var root = System.Text.Json.Nodes.JsonNode.Parse(field)!.AsObject();
+                root["SceneId"] = id;
+                var json = root.ToJsonString();
+                File.WriteAllText(path, json);
+                var loaded = fixture.Service.Load(id);
+                Check(loaded.Background != null && loaded.Layers is { Count: > 0 }
+                    && File.ReadAllBytes(path + ".bak").SequenceEqual(original) && File.ReadAllBytes(path).SequenceEqual(original),
+                    $"Invalid data overwrote the backup instead of restoring the scene: {field}");
+                using var package = new MemoryStream();
+                using (var zip = new ZipArchive(package, ZipArchiveMode.Create, leaveOpen: true))
+                {
+                    WriteZipEntry(zip, "scene.json", System.Text.Encoding.UTF8.GetBytes(json));
+                }
+                package.Position = 0;
+                await ThrowsAsync<InvalidDataException>(() => fixture.Service.ImportAsync(package));
+            }
+            Check(fixture.Service.GetScenes().Count == 1, "An invalid import created a scene.");
+        });
+
         run("A different scene ID never poisons a matching backup or restores an unrelated scene", () =>
         {
             using var fixture = new Fixture();

@@ -410,7 +410,9 @@ public sealed partial class SceneService
     private static SceneSettings DeserializeImportedScene(byte[] sceneBytes)
     {
         using var buffer = new MemoryStream(sceneBytes, writable: false);
-        return ConfigureFileHelper.LoadConfigUnWrapped<SceneSettings>(buffer);
+        var scene = ConfigureFileHelper.LoadConfigUnWrapped<SceneSettings>(buffer);
+        ValidateSceneStructure(scene);
+        return scene;
     }
 
     private static async Task StageImportedSceneAsync(
