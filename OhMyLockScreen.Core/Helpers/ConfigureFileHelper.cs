@@ -89,7 +89,7 @@ public class ConfigureFileHelper
         try
         {
             using var stream = File.OpenRead(path);
-            result = LoadConfigUnWrapped<T>(stream);
+            result = ReadConfig<T>(stream, requireValue: true);
             validate?.Invoke(result);
         }
         catch (Exception exception) when (useBackup && exception is not IOException
@@ -123,11 +123,14 @@ public class ConfigureFileHelper
     }
 
     /// <summary>从流的当前位置读取；调用方负责流的生命周期。</summary>
-    public static T LoadConfigUnWrapped<T>(Stream stream)
+    public static T LoadConfigUnWrapped<T>(Stream stream) => ReadConfig<T>(stream, requireValue: false);
+
+    private static T ReadConfig<T>(Stream stream, bool requireValue)
     {
         using var reader = new StreamReader(stream, Encoding.UTF8, true, 1024, leaveOpen: true);
         var settings = _settings;
-        return JsonSerializer.Deserialize<T>(reader.ReadToEnd(), settings.Compact) ?? CreateDefault<T>(settings);
+        return JsonSerializer.Deserialize<T>(reader.ReadToEnd(), settings.Compact)
+            ?? (requireValue ? throw new JsonException("配置文档的根值不能为 null。") : CreateDefault<T>(settings));
     }
 
     /// <summary>读取及备份恢复均失败时，记录错误并返回默认配置。</summary>
