@@ -95,58 +95,30 @@ public sealed partial class App
         return $"ohmylockscreen@{AppVersion}";
     }
 
-    internal static bool ReadPersistedSentryTelemetryEnabled(string settingsPath)
+    internal static bool ReadPersistedSentryTelemetryEnabled(string settingsPath) =>
+        ReadSentryTelemetrySetting(settingsPath) ?? ReadSentryTelemetrySetting(settingsPath + ".bak") ?? true;
+
+    private static bool? ReadSentryTelemetrySetting(string path)
     {
-        if (TryReadSentryTelemetryEnabledFromFile(settingsPath, out var enabled))
-        {
-            return enabled;
-        }
-
-        if (TryReadSentryTelemetryEnabledFromFile(settingsPath + ".bak", out enabled))
-        {
-            return enabled;
-        }
-
-        return true;
-    }
-
-    private static bool TryReadSentryTelemetryEnabledFromFile(string path, out bool enabled)
-    {
-        enabled = true;
         try
         {
-            if (!File.Exists(path))
-            {
-                return false;
-            }
-
             using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
             using var document = JsonDocument.Parse(stream);
             if (document.RootElement.ValueKind != JsonValueKind.Object)
             {
-                return false;
+                return null;
             }
 
-            if (document.RootElement.TryGetProperty(nameof(Settings.EnableSentryTelemetry), out var property))
-            {
-                if (property.ValueKind == JsonValueKind.False)
-                {
-                    enabled = false;
-                    return true;
-                }
-
-                if (property.ValueKind == JsonValueKind.True)
-                {
-                    enabled = true;
-                    return true;
-                }
-            }
-
-            enabled = true;
-            return true;
+            return !document.RootElement.TryGetProperty(nameof(Settings.EnableSentryTelemetry), out var property)
+                || property.ValueKind != JsonValueKind.False;
         }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException)
+        catch (Exception exception) when (exception is FileNotFoundException or DirectoryNotFoundException or JsonException)
         {
+            return null;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            // 无法读取当前选择时，旧备份可能早于用户关闭遥测的时间。
             return false;
         }
     }
