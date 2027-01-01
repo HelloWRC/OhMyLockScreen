@@ -172,7 +172,8 @@ public sealed partial class App
             var bgHost = (FrameworkElement)presenter.FindName("BackgroundParallaxHost");
             var bgVisual = ElementCompositionPreview.GetElementVisual(bgHost);
             var layerPresenter = FindFirst<LayerPresenter>(presenter)!;
-            var parallaxWrapper = layerPresenter.Decorators.Elements.OfType<Border>().First();
+            var parallaxWrapper = layerPresenter.Decorators.Elements.OfType<Border>()
+                .Single(border => presenter.TryGetLayerParallaxMatrix(border, out _));
             var layerVisual = ElementCompositionPreview.GetElementVisual(parallaxWrapper);
 
             Check(bgVisual.Compositor != null
@@ -267,7 +268,8 @@ public sealed partial class App
             presenter.SampleParallaxPoint(new Point(1024, 384));
             await Task.Delay(1150);
             var reloadedLayer = FindFirst<LayerPresenter>(presenter)!;
-            var reloadedWrapper = reloadedLayer.Decorators.Elements.OfType<Border>().First();
+            var reloadedWrapper = reloadedLayer.Decorators.Elements.OfType<Border>()
+                .Single(border => presenter.TryGetLayerParallaxMatrix(border, out _));
             Check(presenter.TryGetLayerParallaxMatrix(reloadedWrapper, out var reloadedMatrix) && Math.Abs(reloadedMatrix.M11 - 1.02) < 0.002,
                 $"Reloading ScenePresenter reattaches Composition parallax cleanly (M11={reloadedMatrix.M11:F4})");
 

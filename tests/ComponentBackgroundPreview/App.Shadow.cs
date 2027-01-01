@@ -42,6 +42,7 @@ using Windows.UI.Xaml.Controls;
 using Windows.UI.Xaml.Controls.Primitives;
 using Windows.UI.Xaml.Hosting;
 using Windows.UI.Xaml.Media;
+using Windows.UI.Xaml.Media.Media3D;
 
 namespace ComponentBackgroundPreview;
 
@@ -314,6 +315,17 @@ public sealed partial class App
             Check(reshadowedAlphas.Any(a => Math.Abs(a - 0x50) < 6) && reshadowedAlphas.Any(a => Math.Abs(a - 0xAF) < 6) && reshadowedMagenta > 20,
                 $"Re-adding outer ShadowFeature reparents StripeMaskDecorator cleanly while preserving stripes and magenta shadow (minA={reshadowedAlphas.Min()}, maxA={reshadowedAlphas.Max()}, reshadowedMagenta={reshadowedMagenta})");
 
+            var stripes = acrylicPresenter.Decorators.Elements.OfType<StripeMaskDecorator>().Single();
+            stripes.IsMaskActive = false;
+            var revealed = await CaptureComposedPixelsAsync(captureRoot);
+            Check(SampleDip(revealed, captureRoot, 80, 66).A == 255,
+                "Turning stripes off restores fully visible content with its shadow");
+            stripes.IsMaskActive = true;
+            var maskedAgain = await CaptureComposedPixelsAsync(captureRoot);
+            Check(SampleDip(maskedAgain, captureRoot, 80, 66).A is > 0 and < 255
+                && SampleDip(maskedAgain, captureRoot, 80, 134).A > 40,
+                "Turning stripes back on preserves the original shadow contour");
+
             captureRoot.Children.Clear();
 
             // 4. 图层整体轮廓阴影 + TransformFeature 共存
@@ -537,10 +549,13 @@ public sealed partial class App
         var host = parts.First(e => e.Name == "PART_ShadowHost");
         var content = parts.First(e => e.Name == "PART_Content");
         var output = ElementCompositionPreview.GetElementChildVisual(host);
-        var isolated = output is SpriteVisual { Brush: CompositionEffectBrush effect }
-            && effect.GetSourceParameter("Content") is CompositionSurfaceBrush { Surface: CompositionVisualSurface surface }
-            && surface.SourceVisual == ElementCompositionPreview.GetElementVisual(content);
-        Check(isolated, "Acrylic group shadow samples its original content directly through a visual surface");
+        var original = parts.First(e => e.Name == "PART_Original");
+        var isolated = output is LayerVisual { Shadow: DropShadow drop } group
+            && drop.SourcePolicy == CompositionDropShadowSourcePolicy.InheritFromVisualContent
+            && group.Children.Single() is RedirectVisual redirect
+            && redirect.Source == ElementCompositionPreview.GetElementVisual(content)
+            && ElementCompositionPreview.GetElementVisual(original).Opacity == 0;
+        Check(isolated, "Acrylic group is drawn once at the source position with a shadow from its composed alpha");
 
         // 先验证合成路径，避免在旧实现上重放会阻塞 DWM 的 17 个背景采样区域。
         if (!isolated)
@@ -564,6 +579,25 @@ public sealed partial class App
         var updatedRed = CountPixels(updated, IsRed);
         Check(updatedRed > 100 && updatedRed != red,
             $"Changing the time refreshes the shadow of the acrylic group (red={red}->{updatedRed})");
+
+        var rotation = new CompositeTransform3D();
+        presenter.Transform3D = rotation;
+        foreach (var angle in new[] { -6, 0, 6 })
+        {
+            rotation.RotationY = angle;
+            rotation.RotationX = -angle / 2d;
+            var tilted = await CaptureComposedPixelsAsync(captureRoot);
+            Check(ReferenceEquals(output, ElementCompositionPreview.GetElementChildVisual(host))
+                && CountPixels(tilted, IsRed) > 100
+                && CountPixels(tilted, pixel => pixel.G > 100 && pixel.B > 100) > 100,
+                $"Acrylic segments and contour share a live layer at {angle} degrees");
+        }
+
+        presenter.Transform3D = null;
+        layer.Features.Single(item => item.Id == ShadowFeature.Id).IsEnabled = false;
+        var cleared = await CaptureComposedPixelsAsync(captureRoot);
+        Check(CountPixels(cleared, IsRed) == 0 && CountPixels(cleared, pixel => pixel.G > 100 && pixel.B > 100) > 100,
+            "Disabling the 3D group shadow restores the original content");
 
         static ComponentSettings Segment(TextComponentSettings text) => new()
         {

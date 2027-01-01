@@ -16,7 +16,12 @@ public sealed class StripeMaskDecorator : ContentControl, IVisualRedirectSourceP
         nameof(IsMaskActive),
         typeof(bool),
         typeof(StripeMaskDecorator),
-        new PropertyMetadata(false, (sender, _) => ((StripeMaskDecorator)sender).SyncMask()));
+        new PropertyMetadata(false, (sender, _) =>
+        {
+            var decorator = (StripeMaskDecorator)sender;
+            decorator.SyncMask();
+            decorator.VisualRedirectSourceChanged?.Invoke(decorator, EventArgs.Empty);
+        }));
 
     private FrameworkElement? _host;
     private FrameworkElement? _original;
