@@ -2070,6 +2070,21 @@ internal static class InfrastructureTests
                 && !payload.Contains("S-1-5-21-99999"), "Structured logs leaked private paths or lost safe events.");
         });
 
+        run("An unreadable opt-out cannot be overridden by stale telemetry settings", () =>
+        {
+            File.WriteAllText(SettingsPath, """{"EnableSentryTelemetry":false}""");
+            File.WriteAllText(SettingsPath + ".bak", """{"EnableSentryTelemetry":true}""");
+            using (File.Open(SettingsPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            {
+                Check(!App.ReadPersistedSentryTelemetryEnabled(SettingsPath),
+                    "A locked opt-out was ignored in favor of an old backup.");
+            }
+
+            File.WriteAllText(SettingsPath, """{"EnableSentryTelemetry":true}""");
+            Check(App.ReadPersistedSentryTelemetryEnabled(SettingsPath),
+                "A temporary sharing violation changed later telemetry preferences.");
+        });
+
         await runAsync("Sentry telemetry setting defaults to enabled and skips Sentry initialization on next launch when disabled", async () =>
         {
             Check(new Settings().EnableSentryTelemetry, "EnableSentryTelemetry must default to true.");
