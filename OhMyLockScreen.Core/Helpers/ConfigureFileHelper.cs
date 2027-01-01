@@ -73,20 +73,25 @@ public class ConfigureFileHelper
             return config;
         }
 
+        return LoadExistingConfig<T>(path, !isLoadingBackup && (backupEnabled ?? IsBackupEnabled));
+    }
+
+    /// <summary>仅加载已有文件，在生成或恢复备份前验证反序列化结果。</summary>
+    internal static T LoadExistingConfig<T>(string path, bool useBackup, Action<T>? validate = null)
+    {
         var backupPath = path + ".bak";
-        var useBackup = !isLoadingBackup && (backupEnabled ?? IsBackupEnabled);
         T result;
         try
         {
             using var stream = File.OpenRead(path);
             result = LoadConfigUnWrapped<T>(stream);
+            validate?.Invoke(result);
         }
-        catch (Exception exception) when (useBackup && File.Exists(backupPath))
+        catch (Exception exception) when (useBackup && exception is not IOException
+            && exception is not UnauthorizedAccessException && File.Exists(backupPath))
         {
             Logger?.LogWarning(exception, "读取 JSON 文件 {Path} 失败，尝试加载备份", path);
-            // Validate the backup without the wrapped API: never restore corrupt bytes
-            // after a failed backup load has silently returned a default object.
-            var backup = LoadConfigUnWrapped<T>(backupPath, false, true);
+            var backup = LoadExistingConfig(backupPath, false, validate);
             File.Copy(backupPath, path, true);
             RecordError(new ConfigError(path, 0, false, exception));
             return backup;
