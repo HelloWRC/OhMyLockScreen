@@ -2,6 +2,7 @@ using Microsoft.Extensions.Logging;
 using OhMyLockScreen.Controls;
 using OhMyLockScreen.Services;
 using OhMyLockScreen.Services.LockScreenProvider;
+using OhMyLockScreen.Services.Scene;
 using OhMyLockScreen.Core;
 using OhMyLockScreen.Shared.Abstractions.Services.Scene;
 using OhMyLockScreen.Shared.Controls.Scene;
@@ -176,10 +177,10 @@ public sealed partial class MainPage : Page
         {
             if (_scenes != null)
             {
-                SceneSettings scene;
-                using (trackColdStart ? StartupTelemetry.BeginStage(StartupTelemetry.StageLockScreenSceneLoad, "Deserialize active SceneSettings") : default)
+                var scene = LoadPrimaryScene(_scenes, _scenes.ActiveSceneId, trackColdStart);
+                if (scene == null)
                 {
-                    scene = _scenes.Load(_scenes.ActiveSceneId);
+                    return;
                 }
 
                 if (trackColdStart)
@@ -213,6 +214,34 @@ public sealed partial class MainPage : Page
                     CompleteColdStartIfTracking(StartupTelemetry.OutcomeOk, SpanStatus.Ok);
                 }
             }
+        }
+    }
+
+    private SceneSettings? LoadPrimaryScene(ISceneService scenes, Guid id, bool trackColdStart)
+    {
+        using var stage = trackColdStart
+            ? StartupTelemetry.BeginStage(StartupTelemetry.StageLockScreenSceneLoad, "Deserialize active SceneSettings")
+            : default;
+        try
+        {
+            return scenes.Load(id);
+        }
+        catch (Exception exception)
+        {
+            stage.Fail(exception);
+            IAppHost.TryGetService<ILogger<MainPage>>()?.LogWarning(
+                "无法读取主屏锁屏场景：{ErrorType}", exception.GetType().Name);
+            if (RootScenePresenter.Scene?.SceneId == id)
+            {
+                return null;
+            }
+
+            if (trackColdStart)
+            {
+                StartupTelemetry.SetTag("startup.scene_fallback", "true");
+            }
+
+            return DefaultSceneFactory.CreateFallback();
         }
     }
 
