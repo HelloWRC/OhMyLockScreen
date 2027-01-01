@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using CommunityToolkit.WinUI;
 using Microsoft.UI.Xaml.Controls;
 using OhMyLockScreen.Shared.FeatureHost;
 using Windows.ApplicationModel.Core;
@@ -106,27 +107,27 @@ public static class SecondaryViewShutdown
             _repeaters.Clear();
             _pivots.Clear();
 
-            // 仅在线程真正退出时执行。关闭回调须先返回，UI 线程仍需处理跨单元的 COM 释放。
+            // 不要从后台并发触发回收。XAML 在销毁绑定时持有引用跟踪锁，也可能等待 GC 结束。
+            // 终结器可能需要调度到本视图完成 COM 释放，只能在后台等待。
             var deferral = args.GetDeferral();
-            if (!sender.TryEnqueue(() => _ = DrainFinalizersAsync(deferral)))
+            if (!sender.TryEnqueue(DispatcherQueuePriority.Low, () => _ = DrainFinalizersAsync(sender, deferral)))
             {
                 deferral.Complete();
             }
         }
 
-        private static async Task DrainFinalizersAsync(Deferral deferral)
+        private static async Task DrainFinalizersAsync(DispatcherQueue queue, Deferral deferral)
         {
             try
             {
-                await Task.Run(() =>
-                {
-                    GC.Collect();
-                    GC.WaitForPendingFinalizers();
-                    GC.Collect();
-                    GC.WaitForPendingFinalizers();
-                }).WaitAsync(TimeSpan.FromSeconds(2)).ConfigureAwait(false);
+                using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+                GC.Collect();
+                await Task.Run(GC.WaitForPendingFinalizers).WaitAsync(timeout.Token).ConfigureAwait(false);
+                await queue.EnqueueAsync(GC.Collect, DispatcherQueuePriority.Low)
+                    .WaitAsync(timeout.Token).ConfigureAwait(false);
+                await Task.Run(GC.WaitForPendingFinalizers).WaitAsync(timeout.Token).ConfigureAwait(false);
             }
-            catch (TimeoutException)
+            catch (OperationCanceledException)
             {
                 Debug.WriteLine("等待次视图 XAML 终结器超时。");
             }
