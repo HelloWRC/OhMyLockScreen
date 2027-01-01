@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using OhMyLockScreen.Core.Helpers;
+using OhMyLockScreen.Shared.Abstractions.Models.FeatureHost;
 using OhMyLockScreen.Shared.Abstractions.Models.Scene;
 using OhMyLockScreen.Shared.Abstractions.Services.Scene;
 using OhMyLockScreen.Shared.Extensions.Scene;
@@ -405,6 +406,48 @@ public sealed partial class SceneService : ISceneService, IDisposable
             if (value.SceneId != id)
             {
                 throw new InvalidDataException("场景标识与文件名不一致。");
+            }
+
+            ValidateSceneStructure(value);
+        }
+    }
+
+    private static void ValidateSceneStructure(SceneSettings scene)
+    {
+        // JSON 中的显式 null 会覆盖模型的默认集合，错误可能直到挂载 XAML 时才暴露。
+        if (scene.Background == null)
+        {
+            throw new InvalidDataException("场景背景设置为空。");
+        }
+
+        ValidateNode(scene);
+
+        static void ValidateNode(INode? node)
+        {
+            if (node is null or ComponentSettings { Id: null })
+            {
+                throw new InvalidDataException("场景节点或组件标识为空。");
+            }
+
+            if (node is IFeatureContainer container
+                && (container.Features == null || container.Features.Any(item => item?.Id == null)))
+            {
+                throw new InvalidDataException("场景特性集合、特性或特性标识为空。");
+            }
+
+            var layout = node is ComponentSettings component
+                ? component.Settings as ILayoutSettings
+                : node as ILayoutSettings;
+            if (layout != null && (layout.Rows == null || layout.Columns == null
+                || layout.Rows.Any(row => row == null) || layout.Columns.Any(column => column == null)))
+            {
+                throw new InvalidDataException("网格行列集合或定义为空。");
+            }
+
+            var children = node.EnumerateChildren() ?? throw new InvalidDataException("子节点集合为空。");
+            foreach (var child in children)
+            {
+                ValidateNode(child);
             }
         }
     }
