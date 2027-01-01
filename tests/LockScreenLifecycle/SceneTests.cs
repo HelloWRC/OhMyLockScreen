@@ -2142,6 +2142,33 @@ internal static class SceneTests
                 "A failed refresh discarded a previously loaded good scene.");
             page.Unload();
         });
+        run("A busy settings file cannot be overwritten by startup defaults or a stale reload", () =>
+        {
+            var path = Path.Combine(ApplicationData.Current.LocalFolder.Path, "Settings.json");
+            File.WriteAllText(path, """{"EnableSentryTelemetry":false,"IsOobeCompleted":true}""");
+            using var settings = new SettingsService(NullLogger<SettingsService>.Instance, path);
+            using (File.Open(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            {
+                settings.ReloadSettings();
+            }
+
+            settings.Settings.LastEditedSceneId = Guid.NewGuid();
+            Throws<IOException>(() => settings.SaveSettings("suspension"));
+            settings.ReloadSettings();
+            Check(!settings.Settings.EnableSentryTelemetry && settings.Settings.IsOobeCompleted,
+                "Defaults replaced a valid file after the read lock was released.");
+
+            var previous = settings.Settings;
+            using (File.Open(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            {
+                settings.ReloadSettings();
+            }
+            Check(ReferenceEquals(settings.Settings, previous), "A transient read failure discarded the live settings.");
+            settings.ReloadSettings();
+            settings.Settings.CompatibilityUnlockMode = true;
+            Check(ConfigureFileHelper.LoadConfigUnWrapped<OhMyLockScreen.Models.Settings>(path).CompatibilityUnlockMode,
+                "A successful reload did not resume automatic saving.");
+        });
         run("An unavailable backup destination does not reset valid settings or hide an intact scene", () =>
         {
             using var fixture = new Fixture();
