@@ -1,4 +1,5 @@
 using CommunityToolkit.Mvvm.ComponentModel;
+using OhMyLockScreen.Shared.Helpers.Serialization;
 using OhMyLockScreen.Shared.Models.Weather;
 using System.Text.Json.Serialization;
 
@@ -17,8 +18,10 @@ public partial class Settings : ObservableObject
     [ObservableProperty]
     private bool _isOobeCompleted;
     [ObservableProperty]
+    [property: JsonConverter(typeof(SceneIdJsonConverter))]
     private Guid? _activeSceneId;
     [ObservableProperty]
+    [property: JsonConverter(typeof(SceneIdJsonConverter))]
     private Guid? _lastEditedSceneId;
     [ObservableProperty]
     private bool _compatibilityUnlockMode;

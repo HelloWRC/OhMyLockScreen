@@ -1,10 +1,13 @@
+using System.Text.Json.Serialization;
 using OhMyLockScreen.Shared.Abstractions.Models.Scene;
+using OhMyLockScreen.Shared.Helpers.Serialization;
 
 namespace OhMyLockScreen.Shared.Models.Scene;
 
 /// <summary>独立存储于 metadata.json 的轻量场景元数据，不依赖 UI 线程对象。</summary>
 public sealed class SceneMetadata : ISceneMetadata
 {
+    [JsonConverter(typeof(SceneIdJsonConverter))]
     public Guid SceneId { get; set; }
     public string Name { get; set; } = "新场景";
     public string Description { get; set; } = "";
