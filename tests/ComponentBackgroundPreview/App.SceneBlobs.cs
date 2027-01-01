@@ -50,6 +50,24 @@ public sealed partial class App
         Window.Current.Activate();
     }
 
+    private void VerifyFileReplacement()
+    {
+        var path = Path.Combine(ApplicationData.Current.TemporaryFolder.Path, $"{Guid.NewGuid():N}.json");
+        try
+        {
+            ConfigureFileHelper.SaveConfig(path, "first");
+            using var reader = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+            ConfigureFileHelper.SaveConfig(path, "second");
+            Check(ConfigureFileHelper.LoadConfigUnWrapped<string>(reader) == "first"
+                && ConfigureFileHelper.LoadConfigUnWrapped<string>(path, false) == "second",
+                "Concurrent UWP readers see complete configuration snapshots");
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
     private async void VerifySceneBlobsAsync(object sender, RoutedEventArgs args)
     {
         var root = (StackPanel)sender;
@@ -58,6 +76,7 @@ public sealed partial class App
         var data = ApplicationData.Current.LocalFolder.Path;
         try
         {
+            VerifyFileReplacement();
             AutoJsonPolymorphicRegistrationHelper.DiscoverAndRegisterForAssembly(typeof(SceneSettings).Assembly);
             AutoJsonPolymorphicRegistrationHelper.DiscoverAndRegisterForAssembly(typeof(App).Assembly);
             using var settings = new SettingsService(NullLogger<SettingsService>.Instance, Path.Combine(data, "BlobPreviewSettings.json"));

@@ -148,12 +148,44 @@ public class ConfigureFileHelper
     public static void SaveConfig<T>(string path, T o, bool writeIndented)
     {
         Logger?.LogInformation("写入 JSON 文件：{Path}", path);
-        var json = JsonSerializer.Serialize(o, GetOptions(writeIndented));
-        using var stream = new FileStream(path, FileMode.Create, FileAccess.Write);
-        using var writer = new StreamWriter(stream, new UTF8Encoding(false), 1024, leaveOpen: true);
-        writer.Write(json);
-        writer.Flush();
-        stream.Flush(flushToDisk: true);
+        if (Directory.Exists(path))
+        {
+            throw new UnauthorizedAccessException("配置文件路径指向目录。");
+        }
+
+        var json = JsonSerializer.SerializeToUtf8Bytes(o, GetOptions(writeIndented));
+        var temporary = $"{path}.{Guid.NewGuid():N}.tmp";
+        try
+        {
+            using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                stream.Write(json);
+                stream.Flush(flushToDisk: true);
+            }
+
+            // 落盘后才替换，避免应用挂起或磁盘写满导致配置被截断。
+            if (File.Exists(path))
+            {
+                // AppContainer 不一定能合并文件元数据，默认 Replace 在 LocalState 会返回 E_INVALIDARG。
+                File.Replace(temporary, path, null, ignoreMetadataErrors: true);
+            }
+            else
+            {
+                File.Move(temporary, path);
+            }
+        }
+        catch
+        {
+            try
+            {
+                File.Delete(temporary);
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                Logger?.LogWarning(error, "无法清理临时配置文件");
+            }
+            throw;
+        }
     }
 
     /// <summary>从当前位置写入并刷新；不关闭或截断调用方的流。</summary>

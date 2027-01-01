@@ -25,7 +25,7 @@
 
 ## 设置、日志与未处理异常
 
-- 应用设置通过 `SettingsService` 统一管理，依靠 MVVM 属性变更通知自动持久化。
+- 应用设置通过 `SettingsService` 统一管理，依靠 MVVM 属性变更通知自动持久化。JSON 先在同目录写入独立临时文件，刷新到磁盘后再替换。Windows 上即使读取方允许 `FileShare.Delete`，覆盖式移动也可能被拒绝。已有文件使用 `File.Replace` 并允许忽略元数据合并错误，在 UWP 的 `LocalState` 和 `TempState` 中使用默认合并策略可能返回 `0x80070057`。
 - 主应用各视图共享一份 `log.app-*.log`。FutariNo 服务宿主和独立编辑器恢复进程各自写入 `log.futarino-*.log`。两端通过 Core 的 `FileLoggerProvider` 写入同一包的 `LocalState/Logs`，沿用相同的坐标脱敏和日志等级策略。
 - 每个进程启动时仅压缩本前缀下已关闭的日志，按原修改时间保留 30 天。旧版 `log-*.log` 及其归档由主应用维护。解锁延迟、MCP 队列等专用诊断文件仍在原路径。
 - `App` 在构造阶段订阅 `Application.UnhandledException`：
