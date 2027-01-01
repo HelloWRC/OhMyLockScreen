@@ -2100,6 +2100,21 @@ internal static class SceneTests
                 "A failed refresh discarded a previously loaded good scene.");
             page.Unload();
         });
+        run("An unavailable backup destination does not reset valid settings or hide an intact scene", () =>
+        {
+            using var fixture = new Fixture();
+            var id = fixture.Service.ActiveSceneId;
+            var directory = fixture.Service.GetSceneDirectory(id);
+            var path = Path.Combine(ApplicationData.Current.LocalFolder.Path, "Settings.json");
+            fixture.Settings.Settings.EnableSentryTelemetry = false;
+            var settingsBytes = File.ReadAllBytes(path);
+            Directory.CreateDirectory(path + ".bak");
+            Directory.CreateDirectory(Path.Combine(directory, "scene.json.bak"));
+            fixture.Service.Reload();
+            Check(fixture.Service.ActiveSceneId == id && !fixture.Settings.Settings.EnableSentryTelemetry
+                && File.ReadAllBytes(path).SequenceEqual(settingsBytes), "A backup failure reset the main settings.");
+            Check(fixture.Service.Load(id).SceneId == id, "An unavailable backup hid a valid scene.");
+        });
         run("Corrupt scene configs recover from backups and retain unrecoverable original bytes", () =>
         {
             using var fixture = new Fixture();
