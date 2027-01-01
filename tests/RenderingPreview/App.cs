@@ -5,6 +5,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.UI.Xaml.Controls;
 using OhMyLockScreen.Core;
 using OhMyLockScreen.Core.Abstractions.Services.LockScreenProvider;
+using OhMyLockScreen.Core.Helpers;
 using OhMyLockScreen.Core.Helpers.Serialization;
 using OhMyLockScreen.Core.Models.LockScreenProvider;
 using OhMyLockScreen.Helpers.UI;
@@ -62,6 +63,7 @@ public sealed partial class App : Application, IXamlMetadataProvider
         try
         {
             UwpConfiguration.Initialize();
+            VerifyFileReplacement();
             AutoJsonPolymorphicRegistrationHelper.DiscoverAndRegisterForAssembly(typeof(SceneSettings).Assembly);
             AutoJsonPolymorphicRegistrationHelper.DiscoverAndRegisterForAssembly(typeof(OhMyLockScreen.App).Assembly);
             Resources = new ResourceDictionary { Source = new Uri("ms-appx:///Preview.xaml") };
@@ -106,6 +108,25 @@ public sealed partial class App : Application, IXamlMetadataProvider
         {
             IAppHost.Host = null;
             Exit();
+        }
+    }
+
+    private static void VerifyFileReplacement()
+    {
+        var path = Path.Combine(ApplicationData.Current.TemporaryFolder.Path, $"{Guid.NewGuid():N}.json");
+        try
+        {
+            ConfigureFileHelper.SaveConfig(path, "first");
+            using var reader = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+            ConfigureFileHelper.SaveConfig(path, "second");
+            Require(ConfigureFileHelper.LoadConfigUnWrapped<string>(reader) == "first"
+                && ConfigureFileHelper.LoadConfigUnWrapped<string>(path, false) == "second",
+                "Concurrent UWP readers see complete configuration snapshots");
+            Log("AppContainer replaced an open settings snapshot");
+        }
+        finally
+        {
+            File.Delete(path);
         }
     }
 
