@@ -29,7 +29,13 @@ internal static class MultiMonitorBindingTests
 
         public event EventHandler? TopologyChanged;
 
-        public IReadOnlyList<DisplayMonitorInfo> GetMonitors() => _monitors;
+        public int Reads { get; private set; }
+
+        public IReadOnlyList<DisplayMonitorInfo> GetMonitors()
+        {
+            Reads++;
+            return _monitors;
+        }
 
         public void SetMonitors(params DisplayMonitorInfo[] monitors)
         {
@@ -375,6 +381,50 @@ internal static class MultiMonitorBindingTests
             vm.DeleteScene(scene2.SceneId);
             Check(bindingService.ResolveSceneId(secondary) == null && !vm.CanRemoveSelectedMonitorScene,
                 "Deleting secondary-only scene should automatically unbind Monitor 2.");
+        });
+
+        run("Background scene saves resolve display bindings only on the active lock view", () =>
+        {
+            using var fixture = new SceneTests.Fixture();
+            var topology = new FakeDisplayTopologyService();
+            using var bindings = new MonitorSceneBindingService(fixture.Settings, fixture.Service, topology);
+            IAppHost.Host = new HostBuilder().ConfigureServices(services =>
+            {
+                services.AddSingleton<ISceneService>(fixture.Service);
+                services.AddSingleton<IDisplayTopologyService>(topology);
+                services.AddSingleton<IMonitorSceneBindingService>(bindings);
+            }).Build();
+            var window = Window.Current;
+            var page = new OhMyLockScreen.MainPage();
+            page.Load();
+            window.Dispatcher.Drain();
+            var scene = fixture.Service.Load(fixture.Service.ActiveSceneId);
+            var baseline = topology.Reads;
+            FlushFromOtherView("First save");
+            Check(topology.Reads == baseline, "The save worker queried monitor bindings.");
+            window.Dispatcher.Drain();
+            Check(topology.Reads == baseline + 1 && page.RootScenePresenter.Scene?.Name == scene.Name,
+                "The lock view did not reload the saved primary scene exactly once.");
+            baseline = topology.Reads;
+            FlushFromOtherView("Save before close");
+            page.Unload();
+            window.Dispatcher.Drain();
+            Check(topology.Reads == baseline, "Queued work accessed monitor bindings after unloading.");
+
+            void FlushFromOtherView(string name)
+            {
+                scene.Name = name;
+                fixture.Service.QueueSave(scene);
+                Window.Current = new Window();
+                try
+                {
+                    fixture.Service.FlushPending();
+                }
+                finally
+                {
+                    Window.Current = window;
+                }
+            }
         });
 
         run("ScenePreviewPage previews all bound monitors using lock-screen island lifecycle and respects host monitor bindings", () =>

@@ -192,13 +192,13 @@ public sealed partial class MainPage : Page
         LoadActiveScene(trackColdStart);
     }
 
-    private void LoadActiveScene(bool trackColdStart = false)
+    private void LoadActiveScene(bool trackColdStart = false, Guid? resolvedPrimaryId = null)
     {
         try
         {
             if (_scenes != null)
             {
-                var primarySceneId = _monitorBindings?.ResolvePrimarySceneId() ?? _scenes.ActiveSceneId;
+                var primarySceneId = resolvedPrimaryId ?? _monitorBindings?.ResolvePrimarySceneId() ?? _scenes.ActiveSceneId;
                 _loadedPrimarySceneId = primarySceneId;
                 var scene = LoadPrimaryScene(_scenes, primarySceneId, trackColdStart);
                 if (scene == null)
@@ -442,23 +442,20 @@ public sealed partial class MainPage : Page
             return;
         }
 
-        var currentPrimaryId = _monitorBindings?.ResolvePrimarySceneId() ?? _scenes.ActiveSceneId;
-        var affectsPrimary = args.IsActivationOnly
-            || args.SceneId == _loadedPrimarySceneId
-            || args.SceneId == currentPrimaryId;
-
         try
         {
             await dispatcher.RunAsync(CoreDispatcherPriority.Normal, () =>
             {
-                if (!isPageLoaded || IsDismissalStarted)
+                if (!isPageLoaded || IsDismissalStarted || !ReferenceEquals(viewDispatcher, dispatcher))
                 {
                     return;
                 }
 
-                if (affectsPrimary)
+                // 定时保存从后台触发。显示器匹配可能回写绑定，必须在当前窗口处理并使用同一份匹配结果。
+                var primaryId = _monitorBindings?.ResolvePrimarySceneId() ?? _scenes.ActiveSceneId;
+                if (args.IsActivationOnly || args.SceneId == _loadedPrimarySceneId || args.SceneId == primaryId)
                 {
-                    LoadActiveScene();
+                    LoadActiveScene(resolvedPrimaryId: primaryId);
                 }
                 else
                 {
