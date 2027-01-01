@@ -4,6 +4,7 @@ using Microsoft.UI.Xaml.Controls;
 using OhMyLockScreen.Shared.Controls.UI;
 using OhMyLockScreen.Shared.Models.Scene;
 using OhMyLockScreen.Shared.Models.UI;
+using OhMyLockScreen.Shared.Helpers;
 using OhMyLockScreen.VideoSurface;
 using Windows.ApplicationModel;
 using Windows.Storage;
@@ -446,26 +447,14 @@ public sealed partial class ScenePresenter
             return;
         }
 
-        SuspendingDeferral? deferral = null;
+        using var deferral = SuspensionHelper.TryDefer(args);
         try
         {
-            deferral = args?.SuspendingOperation?.GetDeferral();
             await dispatcher.RunAsync(CoreDispatcherPriority.Normal, () => TryPauseBackground(lifetime));
         }
         catch (Exception exception)
         {
             Debug.WriteLine($"无法暂停背景播放：{exception}");
-        }
-        finally
-        {
-            try
-            {
-                deferral?.Complete();
-            }
-            catch (Exception exception)
-            {
-                Debug.WriteLine($"无法完成背景挂起延迟：{exception}");
-            }
         }
     }
 
