@@ -122,11 +122,19 @@ public sealed partial class App : Application, IXamlMetadataProvider
             Require(ConfigureFileHelper.LoadConfigUnWrapped<string>(reader) == "first"
                 && ConfigureFileHelper.LoadConfigUnWrapped<string>(path, false) == "second",
                 "Concurrent UWP readers see complete configuration snapshots");
-            Log("AppContainer replaced an open settings snapshot");
+            ConfigureFileHelper.LoadConfigUnWrapped<string>(path);
+            using var backup = File.Open(path + ".bak", FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+            ConfigureFileHelper.SaveConfig(path, "third");
+            Require(ConfigureFileHelper.LoadConfigUnWrapped<string>(path) == "third"
+                && ConfigureFileHelper.LoadConfigUnWrapped<string>(backup) == "second"
+                && ConfigureFileHelper.LoadConfigUnWrapped<string>(path + ".bak", false) == "third",
+                "Backup writes preserve snapshots held by UWP readers");
+            Log("AppContainer replaced open settings and backup snapshots");
         }
         finally
         {
             File.Delete(path);
+            File.Delete(path + ".bak");
         }
     }
 

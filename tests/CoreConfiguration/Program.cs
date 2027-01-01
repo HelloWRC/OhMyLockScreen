@@ -14,6 +14,7 @@ try
     Check(IAppHost.Host is null, "Unexpected application host.");
     CheckFiles(Path.Combine(directory.FullName, "settings.json"));
     CheckNullDocument(Path.Combine(directory.FullName, "nullable.json"));
+    CheckConcurrentBackup(Path.Combine(directory.FullName, "shared-backup.json"));
     CheckAtomicSave(Path.Combine(directory.FullName, "concurrent.json"));
     CheckSerialization();
     CheckAliasConflict();
@@ -58,6 +59,26 @@ static void CheckNullDocument(string path)
     File.WriteAllText(path + ".bak", "null");
     Check(ConfigureFileHelper.LoadConfig<Settings>(path).Value == 0 && File.ReadAllText(path) == "{",
         "A null backup was treated as a valid configuration.");
+}
+
+static void CheckConcurrentBackup(string path)
+{
+    const string good = """{"Value":42}""";
+    var backup = path + ".bak";
+    File.WriteAllText(path, good);
+    File.WriteAllText(backup, """{"Value":11}""");
+    using (var reader = File.Open(backup, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete))
+    {
+        Check(ConfigureFileHelper.LoadConfigUnWrapped<Settings>(path).Value == 42
+            && ConfigureFileHelper.LoadConfigUnWrapped<Settings>(reader).Value == 11
+            && File.ReadAllText(backup) == good, "Updating a backup exposed an incomplete snapshot to a reader.");
+    }
+
+    File.WriteAllText(path, "{");
+    using var original = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+    Check(ConfigureFileHelper.LoadConfigUnWrapped<Settings>(path).Value == 42
+        && original.Length == 1 && File.ReadAllText(path) == good,
+        "Recovering a configuration changed the file held by an existing reader.");
 }
 
 static void CheckAtomicSave(string path)
