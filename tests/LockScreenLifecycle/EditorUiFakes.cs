@@ -59,6 +59,8 @@ namespace OhMyLockScreen.Services.Display
 {
     internal static class DisplayTopologyNative
     {
+        internal static IReadOnlyList<OhMyLockScreen.Models.Display.DisplayMonitorInfo> EnumerateMonitors() => [];
+
         internal static double GetWindowRefreshRate(nint hwnd) => hwnd switch
         {
             1 => 60,

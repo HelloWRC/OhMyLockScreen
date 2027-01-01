@@ -67,7 +67,6 @@
     <Compile Remove="../../OhMyLockScreen/Services/Diagnostics/NativeStackCapture.cs" />
     <Compile Remove="../../OhMyLockScreen/Services/Diagnostics/WgcFrameRateSampler.cs" />
     <Compile Remove="../../OhMyLockScreen/Services/LockScreenProvider/SecondaryLockScreenNative.cs" />
-    <Compile Remove="../../OhMyLockScreen/Services/LockScreenProvider/SecondaryLockScreenIslandManager.cs" />
     <Compile Include="../../OhMyLockScreen.FutariNo/Services/Audio/AudioSpectrumHost.cs" Link="FutariNo/Services/Audio/AudioSpectrumHost.cs" />
     <Compile Include="../../OhMyLockScreen.FutariNo/Services/Http/HttpQueueHost.cs" Link="FutariNo/Services/Http/HttpQueueHost.cs" />
     <Compile Remove="../../OhMyLockScreen/Controls/Components/AudioSpectrum*.cs" />

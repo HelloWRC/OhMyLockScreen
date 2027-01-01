@@ -427,6 +427,41 @@ internal static class MultiMonitorBindingTests
             }
         });
 
+        run("Scene reloads cannot create secondary lock windows before the lock band is ready or during dismissal", () =>
+        {
+            using var fixture = new IslandFixture();
+            SecondaryLockScreenNative.Band = 1;
+            using var waiting = fixture.CreateManager();
+            var startup = waiting.StartAsync();
+            try
+            {
+                waiting.ReloadActiveScene();
+                Check(PrivateXamlIslandHost.Created.Count == 0,
+                    "A save created a secondary window before the primary entered the lock band.");
+                waiting.BeginDismissalFromPrimary();
+            }
+            finally
+            {
+                waiting.Dispose();
+                startup.WaitAsync(TimeSpan.FromSeconds(3)).GetAwaiter().GetResult();
+            }
+
+            SecondaryLockScreenNative.Band = SecondaryLockScreenNative.ZBID_LOCK;
+            using var ready = fixture.CreateManager();
+            ready.StartAsync().GetAwaiter().GetResult();
+            var host = PrivateXamlIslandHost.Created.Single();
+            var original = host.View.Scene;
+            Check(original != null && !host.DesktopStyle, "The ready lock view did not create the configured island.");
+            host.DisplayChanged();
+            ready.BeginDismissalFromPrimary();
+            ready.ReloadActiveScene();
+            ready.ReloadSceneIfBound(original!.SceneId);
+            fixture.Topology.SetMonitors(fixture.Primary);
+            Window.Current.Dispatcher.Drain();
+            Check(host.View.Dismissed && !host.Disposed && ReferenceEquals(original, host.View.Scene),
+                "Late saves or a queued display update interfered with dismissal.");
+        });
+
         run("ScenePreviewPage previews all bound monitors using lock-screen island lifecycle and respects host monitor bindings", () =>
         {
             var dataPath = ApplicationData.Current.LocalFolder.Path;
@@ -457,8 +492,9 @@ internal static class MultiMonitorBindingTests
                 .Build();
             IAppHost.Host = host;
 
-            SecondaryLockScreenIslandManager.CreatedInstances.Clear();
-            SecondaryLockScreenIslandManager.HostMonitorResolverOverride = null;
+            PrivateXamlIslandHost.Created.Clear();
+            SecondaryLockScreenNative.HostMonitor = primary.Handle;
+            SecondaryLockScreenNative.Band = 1;
             try
             {
                 // 1. Primary hosted, secondary unbound -> host loads primary scene, no secondary island spawned.
@@ -469,7 +505,7 @@ internal static class MultiMonitorBindingTests
                 preview1.Load();
                 Check(preview1.RootScenePresenter.Scene?.SceneId == scene1.Id,
                     "Preview on primary monitor should load primary scene.");
-                Check(SecondaryLockScreenIslandManager.CreatedInstances.Count == 0,
+                Check(PrivateXamlIslandHost.Created.Count == 0,
                     "No secondary island should be created when all other monitors are unbound.");
                 preview1.Unload();
 
@@ -480,52 +516,82 @@ internal static class MultiMonitorBindingTests
                 preview2.Load();
                 Check(preview2.RootScenePresenter.Scene?.SceneId == scene1.Id,
                     "Primary preview window should display primary monitor's bound scene.");
-                Check(SecondaryLockScreenIslandManager.CreatedInstances.Count == 1,
+                Check(PrivateXamlIslandHost.Created.Count == 1,
                     "Multi-monitor preview should create SecondaryLockScreenIslandManager for other bound monitors.");
-                var island2 = SecondaryLockScreenIslandManager.CreatedInstances[0];
-                Check(island2.Started && !island2.WaitForLockBand && island2.UseDesktopPreviewWindowStyle,
+                var island2 = PrivateXamlIslandHost.Created.Single();
+                Check(island2.Monitor == secondary && island2.View.Scene?.SceneId == scene2.SceneId && island2.DesktopStyle,
                     "Desktop preview island manager should start immediately without ZBID_LOCK polling and use desktop preview window style.");
                 preview2.RootScenePresenter.RequestDismissal();
-                Check(island2.DismissalBegunFromPrimary,
+                Check(island2.View.Dismissed,
                     "Dismissing preview should trigger synchronized dismissal on secondary preview islands.");
                 preview2.Unload();
                 Check(island2.Disposed, "Unloading ScenePreviewPage must dispose secondary preview islands.");
 
                 // 3. Unbind secondary, move preview window to unbound secondary monitor -> host stays blank while primary gets island!
                 bindingService.ClearMonitorScene(secondary);
-                SecondaryLockScreenIslandManager.CreatedInstances.Clear();
-                SecondaryLockScreenIslandManager.HostMonitorResolverOverride = (_, _) => secondary;
+                PrivateXamlIslandHost.Created.Clear();
+                SecondaryLockScreenNative.HostMonitor = secondary.Handle;
                 Check(frame.Navigate(typeof(ScenePreviewPage), null), "Failed to navigate to preview on secondary monitor.");
                 var preview3 = (ScenePreviewPage)frame.Content!;
                 preview3.Load();
                 Check(preview3.RootScenePresenter.Scene == null && !preview3.RootScenePresenter.ShowSystemBackgroundPreview,
                     "Preview window hosted on an unbound secondary monitor must display no scene.");
-                Check(SecondaryLockScreenIslandManager.CreatedInstances.Count == 1
-                    && SecondaryLockScreenIslandManager.CreatedInstances[0].Started,
+                Check(PrivateXamlIslandHost.Created is [{ View.Scene.SceneId: var displayed }] && displayed == scene1.Id,
                     "When preview window is on secondary monitor, primary monitor's bound scene should be hosted via island.");
                 preview3.Unload();
 
                 // 4. Single-card preview (explicit scene Guid) -> loads target scene only, no multi-monitor islands.
                 bindingService.SetMonitorScene(secondary, scene2.SceneId);
-                SecondaryLockScreenIslandManager.CreatedInstances.Clear();
-                SecondaryLockScreenIslandManager.HostMonitorResolverOverride = null;
+                PrivateXamlIslandHost.Created.Clear();
+                SecondaryLockScreenNative.HostMonitor = primary.Handle;
                 Check(frame.Navigate(typeof(ScenePreviewPage), scene2.SceneId), "Failed to navigate to single-card preview.");
                 var preview4 = (ScenePreviewPage)frame.Content!;
                 preview4.Load();
                 Check(preview4.RootScenePresenter.Scene?.SceneId == scene2.SceneId,
                     "Single-card preview should display the requested scene.");
-                Check(SecondaryLockScreenIslandManager.CreatedInstances.Count == 0,
+                Check(PrivateXamlIslandHost.Created.Count == 0,
                     "Single-card preview should not launch multi-monitor lockscreen islands.");
                 preview4.Unload();
             }
             finally
             {
-                SecondaryLockScreenIslandManager.HostMonitorResolverOverride = null;
-                SecondaryLockScreenIslandManager.CreatedInstances.Clear();
+                SecondaryLockScreenNative.HostMonitor = 0;
+                SecondaryLockScreenNative.Band = SecondaryLockScreenNative.ZBID_LOCK;
+                PrivateXamlIslandHost.Created.Clear();
                 Window.Current.Content = null;
                 IAppHost.Host = null;
             }
         });
+    }
+
+    private sealed class IslandFixture : IDisposable
+    {
+        internal SceneTests.Fixture Scenes { get; } = new();
+        internal DisplayMonitorInfo Primary { get; } = CreateMonitor("primary", 1, "Primary", true,
+            0, 0, 1920, 1080, "primary-path", 1, 1, "primary");
+        internal DisplayMonitorInfo Secondary { get; } = CreateMonitor("secondary", 2, "Secondary", false,
+            1920, 0, 1920, 1080, "secondary-path", 2, 2, "secondary");
+        internal FakeDisplayTopologyService Topology { get; }
+        internal MonitorSceneBindingService Bindings { get; }
+
+        internal IslandFixture()
+        {
+            PrivateXamlIslandHost.Created.Clear();
+            Topology = new FakeDisplayTopologyService(Primary, Secondary);
+            Bindings = new MonitorSceneBindingService(Scenes.Settings, Scenes.Service, Topology);
+            Bindings.SetMonitorScene(Secondary, Scenes.Service.ActiveSceneId);
+        }
+
+        internal SecondaryLockScreenIslandManager CreateManager() =>
+            new(Window.Current, Scenes.Service, Topology, Bindings, () => { });
+
+        public void Dispose()
+        {
+            Bindings.Dispose();
+            Scenes.Dispose();
+            SecondaryLockScreenNative.Band = SecondaryLockScreenNative.ZBID_LOCK;
+            PrivateXamlIslandHost.Created.Clear();
+        }
     }
 
     private static DisplayMonitorInfo CreateMonitor(

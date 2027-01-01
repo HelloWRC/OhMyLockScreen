@@ -28,9 +28,17 @@ internal sealed class SecondaryLockScreenIslandManager : IDisposable
     private readonly Dictionary<string, IslandEntry> _islands = new(StringComparer.OrdinalIgnoreCase);
 
     private nint _coreWindowHwnd;
-    private bool _started;
-    private bool _disposed;
+    private volatile HostState _state;
     private bool _reconcilePending;
+
+    private enum HostState
+    {
+        Created,
+        Starting,
+        Ready,
+        Dismissing,
+        Disposed
+    }
 
     private sealed class IslandEntry
     {
@@ -88,12 +96,12 @@ internal sealed class SecondaryLockScreenIslandManager : IDisposable
 
     internal async Task StartAsync()
     {
-        if (_started || _disposed)
+        if (_state != HostState.Created)
         {
             return;
         }
 
-        _started = true;
+        _state = HostState.Starting;
         try
         {
             _coreWindowHwnd = SecondaryLockScreenNative.GetCoreWindowHandle(_primaryWindow.CoreWindow);
@@ -108,15 +116,16 @@ internal sealed class SecondaryLockScreenIslandManager : IDisposable
                 // wait before creating owned popups so they inherit band 17.
                 var (_, currentBand) = SecondaryLockScreenNative.QueryBand(_coreWindowHwnd);
                 var waitStart = Stopwatch.GetTimestamp();
-                while (!_disposed
+                while (_state == HostState.Starting
                     && currentBand != SecondaryLockScreenNative.ZBID_LOCK
                     && Stopwatch.GetElapsedTime(waitStart).TotalMilliseconds < BandPollTimeoutMs)
                 {
                     await Task.Delay(BandPollIntervalMs).ConfigureAwait(false);
+                    if (_state != HostState.Starting) return;
                     (_, currentBand) = SecondaryLockScreenNative.QueryBand(_coreWindowHwnd);
                 }
 
-                if (_disposed)
+                if (_state != HostState.Starting)
                 {
                     return;
                 }
@@ -128,13 +137,21 @@ internal sealed class SecondaryLockScreenIslandManager : IDisposable
                 }
             }
 
+            void Activate()
+            {
+                // 仅在主窗口进入锁屏窗口段后允许保存和拓扑回调创建副屏窗口。
+                if (_state != HostState.Starting) return;
+                _state = HostState.Ready;
+                ReconcileMonitorsOnUiThread();
+            }
+
             if (_dispatcher.HasThreadAccess)
             {
-                ReconcileMonitorsOnUiThread();
+                Activate();
             }
             else
             {
-                await _dispatcher.RunAsync(CoreDispatcherPriority.Normal, ReconcileMonitorsOnUiThread);
+                await _dispatcher.RunAsync(CoreDispatcherPriority.Normal, Activate);
             }
         }
         catch (Exception exception)
@@ -145,7 +162,7 @@ internal sealed class SecondaryLockScreenIslandManager : IDisposable
 
     internal void ReloadActiveScene()
     {
-        if (_disposed || _scenes == null || !_started || _coreWindowHwnd == 0)
+        if (_state != HostState.Ready || _scenes == null)
         {
             return;
         }
@@ -155,7 +172,7 @@ internal sealed class SecondaryLockScreenIslandManager : IDisposable
 
     internal void ReloadSceneIfBound(Guid sceneId)
     {
-        if (_disposed || _scenes == null || sceneId == Guid.Empty || _islands.Count == 0)
+        if (_state != HostState.Ready || _scenes == null || sceneId == Guid.Empty || _islands.Count == 0)
         {
             return;
         }
@@ -171,11 +188,12 @@ internal sealed class SecondaryLockScreenIslandManager : IDisposable
 
     internal void BeginDismissalFromPrimary()
     {
-        if (_disposed)
+        if (_state is HostState.Dismissing or HostState.Disposed)
         {
             return;
         }
 
+        _state = HostState.Dismissing;
         foreach (var entry in _islands.Values)
         {
             entry.View.BeginDismissalFromPrimary();
@@ -184,12 +202,12 @@ internal sealed class SecondaryLockScreenIslandManager : IDisposable
 
     public void Dispose()
     {
-        if (_disposed)
+        if (_state == HostState.Disposed)
         {
             return;
         }
 
-        _disposed = true;
+        _state = HostState.Disposed;
         try
         {
             _primaryWindow.Closed -= OnPrimaryWindowClosed;
@@ -207,11 +225,9 @@ internal sealed class SecondaryLockScreenIslandManager : IDisposable
         _islands.Clear();
     }
 
-    private void ReconcileMonitorsOnUiThread() => ReconcileMonitorsOnUiThread(forceReloadBoundScenes: false);
-
-    private void ReconcileMonitorsOnUiThread(bool forceReloadBoundScenes)
+    private void ReconcileMonitorsOnUiThread(bool forceReloadBoundScenes = false)
     {
-        if (_disposed)
+        if (_state != HostState.Ready)
         {
             return;
         }
@@ -371,7 +387,7 @@ internal sealed class SecondaryLockScreenIslandManager : IDisposable
 
     private void OnSecondaryInitiatedDismissal()
     {
-        if (_disposed)
+        if (_state != HostState.Ready)
         {
             return;
         }
@@ -381,7 +397,7 @@ internal sealed class SecondaryLockScreenIslandManager : IDisposable
 
     private void ScheduleReconcile()
     {
-        if (_disposed || _reconcilePending)
+        if (_state != HostState.Ready || _reconcilePending)
         {
             return;
         }
@@ -390,7 +406,7 @@ internal sealed class SecondaryLockScreenIslandManager : IDisposable
         _ = _dispatcher.RunAsync(CoreDispatcherPriority.Normal, () =>
         {
             _reconcilePending = false;
-            if (!_disposed)
+            if (_state == HostState.Ready)
             {
                 _displayTopology?.Refresh();
                 ReconcileMonitorsOnUiThread();
