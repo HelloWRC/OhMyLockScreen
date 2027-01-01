@@ -3,6 +3,7 @@ using System.Diagnostics;
 using OhMyLockScreen.Models.Scene;
 using OhMyLockScreen.Shared.Abstractions.Controls.Scene;
 using OhMyLockScreen.Shared.Attributes.Scene;
+using OhMyLockScreen.Shared.Helpers;
 using OhMyLockScreen.VideoSurface;
 using Windows.ApplicationModel;
 using Windows.Storage;
@@ -527,26 +528,14 @@ public sealed partial class VideoComponent : VideoComponentBase, IComponentLoadS
             return;
         }
 
-        SuspendingDeferral? deferral = null;
+        using var deferral = SuspensionHelper.TryDefer(args);
         try
         {
-            deferral = args?.SuspendingOperation?.GetDeferral();
             await dispatcher.RunAsync(CoreDispatcherPriority.Normal, () => PauseForSuspend(lifetime));
         }
         catch (Exception exception)
         {
             Debug.WriteLine($"无法暂停视频组件播放：{exception.Message}");
-        }
-        finally
-        {
-            try
-            {
-                deferral?.Complete();
-            }
-            catch (Exception exception)
-            {
-                Debug.WriteLine($"无法完成视频组件挂起延迟：{exception.Message}");
-            }
         }
     }
 

@@ -2,6 +2,7 @@ using System.Diagnostics;
 using OhMyLockScreen.Core.Abstractions.Services.Audio;
 using OhMyLockScreen.Core.Models.Audio;
 using OhMyLockScreen.Core.Services.Rpc;
+using OhMyLockScreen.Shared.Helpers;
 using Windows.ApplicationModel;
 using Windows.ApplicationModel.Core;
 
@@ -101,7 +102,7 @@ public sealed class WindowsAudioSpectrumSource : IAudioSpectrumSource, IDisposab
 
     private async void OnSuspending(object? sender, SuspendingEventArgs args)
     {
-        var deferral = args.SuspendingOperation.GetDeferral();
+        using var deferral = SuspensionHelper.TryDefer(args);
         try
         {
             Task capture;
@@ -117,10 +118,6 @@ public sealed class WindowsAudioSpectrumSource : IAudioSpectrumSource, IDisposab
         catch (Exception exception)
         {
             Debug.WriteLine(exception);
-        }
-        finally
-        {
-            deferral.Complete();
         }
     }
 

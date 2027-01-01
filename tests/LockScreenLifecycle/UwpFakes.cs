@@ -100,10 +100,13 @@ namespace Windows.ApplicationModel
 
     public sealed class SuspendingOperation
     {
-        public SuspendingDeferral Deferral { get; } = new();
+        public SuspendingDeferral Deferral { get; init; } = new();
         public bool ReturnNullDeferral { get; init; }
+        public bool Expired { get; init; }
 
-        public SuspendingDeferral GetDeferral() => ReturnNullDeferral ? null! : Deferral;
+        public SuspendingDeferral GetDeferral() => Expired
+            ? throw new InvalidOperationException("Suspension has ended.")
+            : ReturnNullDeferral ? null! : Deferral;
     }
 
     public sealed class SuspendingDeferral
@@ -113,7 +116,13 @@ namespace Windows.ApplicationModel
             get; private set;
         }
 
-        public void Complete() => IsComplete = true;
+        public bool Expired { get; init; }
+
+        public void Complete()
+        {
+            if (Expired) throw new InvalidOperationException("Suspension has ended.");
+            IsComplete = true;
+        }
     }
 }
 
@@ -182,7 +191,7 @@ namespace Windows.ApplicationModel.Core
     {
         public static event EventHandler<SuspendingEventArgs>? Suspending;
         public static event EventHandler<object>? Resuming;
-        internal static void Suspend() => Suspending?.Invoke(null, new SuspendingEventArgs());
+        internal static void Suspend(SuspendingEventArgs? args = null) => Suspending?.Invoke(null, args ?? new SuspendingEventArgs());
         internal static void Resume() => Resuming?.Invoke(null, EventArgs.Empty);
         private static readonly global::System.Runtime.CompilerServices.ConditionalWeakTable<Windows.UI.Xaml.Window, CoreApplicationView> Views = new();
         public static CoreApplicationView GetCurrentView() => Views.GetValue(Windows.UI.Xaml.Window.Current, _ => new());
