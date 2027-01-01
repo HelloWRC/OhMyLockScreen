@@ -13,6 +13,7 @@ try
 {
     Check(IAppHost.Host is null, "Unexpected application host.");
     CheckFiles(Path.Combine(directory.FullName, "settings.json"));
+    CheckNullDocument(Path.Combine(directory.FullName, "nullable.json"));
     CheckAtomicSave(Path.Combine(directory.FullName, "concurrent.json"));
     CheckSerialization();
     CheckAliasConflict();
@@ -42,6 +43,21 @@ static void CheckFiles(string path)
     File.WriteAllText(path + ".bak", "[");
     Check(ConfigureFileHelper.LoadConfig<Settings>(path).Value == 0 && File.ReadAllText(path) == "{"
         && ConfigureFileHelper.Errors is [_, { Level: 1, Critical: true }], "Invalid backup was restored.");
+}
+
+static void CheckNullDocument(string path)
+{
+    const string valid = """{"Value":42}""";
+    File.WriteAllText(path + ".bak", valid);
+    File.WriteAllText(path, "null");
+    Check(ConfigureFileHelper.LoadConfig<Settings>(path).Value == 42
+        && File.ReadAllText(path + ".bak") == valid && File.ReadAllText(path) == valid,
+        "A null document replaced valid settings and their backup.");
+
+    File.WriteAllText(path, "{");
+    File.WriteAllText(path + ".bak", "null");
+    Check(ConfigureFileHelper.LoadConfig<Settings>(path).Value == 0 && File.ReadAllText(path) == "{",
+        "A null backup was treated as a valid configuration.");
 }
 
 static void CheckAtomicSave(string path)
