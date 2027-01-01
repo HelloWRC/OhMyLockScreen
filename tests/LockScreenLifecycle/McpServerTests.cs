@@ -1059,6 +1059,14 @@ internal static class McpServerTests
                 var throwResult = await sdkClient.CallToolAsync("test_throwing_tool");
                 Check(throwResult.IsError == true, "test_throwing_tool must return IsError=true to the MCP client.");
 
+                var missing = await sdkClient.CallToolAsync("test_required");
+                Check(missing.IsError == true, "The client must receive a tool error for missing arguments.");
+                var invalid = await sdkClient.CallToolAsync("test_required", new Dictionary<string, object?>
+                {
+                    ["id"] = new { payload = "untrusted-binding-value" }
+                });
+                Check(invalid.IsError == true, "The client must receive a tool error for incompatible arguments.");
+
                 var threwOnUnknownTool = false;
                 try
                 {
@@ -1137,9 +1145,16 @@ internal static class McpServerTests
                 Check(!allPayloads.Contains("sensitive-error-arg-42", StringComparison.Ordinal),
                     "Tool error message from CallToolResult(IsError=true) leaked into Sentry payloads.");
 
-                string[] sensitiveTokens = ["sensitive-error-arg-42", "sensitive-exception-99", "secret_unknown_tool_xyz"];
+                string[] sensitiveTokens =
+                [
+                    "sensitive-error-arg-42", "sensitive-exception-99", "secret_unknown_tool_xyz",
+                    "untrusted-binding-value", "The arguments dictionary is missing", "AIFunctionMcpServerTool.InvokeAsync"
+                ];
                 bool HasSensitiveToken(string? json) =>
                     json is not null && sensitiveTokens.Any(token => json.Contains(token, StringComparison.Ordinal));
+
+                Check(!HasSensitiveToken(allPayloads),
+                    "The MCP SDK exposed an exception or an unknown tool name outside the normalized telemetry.");
 
                 foreach (var metricPayload in items.Where(i => i.Type == "trace_metric"))
                 {
@@ -1727,6 +1742,9 @@ internal static class McpServerTests
     [McpServerToolType]
     internal sealed class TelemetryTestMcpTools
     {
+        [McpServerTool(Name = "test_required")]
+        public static string RequireId(string id) => id;
+
         [McpServerTool(Name = "test_error_tool")]
         public static CallToolResult ReturnError() =>
             McpToolResultHelper.Error("sensitive-error-arg-42");
