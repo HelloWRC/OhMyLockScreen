@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using OhMyLockScreen.Core.Helpers;
+using OhMyLockScreen.Shared.Abstractions.Models.FeatureHost;
 using OhMyLockScreen.Shared.Abstractions.Models.Scene;
 using OhMyLockScreen.Shared.Abstractions.Services.Scene;
 using OhMyLockScreen.Shared.Extensions.Scene;
@@ -61,7 +62,7 @@ public sealed partial class SceneService : ISceneService, IDisposable
         _logger = logger;
         ScenesPath = Path.Combine(dataPath, "Scenes");
         _previewsPath = Path.Combine(dataPath, "ScenePreviews");
-        _replaceFile = replaceFile ?? ReplaceSnapshotFile;
+        _replaceFile = replaceFile ?? ConfigureFileHelper.ReplaceSnapshot;
         _deleteTemporaryFile = deleteTemporaryFile ?? File.Delete;
         _retryDelay = retryDelay ?? Thread.Sleep;
         _retryDelays = retryDelays ?? DefaultSnapshotRetryDelays;
@@ -178,17 +179,7 @@ public sealed partial class SceneService : ISceneService, IDisposable
 
                 try
                 {
-                    if ((File.GetAttributes(directory) & FileAttributes.ReparsePoint) != 0)
-                    {
-                        throw new IOException("场景目录不能是链接。");
-                    }
-
-                    if (!Guid.TryParseExact(folderName, "N", out var id) || id == Guid.Empty)
-                    {
-                        throw new InvalidDataException("场景标识与文件名不一致。");
-                    }
-
-                    ids.Add(id);
+                    ids.Add(ReadDirectoryId(directory));
                 }
                 catch (Exception exception)
                 {
@@ -287,7 +278,7 @@ public sealed partial class SceneService : ISceneService, IDisposable
             {
                 if (errorMessage != null)
                 {
-                    RecordLoadErrorLocked(id.ToString("N"), errorMessage);
+                    RecordLoadErrorLocked(Path.GetFileName(directory), errorMessage);
                 }
 
                 return null;
@@ -379,11 +370,7 @@ public sealed partial class SceneService : ISceneService, IDisposable
                 throw new FileNotFoundException("场景文件已被移除。", path);
             }
 
-            var scene = ReadScene(path);
-            if (scene.SceneId != id)
-            {
-                throw new InvalidDataException("场景文件的标识发生了变化。");
-            }
+            var scene = ReadScene(path, id);
 
             var metadataPath = GetMetadataPath(id);
             if (TryReadMetadataFile(metadataPath, id, out var metadata) && metadata != null)
@@ -400,12 +387,68 @@ public sealed partial class SceneService : ISceneService, IDisposable
         }
     }
 
-    private SceneSettings ReadScene(string path)
+    private SceneSettings ReadScene(string path, Guid id)
     {
-        if (!_settings.ReadOnly) return ConfigureFileHelper.LoadConfigUnWrapped<SceneSettings>(path);
+        if (!_settings.ReadOnly)
+        {
+            return ConfigureFileHelper.LoadExistingConfig<SceneSettings>(path, ConfigureFileHelper.IsBackupEnabled, Validate);
+        }
+
         // 桌面读取不能重建默认文件、迁移旧格式或回写备份。
         using var stream = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
-        return ConfigureFileHelper.LoadConfigUnWrapped<SceneSettings>(stream);
+        var scene = ConfigureFileHelper.LoadConfigUnWrapped<SceneSettings>(stream);
+        Validate(scene);
+        return scene;
+
+        void Validate(SceneSettings value)
+        {
+            if (value.SceneId != id)
+            {
+                throw new InvalidDataException("场景标识与文件名不一致。");
+            }
+
+            ValidateSceneStructure(value);
+        }
+    }
+
+    private static void ValidateSceneStructure(SceneSettings scene)
+    {
+        // JSON 中的显式 null 会覆盖模型的默认集合，错误可能直到挂载 XAML 时才暴露。
+        if (scene.Background == null)
+        {
+            throw new InvalidDataException("场景背景设置为空。");
+        }
+
+        ValidateNode(scene);
+
+        static void ValidateNode(INode? node)
+        {
+            if (node is null or ComponentSettings { Id: null })
+            {
+                throw new InvalidDataException("场景节点或组件标识为空。");
+            }
+
+            if (node is IFeatureContainer container
+                && (container.Features == null || container.Features.Any(item => item?.Id == null)))
+            {
+                throw new InvalidDataException("场景特性集合、特性或特性标识为空。");
+            }
+
+            var layout = node is ComponentSettings component
+                ? component.Settings as ILayoutSettings
+                : node as ILayoutSettings;
+            if (layout != null && (layout.Rows == null || layout.Columns == null
+                || layout.Rows.Any(row => row == null) || layout.Columns.Any(column => column == null)))
+            {
+                throw new InvalidDataException("网格行列集合或定义为空。");
+            }
+
+            var children = node.EnumerateChildren() ?? throw new InvalidDataException("子节点集合为空。");
+            foreach (var child in children)
+            {
+                ValidateNode(child);
+            }
+        }
     }
 
     internal void RequireWritable()
@@ -601,8 +644,7 @@ public sealed partial class SceneService : ISceneService, IDisposable
                 },
                 canRetry: () => !Directory.Exists(temporaryPath));
 
-            // Windows MoveFileEx can transiently fail with UnauthorizedAccessException or IOException
-            // while antivirus, search indexing, or another process briefly holds the target file.
+            // 杀毒软件和索引服务可能短暂独占目标文件。
             ExecuteWithTransientFileRetry(
                 () => _replaceFile(temporaryPath, path),
                 canRetry: () => !Directory.Exists(path));
@@ -631,7 +673,7 @@ public sealed partial class SceneService : ISceneService, IDisposable
                 canRetry: () => !Directory.Exists(temporaryPath));
 
             ExecuteWithTransientFileRetry(
-                () => ReplaceSnapshotFile(temporaryPath, metadataPath),
+                () => ConfigureFileHelper.ReplaceSnapshot(temporaryPath, metadataPath),
                 canRetry: () => !Directory.Exists(metadataPath));
         }
         finally
@@ -672,9 +714,6 @@ public sealed partial class SceneService : ISceneService, IDisposable
         }
     }
 
-    private static void ReplaceSnapshotFile(string sourcePath, string destinationPath) =>
-        File.Move(sourcePath, destinationPath, overwrite: true);
-
     private static bool IsTransientFileLockException(Exception exception) =>
         exception is UnauthorizedAccessException
         || (exception is IOException and not FileNotFoundException and not DirectoryNotFoundException and not PathTooLongException);
@@ -714,6 +753,29 @@ public sealed partial class SceneService : ISceneService, IDisposable
         }
     }
 
+    private Guid ReadDirectoryId(string directory)
+    {
+        if ((File.GetAttributes(directory) & FileAttributes.ReparsePoint) != 0)
+        {
+            throw new IOException("场景目录不能是链接。");
+        }
+
+        var name = Path.GetFileName(directory);
+        var hyphenated = name.Length == 36;
+        if (name.Length is not (32 or 36) || !Guid.TryParseExact(name, hyphenated ? "D" : "N", out var id)
+            || id == Guid.Empty)
+        {
+            throw new InvalidDataException("场景目录名必须是有效的 GUID。");
+        }
+
+        if (hyphenated && Directory.Exists(Path.Combine(ScenesPath, id.ToString("N"))))
+        {
+            throw new InvalidDataException("已存在同一标识的不带连字符的场景目录。");
+        }
+
+        return id;
+    }
+
     private string GetDirectory(Guid id)
     {
         if (id == Guid.Empty)
@@ -723,6 +785,16 @@ public sealed partial class SceneService : ISceneService, IDisposable
 
         var root = Path.GetFullPath(ScenesPath) + Path.DirectorySeparatorChar;
         var path = Path.GetFullPath(Path.Combine(ScenesPath, id.ToString("N")));
+        if (!Directory.Exists(path))
+        {
+            // 手动复制的场景可能直接用 JSON 中带连字符的 ID 命名，原地使用它的正文和资产。
+            var alternate = Path.GetFullPath(Path.Combine(ScenesPath, id.ToString("D")));
+            if (File.Exists(Path.Combine(alternate, "scene.json")))
+            {
+                path = alternate;
+            }
+        }
+
         if (!path.StartsWith(root, StringComparison.OrdinalIgnoreCase))
         {
             throw new InvalidOperationException("场景目录超出数据目录。");
@@ -861,12 +933,13 @@ public sealed partial class SceneService : ISceneService, IDisposable
         {
             throw;
         }
-        catch (Exception) when (File.Exists(scenePath + ".bak"))
+        catch (Exception exception) when (exception is JsonException or InvalidDataException
+            && ConfigureFileHelper.IsBackupEnabled && File.Exists(scenePath + ".bak"))
         {
             var backupPath = scenePath + ".bak";
             var backupBytes = await File.ReadAllBytesAsync(backupPath, cancellationToken).ConfigureAwait(false);
-            migrated = ReadMetadataFromSceneBytes(backupBytes, id);
-            if (!_settings.ReadOnly) File.Copy(backupPath, scenePath, overwrite: true);
+            // 卡片只读取摘要。完整场景在 UI 线程通过反序列化和标识校验后才能恢复。
+            return ReadMetadataFromSceneBytes(backupBytes, id);
         }
 
         TryWriteMetadataSilently(metadataPath, migrated);
@@ -967,22 +1040,13 @@ public sealed partial class SceneService : ISceneService, IDisposable
                 continue;
             }
 
-            if (Guid.TryParseExact(folderName, "N", out var folderId) && folderId != Guid.Empty && _scenes.ContainsKey(folderId))
-            {
-                // Keep already-indexed scenes (including pending in-memory edits or newly created/imported scenes).
-                continue;
-            }
-
             try
             {
-                if ((File.GetAttributes(directory) & FileAttributes.ReparsePoint) != 0)
+                var id = ReadDirectoryId(directory);
+                if (_scenes.ContainsKey(id))
                 {
-                    throw new IOException("场景目录不能是链接。");
-                }
-
-                if (!Guid.TryParseExact(folderName, "N", out var id) || id == Guid.Empty)
-                {
-                    throw new InvalidDataException("场景标识与文件名不一致。");
+                    // 保留枚举前已缓存的场景及待保存编辑。
+                    continue;
                 }
 
                 var metadataPath = Path.Combine(directory, MetadataFileName);
@@ -992,11 +1056,7 @@ public sealed partial class SceneService : ISceneService, IDisposable
                 }
                 else
                 {
-                    var scene = ReadScene(path);
-                    if (id != scene.SceneId)
-                    {
-                        throw new InvalidDataException("场景标识与文件名不一致。");
-                    }
+                    var scene = ReadScene(path, id);
 
                     var migrated = SceneMetadata.From(scene);
                     _scenes.Add(id, migrated.ToSceneInfo());

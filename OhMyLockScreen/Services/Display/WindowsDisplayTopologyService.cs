@@ -18,8 +18,7 @@ public sealed class WindowsDisplayTopologyService : IDisplayTopologyService, IDi
     private readonly Timer _debounceTimer;
 
     private DeviceWatcher? _watcher;
-    private IReadOnlyList<DisplayMonitorInfo> _lastSnapshot = [];
-    private string _lastSignature = string.Empty;
+    private string? _lastSignature;
     private bool _disposed;
 
     public event EventHandler? TopologyChanged;
@@ -34,11 +33,10 @@ public sealed class WindowsDisplayTopologyService : IDisplayTopologyService, IDi
     public IReadOnlyList<DisplayMonitorInfo> GetMonitors()
     {
         var monitors = DisplayTopologyNative.EnumerateMonitors(ResolveCachedSerial);
-        var signature = BuildTopologySignature(monitors);
         lock (_sync)
         {
-            _lastSnapshot = monitors;
-            _lastSignature = signature;
+            // 首次读取建立基准。后续查询不能抢在防抖刷新前吞掉尚未通知其他视图的变化。
+            _lastSignature ??= BuildTopologySignature(monitors);
         }
 
         QueueMissingEdidSerialReads(monitors);
@@ -65,7 +63,6 @@ public sealed class WindowsDisplayTopologyService : IDisplayTopologyService, IDi
 
             if (!string.Equals(_lastSignature, signature, StringComparison.Ordinal))
             {
-                _lastSnapshot = monitors;
                 _lastSignature = signature;
                 changed = true;
             }

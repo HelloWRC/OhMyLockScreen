@@ -109,6 +109,18 @@ namespace Windows.Devices.Bluetooth
     }
 }
 
+namespace Windows.Devices.Display
+{
+    public enum DisplayMonitorDescriptorKind { Edid }
+
+    public sealed class DisplayMonitor
+    {
+        public static string GetDeviceSelector() => "Display";
+        public static Task<DisplayMonitor?> FromInterfaceIdAsync(string path) => Task.FromResult<DisplayMonitor?>(null);
+        public byte[] GetDescriptor(DisplayMonitorDescriptorKind kind) => [];
+    }
+}
+
 namespace Windows.Devices.Enumeration
 {
     public enum DeviceInformationKind { AssociationEndpoint }
@@ -125,6 +137,8 @@ namespace Windows.Devices.Enumeration
                 Properties[property.Key] = property.Value;
             }
         }
+
+        public static DeviceWatcher CreateWatcher(string selector) => new(selector);
 
         public static DeviceWatcher CreateWatcher(string selector, string[] properties, DeviceInformationKind kind)
         {

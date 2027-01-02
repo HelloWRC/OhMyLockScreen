@@ -121,7 +121,7 @@
             <TextBlock Style="{StaticResource EditorCaptionStyle}" Text="暂不支持编辑" Opacity="0.65" TextWrapping="Wrap" />
         </DataTemplate>
     </UserControl.Resources>
-    <Grid x:Name="LayoutRoot" ColumnSpacing="8" Margin="0,3" Background="Transparent">
+    <Grid x:Name="LayoutRoot" Margin="0,3" Background="Transparent">
         <VisualStateManager.VisualStateGroups>
             <VisualStateGroup>
                 <VisualState x:Name="Inline" />
@@ -132,6 +132,7 @@
                         <Setter Target="InputGrid.(Grid.Row)" Value="1" />
                         <Setter Target="InputGrid.(Grid.Column)" Value="0" />
                         <Setter Target="InputGrid.(Grid.ColumnSpan)" Value="3" />
+                        <Setter Target="InputGrid.Margin" Value="0" />
                     </VisualState.Setters>
                 </VisualState>
             </VisualStateGroup>
@@ -147,7 +148,7 @@
         </Grid.ColumnDefinitions>
         <TextBlock x:Name="Label" Style="{StaticResource EditorCaptionStyle}"
                    TextAlignment="Right" TextWrapping="Wrap" VerticalAlignment="Center" />
-        <Grid x:Name="InputGrid" Grid.Column="1">
+        <Grid x:Name="InputGrid" Grid.Column="1" Margin="8,0,0,0">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
@@ -156,6 +157,6 @@
                             SizeChanged="OnInputSizeChanged" />
             <ContentPresenter x:Name="Extra" Grid.Column="1" Margin="4,0,0,0" VerticalAlignment="Center" />
         </Grid>
-        <local:JsDriverActions x:Name="Driver" Grid.Column="2" />
+        <local:JsDriverActions x:Name="Driver" Grid.Column="2" Margin="8,0,0,0" />
     </Grid>
 </UserControl>

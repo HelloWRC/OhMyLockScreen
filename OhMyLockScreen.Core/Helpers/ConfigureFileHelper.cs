@@ -58,7 +58,10 @@ public class ConfigureFileHelper
     public static ObservableCollection<ConfigError> Errors { get; } = new();
 
     /// <summary>读取失败时抛出异常；启用备份时，先尝试恢复有效的备份。</summary>
-    public static T LoadConfigUnWrapped<T>(string path, bool? backupEnabled = null, bool isLoadingBackup = false)
+    public static T LoadConfigUnWrapped<T>(string path, bool? backupEnabled = null, bool isLoadingBackup = false) =>
+        LoadFile<T>(path, backupEnabled, isLoadingBackup, requireBackupWrite: true);
+
+    private static T LoadFile<T>(string path, bool? backupEnabled, bool isLoadingBackup, bool requireBackupWrite)
     {
         Logger?.LogInformation("读取 JSON 文件：{Path}", path);
         if (!File.Exists(path))
@@ -73,50 +76,87 @@ public class ConfigureFileHelper
             return config;
         }
 
+        return LoadExistingConfig<T>(path, !isLoadingBackup && (backupEnabled ?? IsBackupEnabled),
+            requireBackupWrite: requireBackupWrite);
+    }
+
+    /// <summary>仅加载已有文件，在生成或恢复备份前验证反序列化结果。</summary>
+    internal static T LoadExistingConfig<T>(string path, bool useBackup, Action<T>? validate = null,
+        bool requireBackupWrite = false)
+    {
+        T ReadValidated(Stream stream)
+        {
+            var config = ReadConfig<T>(stream, requireValue: true);
+            validate?.Invoke(config);
+            return config;
+        }
+
         var backupPath = path + ".bak";
-        var useBackup = !isLoadingBackup && (backupEnabled ?? IsBackupEnabled);
+        using var source = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
         T result;
         try
         {
-            using var stream = File.OpenRead(path);
-            result = LoadConfigUnWrapped<T>(stream);
+            result = ReadValidated(source);
         }
-        catch (Exception exception) when (useBackup && File.Exists(backupPath))
+        catch (Exception exception) when (useBackup && exception is not IOException
+            && exception is not UnauthorizedAccessException && File.Exists(backupPath))
         {
             Logger?.LogWarning(exception, "读取 JSON 文件 {Path} 失败，尝试加载备份", path);
-            // Validate the backup without the wrapped API: never restore corrupt bytes
-            // after a failed backup load has silently returned a default object.
-            var backup = LoadConfigUnWrapped<T>(backupPath, false, true);
-            File.Copy(backupPath, path, true);
+            using var backupStream = File.Open(backupPath, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+            var backup = ReadValidated(backupStream);
+            CopyValidatedFile(backupStream, path, requireBackupWrite);
             RecordError(new ConfigError(path, 0, false, exception));
             return backup;
         }
 
-        // A backup-write failure must not trigger restoration of stale settings.
         if (useBackup)
         {
-            File.Copy(path, backupPath, true);
+            CopyValidatedFile(source, backupPath, requireBackupWrite);
         }
         return result;
     }
 
-    /// <summary>从流的当前位置读取；调用方负责流的生命周期。</summary>
-    public static T LoadConfigUnWrapped<T>(Stream stream)
-    {
-        using var reader = new StreamReader(stream, Encoding.UTF8, true, 1024, leaveOpen: true);
-        var settings = _settings;
-        return JsonSerializer.Deserialize<T>(reader.ReadToEnd(), settings.Compact) ?? CreateDefault<T>(settings);
-    }
-
-    /// <summary>读取及备份恢复均失败时，记录错误并返回默认配置。</summary>
-    public static T LoadConfig<T>(string path, bool? backupEnabled = null, bool isLoadingBackup = false)
+    private static void CopyValidatedFile(Stream source, string destination, bool required)
     {
         try
         {
-            return LoadConfigUnWrapped<T>(path, backupEnabled, isLoadingBackup);
+            // 路径可能已被另一个写入者替换，必须复制刚刚校验过的快照。
+            source.Position = 0;
+            WriteSnapshot(destination, source.CopyTo);
+        }
+        catch (Exception exception) when (!required && exception is IOException or UnauthorizedAccessException)
+        {
+            // 保留已读出的有效配置，不能让一次备份失败把默认设置写回主文件。
+            Logger?.LogWarning(exception, "无法同步配置备份：{Path}", destination);
+        }
+    }
+
+    /// <summary>从流的当前位置读取；调用方负责流的生命周期。</summary>
+    public static T LoadConfigUnWrapped<T>(Stream stream) => ReadConfig<T>(stream, requireValue: false);
+
+    private static T ReadConfig<T>(Stream stream, bool requireValue)
+    {
+        using var reader = new StreamReader(stream, Encoding.UTF8, true, 1024, leaveOpen: true);
+        var settings = _settings;
+        return JsonSerializer.Deserialize<T>(reader.ReadToEnd(), settings.Compact)
+            ?? (requireValue ? throw new JsonException("配置文档的根值不能为 null。") : CreateDefault<T>(settings));
+    }
+
+    /// <summary>读取及备份恢复均失败时，记录错误并返回默认配置。</summary>
+    public static T LoadConfig<T>(string path, bool? backupEnabled = null, bool isLoadingBackup = false) =>
+        LoadConfig<T>(path, out _, backupEnabled, isLoadingBackup);
+
+    internal static T LoadConfig<T>(string path, out Exception? loadError, bool? backupEnabled = null,
+        bool isLoadingBackup = false)
+    {
+        loadError = null;
+        try
+        {
+            return LoadFile<T>(path, backupEnabled, isLoadingBackup, requireBackupWrite: false);
         }
         catch (Exception exception)
         {
+            loadError = exception;
             Logger?.LogError(exception, "无法读取 JSON 文件 {Path}，已返回默认值", path);
             RecordError(new ConfigError(path, 1, true, exception));
             return CreateDefault<T>();
@@ -143,12 +183,54 @@ public class ConfigureFileHelper
     public static void SaveConfig<T>(string path, T o, bool writeIndented)
     {
         Logger?.LogInformation("写入 JSON 文件：{Path}", path);
-        var json = JsonSerializer.Serialize(o, GetOptions(writeIndented));
-        using var stream = new FileStream(path, FileMode.Create, FileAccess.Write);
-        using var writer = new StreamWriter(stream, new UTF8Encoding(false), 1024, leaveOpen: true);
-        writer.Write(json);
-        writer.Flush();
-        stream.Flush(flushToDisk: true);
+        if (Directory.Exists(path))
+        {
+            throw new UnauthorizedAccessException("配置文件路径指向目录。");
+        }
+
+        var json = JsonSerializer.SerializeToUtf8Bytes(o, GetOptions(writeIndented));
+        WriteSnapshot(path, stream => stream.Write(json));
+    }
+
+    private static void WriteSnapshot(string path, Action<Stream> write)
+    {
+        var temporary = $"{path}.{Guid.NewGuid():N}.tmp";
+        try
+        {
+            using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                write(stream);
+                stream.Flush(flushToDisk: true);
+            }
+
+            ReplaceSnapshot(temporary, path);
+        }
+        catch
+        {
+            try
+            {
+                File.Delete(temporary);
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                Logger?.LogWarning(error, "无法清理临时配置文件");
+            }
+            throw;
+        }
+    }
+
+    // 即使 Desktop 以 FileShare.Delete 打开旧快照，覆盖式移动仍可能被 Windows 拒绝。
+    internal static void ReplaceSnapshot(string temporary, string path)
+    {
+        if (File.Exists(path))
+        {
+            // AppContainer 不一定能合并文件元数据，默认 Replace 在 LocalState 会返回 E_INVALIDARG。
+            File.Replace(temporary, path, null, ignoreMetadataErrors: true);
+        }
+        else
+        {
+            File.Move(temporary, path);
+        }
     }
 
     /// <summary>从当前位置写入并刷新；不关闭或截断调用方的流。</summary>

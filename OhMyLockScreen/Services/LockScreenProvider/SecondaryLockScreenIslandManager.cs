@@ -28,9 +28,17 @@ internal sealed class SecondaryLockScreenIslandManager : IDisposable
     private readonly Dictionary<string, IslandEntry> _islands = new(StringComparer.OrdinalIgnoreCase);
 
     private nint _coreWindowHwnd;
-    private bool _started;
-    private bool _disposed;
+    private volatile HostState _state;
     private bool _reconcilePending;
+
+    private enum HostState
+    {
+        Created,
+        Starting,
+        Ready,
+        Dismissing,
+        Disposed
+    }
 
     private sealed class IslandEntry
     {
@@ -88,12 +96,12 @@ internal sealed class SecondaryLockScreenIslandManager : IDisposable
 
     internal async Task StartAsync()
     {
-        if (_started || _disposed)
+        if (_state != HostState.Created)
         {
             return;
         }
 
-        _started = true;
+        _state = HostState.Starting;
         try
         {
             _coreWindowHwnd = SecondaryLockScreenNative.GetCoreWindowHandle(_primaryWindow.CoreWindow);
@@ -108,15 +116,16 @@ internal sealed class SecondaryLockScreenIslandManager : IDisposable
                 // wait before creating owned popups so they inherit band 17.
                 var (_, currentBand) = SecondaryLockScreenNative.QueryBand(_coreWindowHwnd);
                 var waitStart = Stopwatch.GetTimestamp();
-                while (!_disposed
+                while (_state == HostState.Starting
                     && currentBand != SecondaryLockScreenNative.ZBID_LOCK
                     && Stopwatch.GetElapsedTime(waitStart).TotalMilliseconds < BandPollTimeoutMs)
                 {
                     await Task.Delay(BandPollIntervalMs).ConfigureAwait(false);
+                    if (_state != HostState.Starting) return;
                     (_, currentBand) = SecondaryLockScreenNative.QueryBand(_coreWindowHwnd);
                 }
 
-                if (_disposed)
+                if (_state != HostState.Starting)
                 {
                     return;
                 }
@@ -128,13 +137,21 @@ internal sealed class SecondaryLockScreenIslandManager : IDisposable
                 }
             }
 
+            void Activate()
+            {
+                // 仅在主窗口进入锁屏窗口段后允许保存和拓扑回调创建副屏窗口。
+                if (_state != HostState.Starting) return;
+                _state = HostState.Ready;
+                ReconcileMonitorsOnUiThread();
+            }
+
             if (_dispatcher.HasThreadAccess)
             {
-                ReconcileMonitorsOnUiThread();
+                Activate();
             }
             else
             {
-                await _dispatcher.RunAsync(CoreDispatcherPriority.Normal, ReconcileMonitorsOnUiThread);
+                await _dispatcher.RunAsync(CoreDispatcherPriority.Normal, Activate);
             }
         }
         catch (Exception exception)
@@ -145,7 +162,7 @@ internal sealed class SecondaryLockScreenIslandManager : IDisposable
 
     internal void ReloadActiveScene()
     {
-        if (_disposed || _scenes == null || !_started || _coreWindowHwnd == 0)
+        if (_state != HostState.Ready || _scenes == null)
         {
             return;
         }
@@ -155,27 +172,23 @@ internal sealed class SecondaryLockScreenIslandManager : IDisposable
 
     internal void ReloadSceneIfBound(Guid sceneId)
     {
-        if (_disposed || _scenes == null || sceneId == Guid.Empty || _islands.Count == 0)
+        if (_state != HostState.Ready || _scenes == null || sceneId == Guid.Empty)
         {
             return;
         }
 
-        foreach (var entry in _islands.Values)
-        {
-            if (entry.SceneId == sceneId)
-            {
-                LoadFreshSceneIntoEntry(entry, sceneId, prepareEntrance: false);
-            }
-        }
+        // 上次读取失败的屏幕没有窗口，修复后也要重新匹配绑定。
+        ReconcileMonitorsOnUiThread(savedSceneId: sceneId);
     }
 
     internal void BeginDismissalFromPrimary()
     {
-        if (_disposed)
+        if (_state is HostState.Dismissing or HostState.Disposed)
         {
             return;
         }
 
+        _state = HostState.Dismissing;
         foreach (var entry in _islands.Values)
         {
             entry.View.BeginDismissalFromPrimary();
@@ -184,12 +197,12 @@ internal sealed class SecondaryLockScreenIslandManager : IDisposable
 
     public void Dispose()
     {
-        if (_disposed)
+        if (_state == HostState.Disposed)
         {
             return;
         }
 
-        _disposed = true;
+        _state = HostState.Disposed;
         try
         {
             _primaryWindow.Closed -= OnPrimaryWindowClosed;
@@ -207,16 +220,17 @@ internal sealed class SecondaryLockScreenIslandManager : IDisposable
         _islands.Clear();
     }
 
-    private void ReconcileMonitorsOnUiThread() => ReconcileMonitorsOnUiThread(forceReloadBoundScenes: false);
+    internal void RefreshMonitors(IReadOnlyList<DisplayMonitorInfo> monitors) => ReconcileMonitorsOnUiThread(monitors);
 
-    private void ReconcileMonitorsOnUiThread(bool forceReloadBoundScenes)
+    private void ReconcileMonitorsOnUiThread(IReadOnlyList<DisplayMonitorInfo>? monitors = null,
+        bool forceReloadBoundScenes = false, Guid? savedSceneId = null)
     {
-        if (_disposed)
+        if (_state != HostState.Ready)
         {
             return;
         }
 
-        var monitors = _displayTopology?.GetMonitors() ?? DisplayTopologyNative.EnumerateMonitors();
+        monitors ??= _displayTopology?.GetMonitors() ?? DisplayTopologyNative.EnumerateMonitors();
         if (monitors.Count <= 1 || _monitorBindings == null)
         {
             foreach (var entry in _islands.Values)
@@ -261,17 +275,27 @@ internal sealed class SecondaryLockScreenIslandManager : IDisposable
             if (_islands.TryGetValue(monitor.DeviceName, out var existing))
             {
                 existing.Monitor = monitor;
-                existing.Host.UpdateBoundsAndDpi(monitor);
-                if (forceReloadBoundScenes || existing.SceneId != sceneId)
+                var changed = existing.SceneId != sceneId;
+                if (forceReloadBoundScenes || changed || savedSceneId == sceneId)
                 {
-                    existing.SceneId = sceneId;
-                    LoadFreshSceneIntoEntry(existing, sceneId, prepareEntrance: false);
+                    var loaded = TryLoadScene(existing, sceneId, prepareEntrance: false);
+                    if (changed && !loaded)
+                    {
+                        // 绑定已改变时不能继续展示上一场景的内容。
+                        _islands.Remove(monitor.DeviceName);
+                        TeardownEntry(existing);
+                        continue;
+                    }
                 }
 
+                existing.Host.UpdateBoundsAndDpi(monitor);
                 continue;
             }
 
-            CreateIslandForMonitor(monitor, sceneId);
+            if (savedSceneId == null || savedSceneId == sceneId)
+            {
+                CreateIslandForMonitor(monitor, sceneId);
+            }
         }
 
         var removedKeys = _islands.Keys.Where(k => !seen.Contains(k)).ToList();
@@ -310,8 +334,14 @@ internal sealed class SecondaryLockScreenIslandManager : IDisposable
                 Host = host,
                 View = view
             };
-            _islands[monitor.DeviceName] = entry;
-            LoadFreshSceneIntoEntry(entry, sceneId, prepareEntrance: true);
+            if (TryLoadScene(entry, sceneId, prepareEntrance: true))
+            {
+                _islands[monitor.DeviceName] = entry;
+            }
+            else
+            {
+                TeardownEntry(entry);
+            }
         }
         catch (Exception exception)
         {
@@ -328,11 +358,11 @@ internal sealed class SecondaryLockScreenIslandManager : IDisposable
         }
     }
 
-    private void LoadFreshSceneIntoEntry(IslandEntry entry, Guid sceneId, bool prepareEntrance)
+    private bool TryLoadScene(IslandEntry entry, Guid sceneId, bool prepareEntrance)
     {
         if (_scenes == null || sceneId == Guid.Empty)
         {
-            return;
+            return false;
         }
 
         try
@@ -341,10 +371,13 @@ internal sealed class SecondaryLockScreenIslandManager : IDisposable
             // so primary and secondary views never share mutable models or XAML DependencyObjects.
             var scene = _scenes.Load(sceneId);
             entry.View.LoadScene(scene, _dispatcher, prepareEntrance);
+            entry.SceneId = sceneId;
+            return true;
         }
         catch (Exception exception)
         {
             _logger?.LogWarning(exception, "无法为副屏 {DeviceName} 加载绑定场景 {SceneId}。", entry.Monitor.DeviceName, sceneId);
+            return false;
         }
     }
 
@@ -371,7 +404,7 @@ internal sealed class SecondaryLockScreenIslandManager : IDisposable
 
     private void OnSecondaryInitiatedDismissal()
     {
-        if (_disposed)
+        if (_state != HostState.Ready)
         {
             return;
         }
@@ -381,7 +414,7 @@ internal sealed class SecondaryLockScreenIslandManager : IDisposable
 
     private void ScheduleReconcile()
     {
-        if (_disposed || _reconcilePending)
+        if (_state != HostState.Ready || _reconcilePending)
         {
             return;
         }
@@ -390,7 +423,7 @@ internal sealed class SecondaryLockScreenIslandManager : IDisposable
         _ = _dispatcher.RunAsync(CoreDispatcherPriority.Normal, () =>
         {
             _reconcilePending = false;
-            if (!_disposed)
+            if (_state == HostState.Ready)
             {
                 _displayTopology?.Refresh();
                 ReconcileMonitorsOnUiThread();

@@ -65,13 +65,11 @@ namespace OhMyLockScreen.Services.Display
             2 => 165,
             _ => 0
         };
-    }
 
-    public sealed class WindowsDisplayTopologyService : IDisplayTopologyService
-    {
-        public event EventHandler? TopologyChanged;
+        internal static IReadOnlyList<OhMyLockScreen.Models.Display.DisplayMonitorInfo>? Monitors { get; set; }
 
-        public IReadOnlyList<OhMyLockScreen.Models.Display.DisplayMonitorInfo> GetMonitors() =>
+        internal static IReadOnlyList<OhMyLockScreen.Models.Display.DisplayMonitorInfo> EnumerateMonitors(
+            Func<string, string?>? resolveCachedSerial = null) => Monitors ??
         [
             new(
                 Handle: 1,
@@ -96,8 +94,6 @@ namespace OhMyLockScreen.Services.Display
                     LastKnownHeight = 1080
                 })
         ];
-
-        public void Refresh() => TopologyChanged?.Invoke(this, EventArgs.Empty);
     }
 }
 

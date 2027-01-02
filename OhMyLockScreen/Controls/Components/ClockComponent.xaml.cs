@@ -130,6 +130,13 @@ public sealed partial class ClockComponent : ClockComponentBase, ITextStyleTarge
         }
     }
 
+    // 每段末尾没有字距，分隔符两侧补上跨段间距，折叠时一并移除。
+    private Thickness SeparatorMargin(int spacing, double fontSize)
+    {
+        var gap = spacing * fontSize / 1000;
+        return new Thickness(gap, 0, gap, 0);
+    }
+
     private HorizontalAlignment ToHorizontalAlignment(TextAlignment alignment) => alignment switch
     {
         TextAlignment.Center => HorizontalAlignment.Center,

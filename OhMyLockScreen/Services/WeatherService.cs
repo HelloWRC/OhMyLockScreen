@@ -12,6 +12,7 @@ using OhMyLockScreen.Models;
 using OhMyLockScreen.Shared.Abstractions.Services.Weather;
 using OhMyLockScreen.Shared.Models.Weather;
 using Windows.Devices.Geolocation;
+using Windows.Networking.Connectivity;
 using Windows.UI.Core;
 using Windows.UI.Xaml;
 
@@ -24,6 +25,7 @@ internal sealed class WeatherService : ObservableRecipient, IWeatherService, IHo
     private readonly TimeProvider _clock;
     private readonly ILogger<WeatherService> _logger;
     private readonly CoreDispatcher? _dispatcher;
+    private readonly Lock _lifetimeLock = new();
     private DispatcherTimer? _updateTimer;
     private readonly CancellationTokenSource _shutdown = new();
     private Settings _observedSettings;
@@ -31,9 +33,10 @@ internal sealed class WeatherService : ObservableRecipient, IWeatherService, IHo
     private bool _isWeatherRefreshed;
     private bool _isPosUpdated;
     private bool _locating;
-    private bool _started;
-    private bool _disposed;
+    private volatile bool _started;
+    private volatile bool _disposed;
     private int _queryVersion;
+    private bool _retryWhenOnline;
     private string? _automaticMessage;
 
     private Settings Settings => _settingsService.Settings;
@@ -83,46 +86,96 @@ internal sealed class WeatherService : ObservableRecipient, IWeatherService, IHo
             : default;
         await OnUiAsync(() =>
         {
-            if (_disposed || _started) return;
-            _started = true;
-            if (_updateTimer == null)
+            lock (_lifetimeLock)
             {
+                if (_disposed || _started) return;
                 _updateTimer = new DispatcherTimer { Interval = TimeSpan.FromMinutes(5) };
                 _updateTimer.Tick += OnUpdateTimerTick;
+                _updateTimer.Start();
+                _started = true;
             }
-            _updateTimer.Start();
             _ = QueryWeatherAsync();
         }).ConfigureAwait(false);
     }
 
-    public Task StopAsync(CancellationToken cancellationToken) => OnUiAsync(Stop);
+    public Task StopAsync(CancellationToken cancellationToken)
+    {
+        Stop();
+        return Task.CompletedTask;
+    }
 
     private void Stop()
     {
-        _started = false;
-        _updateTimer?.Stop();
+        DispatcherTimer? timer;
+        lock (_lifetimeLock)
+        {
+            _started = false;
+            Interlocked.Increment(ref _queryVersion);
+            SetNetworkRetry(false);
+            timer = _updateTimer;
+            _updateTimer = null;
+        }
+
+        // 退出可能由另一个视图发起。原窗口不再处理消息时，主机仍需继续停止其他服务。
+        if (timer != null) _ = ReleaseTimerAsync(timer);
     }
 
-    private async void OnUpdateTimerTick(object? sender, object args) => await QueryWeatherAsync();
+    private async Task ReleaseTimerAsync(DispatcherTimer timer)
+    {
+        try
+        {
+            await OnUiAsync(() =>
+            {
+                timer.Tick -= OnUpdateTimerTick;
+                timer.Stop();
+            }).ConfigureAwait(false);
+        }
+        catch (Exception exception)
+        {
+            System.Diagnostics.Debug.WriteLine($"无法释放天气定时器：{exception}");
+        }
+    }
+
+    private async void OnUpdateTimerTick(object? sender, object args)
+    {
+        if (_started && ReferenceEquals(sender, _updateTimer))
+        {
+            await QueryWeatherAsync();
+        }
+    }
 
     public async Task QueryWeatherAsync() => await QueryWeatherWithResultAsync();
 
-    public async Task<WeatherQueryResult> QueryWeatherWithResultAsync()
+    public Task<WeatherQueryResult> QueryWeatherWithResultAsync() => QueryWeatherCoreAsync(isRetry: false);
+
+    private async Task<WeatherQueryResult> QueryWeatherCoreAsync(bool isRetry)
     {
-        if (_disposed) return new();
-        var version = Interlocked.Increment(ref _queryVersion);
+        int version;
+        CancellationToken cancellationToken;
+        lock (_lifetimeLock)
+        {
+            if (_disposed || isRetry && (!_started || !_retryWhenOnline)) return new();
+            SetNetworkRetry(false);
+            version = Interlocked.Increment(ref _queryVersion);
+            cancellationToken = _shutdown.Token;
+        }
+
         var query = Location.Query;
         if (!query.IsConfigured) return new();
 
+        // 窗口退出时，连读取 Dispatcher.HasThreadAccess 都可能失败。
+        bool IsCurrent() => !_disposed && version == Volatile.Read(ref _queryVersion);
+
         var result = new WeatherQueryResult();
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(_shutdown.Token);
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(TimeSpan.FromSeconds(25));
         try
         {
             var (reading, precision) = await ReadWeatherAsync(query, timeout.Token).ConfigureAwait(false);
+            if (!IsCurrent()) return result;
             await OnUiAsync(() =>
             {
-                if (_disposed || version != _queryVersion || query != Location.Query) return;
+                if (!IsCurrent() || query != Location.Query) return;
                 var exclusions = (Settings.ExcludedWeatherAlerts ?? string.Empty)
                     .Split(['\r', '\n'], StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
                 var alerts = reading.Alerts
@@ -139,6 +192,7 @@ internal sealed class WeatherService : ObservableRecipient, IWeatherService, IHo
         }
         catch (Exception exception)
         {
+            if (!IsCurrent()) return result;
             var error = exception switch
             {
                 OperationCanceledException => "天气查询超时。",
@@ -149,12 +203,50 @@ internal sealed class WeatherService : ObservableRecipient, IWeatherService, IHo
             _logger.LogWarning("天气刷新失败：{ErrorType}", exception.GetType().Name);
             await OnUiAsync(() =>
             {
-                if (_disposed || version != _queryVersion || query != Location.Query) return;
+                if (!IsCurrent() || query != Location.Query) return;
+                if (!isRetry && exception is (HttpRequestException { StatusCode: null } or OperationCanceledException))
+                {
+                    lock (_lifetimeLock)
+                    {
+                        if (_started && version == _queryVersion) SetNetworkRetry(true);
+                    }
+                }
                 IsWeatherRefreshed = false;
                 result = new WeatherQueryResult(ErrorMessage: error);
             });
         }
         return result;
+    }
+
+    private void SetNetworkRetry(bool enabled)
+    {
+        if (enabled == _retryWhenOnline) return;
+        try
+        {
+            if (enabled) NetworkInformation.NetworkStatusChanged += OnNetworkStatusChanged;
+            else NetworkInformation.NetworkStatusChanged -= OnNetworkStatusChanged;
+            _retryWhenOnline = enabled;
+        }
+        catch (Exception error)
+        {
+            System.Diagnostics.Debug.WriteLine($"无法切换天气网络监听：{error.GetType().Name}");
+        }
+    }
+
+    private async void OnNetworkStatusChanged(object sender)
+    {
+        try
+        {
+            var profile = NetworkInformation.GetInternetConnectionProfile();
+            if (profile?.GetNetworkConnectivityLevel() == NetworkConnectivityLevel.InternetAccess)
+            {
+                await QueryWeatherCoreAsync(isRetry: true).ConfigureAwait(false);
+            }
+        }
+        catch (Exception error)
+        {
+            System.Diagnostics.Debug.WriteLine($"无法在网络恢复后刷新天气：{error.GetType().Name}");
+        }
     }
 
     public string GetWeatherTextByCode(string? code) => WeatherSymbols.ConditionText(code);
@@ -282,15 +374,7 @@ internal sealed class WeatherService : ObservableRecipient, IWeatherService, IHo
     {
         if (_disposed) return;
         _disposed = true;
-        _ = OnUiAsync(() =>
-        {
-            Stop();
-            if (_updateTimer != null)
-            {
-                _updateTimer.Tick -= OnUpdateTimerTick;
-                _updateTimer = null;
-            }
-        });
+        Stop();
         _observedSettings.PropertyChanged -= OnSettingsChanged;
         _settingsService.PropertyChanged -= OnSettingsReplaced;
         IWeatherService.RegisteredTemplates.CollectionChanged -= OnIconTemplatesChanged;

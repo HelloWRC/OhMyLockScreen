@@ -4,6 +4,7 @@ using System.Reflection;
 using System.Runtime.ExceptionServices;
 using System.Security.Cryptography;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
 using FluentIcons.Common;
 using OhMyLockScreen;
@@ -2073,6 +2074,116 @@ internal static class SceneTests
             fixture.Service.FlushPending();
             Check(fixture.Service.Load(editor.Scene.SceneId).Layers[1].Children.Count == 0, "Deleting a component was not saved.");
         });
+        await runAsync("Compact scene IDs load consistently from settings, metadata and the scene body", async () =>
+        {
+            using var fixture = new Fixture();
+            var id = fixture.Service.ActiveSceneId;
+            var directory = fixture.Service.GetSceneDirectory(id);
+            var settingsPath = Path.Combine(ApplicationData.Current.LocalFolder.Path, "Settings.json");
+            File.WriteAllText(settingsPath, $$"""
+                {
+                    "ActiveSceneId":"{{id:N}}",
+                    "LastEditedSceneId":"{{id:N}}",
+                    "MonitorSceneBindings":[{"SceneId":"{{id:N}}"},{"SceneId":null}],
+                    "EnableSentryTelemetry":false
+                }
+                """);
+            File.WriteAllText(Path.Combine(directory, "scene.json"), $$"""{"SceneId":"{{id:N}}","Name":"Body"}""");
+            File.WriteAllText(Path.Combine(directory, "metadata.json"), $$"""{"SceneId":"{{id:N}}","Name":"Card"}""");
+            fixture.Service.Reload();
+            var settings = fixture.Settings.Settings;
+            Check(settings.ActiveSceneId == id && settings.LastEditedSceneId == id && !settings.EnableSentryTelemetry
+                && settings.MonitorSceneBindings is [{ SceneId: var bound }, { SceneId: null }] && bound == id,
+                "A compact ID reset the other settings or lost monitor bindings.");
+            Check((await fixture.Service.LoadSceneInfoAsync(id))?.Name == "Card"
+                && fixture.Service.Load(id) is { Name: "Card", SceneId: var loaded } && loaded == id,
+                "The manager and presenter did not agree on a compact ID.");
+            fixture.Settings.SaveSettings();
+            Check(File.ReadAllText(settingsPath).Contains(id.ToString("D")), "Saved IDs are no longer canonical.");
+            using var invalid = new MemoryStream("""{"SceneId":"not-a-guid"}"""u8.ToArray());
+            Throws<System.Text.Json.JsonException>(() => ConfigureFileHelper.LoadConfigUnWrapped<SceneSettings>(invalid));
+        });
+        run("An unreadable primary lock scene shows a temporary clock and recovers on reload", () =>
+        {
+            using var fixture = new Fixture();
+            IAppHost.Host = new HostBuilder().ConfigureServices(services =>
+            {
+                services.AddSingleton<ISceneService>(fixture.Service);
+                services.AddSingleton(fixture.Settings);
+                services.AddSingleton(fixture.Registry);
+            }).Build();
+            var id = fixture.Service.ActiveSceneId;
+            var path = Path.Combine(fixture.Service.GetSceneDirectory(id), "scene.json");
+            var original = File.ReadAllBytes(path);
+            File.WriteAllText(path, "broken primary");
+            File.WriteAllText(path + ".bak", "broken backup");
+
+            var page = new MainPage();
+            page.Load();
+            Window.Current.Dispatcher.Drain();
+            var fallback = page.RootScenePresenter.Scene;
+            Check(fallback != null && fallback.SceneId != id
+                && fallback.Layers.SelectMany(layer => layer.Children).Single().Id == ClockComponent.Id,
+                "The primary lock view remained empty or exposed unrelated components.");
+            Check(fixture.Service.ActiveSceneId == id && File.ReadAllText(path) == "broken primary"
+                && File.ReadAllText(path + ".bak") == "broken backup" && fixture.Service.GetScenes().Count == 1,
+                "The temporary clock replaced the selected scene or its original files.");
+
+            File.WriteAllBytes(path, original);
+            page.RefreshActiveScene();
+            Window.Current.Dispatcher.Drain();
+            var recovered = page.RootScenePresenter.Scene;
+            Check(recovered?.SceneId == id, "A repaired scene did not replace the temporary clock.");
+            File.WriteAllText(path, "broken again");
+            File.WriteAllText(path + ".bak", "broken backup");
+            page.RefreshActiveScene();
+            Window.Current.Dispatcher.Drain();
+            Check(ReferenceEquals(recovered, page.RootScenePresenter.Scene),
+                "A failed refresh discarded a previously loaded good scene.");
+            page.Unload();
+        });
+        run("A busy settings file cannot be overwritten by startup defaults or a stale reload", () =>
+        {
+            var path = Path.Combine(ApplicationData.Current.LocalFolder.Path, "Settings.json");
+            File.WriteAllText(path, """{"EnableSentryTelemetry":false,"IsOobeCompleted":true}""");
+            using var settings = new SettingsService(NullLogger<SettingsService>.Instance, path);
+            using (File.Open(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            {
+                settings.ReloadSettings();
+            }
+
+            settings.Settings.LastEditedSceneId = Guid.NewGuid();
+            Throws<IOException>(() => settings.SaveSettings("suspension"));
+            settings.ReloadSettings();
+            Check(!settings.Settings.EnableSentryTelemetry && settings.Settings.IsOobeCompleted,
+                "Defaults replaced a valid file after the read lock was released.");
+
+            var previous = settings.Settings;
+            using (File.Open(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            {
+                settings.ReloadSettings();
+            }
+            Check(ReferenceEquals(settings.Settings, previous), "A transient read failure discarded the live settings.");
+            settings.ReloadSettings();
+            settings.Settings.CompatibilityUnlockMode = true;
+            Check(ConfigureFileHelper.LoadConfigUnWrapped<OhMyLockScreen.Models.Settings>(path).CompatibilityUnlockMode,
+                "A successful reload did not resume automatic saving.");
+        });
+        run("An unavailable backup destination does not reset valid settings or hide an intact scene", () =>
+        {
+            using var fixture = new Fixture();
+            var id = fixture.Service.ActiveSceneId;
+            var directory = fixture.Service.GetSceneDirectory(id);
+            var path = Path.Combine(ApplicationData.Current.LocalFolder.Path, "Settings.json");
+            fixture.Settings.Settings.EnableSentryTelemetry = false;
+            var settingsBytes = File.ReadAllBytes(path);
+            Directory.CreateDirectory(path + ".bak");
+            Directory.CreateDirectory(Path.Combine(directory, "scene.json.bak"));
+            fixture.Service.Reload();
+            Check(fixture.Service.ActiveSceneId == id && !fixture.Settings.Settings.EnableSentryTelemetry
+                && File.ReadAllBytes(path).SequenceEqual(settingsBytes), "A backup failure reset the main settings.");
+            Check(fixture.Service.Load(id).SceneId == id, "An unavailable backup hid a valid scene.");
+        });
         run("Corrupt scene configs recover from backups and retain unrecoverable original bytes", () =>
         {
             using var fixture = new Fixture();
@@ -2085,6 +2196,103 @@ internal static class SceneTests
             File.WriteAllText(path + ".bak", "broken backup");
             Throws<System.Text.Json.JsonException>(() => fixture.Service.Load(scene.SceneId));
             Check(File.ReadAllText(path) == "broken primary", "Corrupt input was silently overwritten.");
+        });
+        await runAsync("An incomplete scene tree cannot replace a usable backup or be installed from a package", async () =>
+        {
+            using var fixture = new Fixture();
+            var id = fixture.Service.ActiveSceneId;
+            var path = Path.Combine(fixture.Service.GetSceneDirectory(id), "scene.json");
+            var original = File.ReadAllBytes(path);
+            File.WriteAllBytes(path + ".bak", original);
+            string[] invalid =
+            [
+                """{"Background":null}""",
+                """{"Layers":null}""",
+                """{"Layers":[null]}""",
+                """{"Layers":[{"Children":[null]}]}""",
+                """{"Layers":[{"Features":[null]}]}""",
+                """{"Features":[{"Id":null}]}""",
+                """{"Layers":[{"Children":[{"Id":null}]}]}""",
+                """{"Layers":[{"Columns":[null]}]}""",
+                """{"Layers":[{"Children":[{"Settings":{"$type":"omls.container","Children":null}}]}]}"""
+            ];
+            foreach (var field in invalid)
+            {
+                var root = System.Text.Json.Nodes.JsonNode.Parse(field)!.AsObject();
+                root["SceneId"] = id;
+                var json = root.ToJsonString();
+                File.WriteAllText(path, json);
+                var loaded = fixture.Service.Load(id);
+                Check(loaded.Background != null && loaded.Layers is { Count: > 0 }
+                    && File.ReadAllBytes(path + ".bak").SequenceEqual(original) && File.ReadAllBytes(path).SequenceEqual(original),
+                    $"Invalid data overwrote the backup instead of restoring the scene: {field}");
+                using var package = new MemoryStream();
+                using (var zip = new ZipArchive(package, ZipArchiveMode.Create, leaveOpen: true))
+                {
+                    WriteZipEntry(zip, "scene.json", System.Text.Encoding.UTF8.GetBytes(json));
+                }
+                package.Position = 0;
+                await ThrowsAsync<InvalidDataException>(() => fixture.Service.ImportAsync(package));
+            }
+            Check(fixture.Service.GetScenes().Count == 1, "An invalid import created a scene.");
+        });
+
+        run("A different scene ID never poisons a matching backup or restores an unrelated scene", () =>
+        {
+            using var fixture = new Fixture();
+            var id = fixture.Service.ActiveSceneId;
+            var path = Path.Combine(fixture.Service.GetSceneDirectory(id), "scene.json");
+            var original = File.ReadAllBytes(path);
+            var other = DefaultSceneFactory.Create("Other");
+            ConfigureFileHelper.SaveConfig(path, other);
+            File.WriteAllBytes(path + ".bak", original);
+
+            Check(fixture.Service.Load(id).SceneId == id && File.ReadAllBytes(path).SequenceEqual(original)
+                && File.ReadAllBytes(path + ".bak").SequenceEqual(original), "The matching scene was lost.");
+
+            File.WriteAllText(path, "invalid");
+            ConfigureFileHelper.SaveConfig(path + ".bak", other);
+            Throws<InvalidDataException>(() => fixture.Service.Load(id));
+            Check(File.ReadAllText(path) == "invalid", "A different scene was copied over the primary file.");
+        });
+        await runAsync("Reading card metadata never restores a scene before validating its contents", async () =>
+        {
+            using var fixture = new Fixture();
+            var id = fixture.Service.ActiveSceneId;
+            var directory = fixture.Service.GetSceneDirectory(id);
+            var path = Path.Combine(directory, "scene.json");
+            var metadata = Path.Combine(directory, "metadata.json");
+            File.Delete(metadata);
+            File.WriteAllText(path, "unreadable");
+            File.WriteAllText(path + ".bak", $$"""{"SceneId":"{{id}}","Name":"Card","Layers":false}""");
+            fixture.Service.Reload();
+
+            var info = await fixture.Service.LoadSceneInfoAsync(id);
+            Check(info?.Name == "Card" && File.ReadAllText(path) == "unreadable" && !File.Exists(metadata),
+                "A partial card read committed an unvalidated backup.");
+            Throws<System.Text.Json.JsonException>(() => fixture.Service.Load(id));
+            Check(File.ReadAllText(path) == "unreadable", "An invalid backup replaced the scene.");
+        });
+        run("Saving a scene can replace files still open by a desktop preview", () =>
+        {
+            using var fixture = new Fixture();
+            var scene = fixture.Service.Load(fixture.Service.ActiveSceneId);
+            var directory = fixture.Service.GetSceneDirectory(scene.SceneId);
+            var name = scene.Name;
+            using var snapshot = File.Open(Path.Combine(directory, "scene.json"),
+                FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+            using var metadata = File.Open(Path.Combine(directory, "metadata.json"),
+                FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+
+            scene.Name = "Updated";
+            fixture.Service.QueueSave(scene);
+            fixture.Service.FlushPending();
+            Check(fixture.Service.GetSaveError(scene.SceneId) == null && !fixture.Service.HasPendingChanges(scene.SceneId),
+                "A read-only desktop viewer blocked scene persistence.");
+            Check(ConfigureFileHelper.LoadConfigUnWrapped<SceneSettings>(snapshot).Name == name
+                && ConfigureFileHelper.LoadConfigUnWrapped<SceneMetadata>(metadata).Name == name
+                && fixture.Service.Load(scene.SceneId).Name == scene.Name,
+                "The desktop preview should retain its original snapshot while new readers see the saved scene.");
         });
         run("Scene save failures preserve pending data and recover on a later flush", () =>
         {

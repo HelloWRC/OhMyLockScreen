@@ -299,6 +299,29 @@ public sealed partial class App
         await WaitUntilAsync(() => !isLayoutAnimating() && pane.Item == null, "close error list");
     }
 
+    private static async Task VerifyDriverRowLayoutAsync(PropertyEditorRow row, JsDriverActions actions)
+    {
+        var input = (Grid)row.FindName("InputGrid");
+        double Left(FrameworkElement element) => element.TransformToVisual(row).TransformPoint(default).X;
+
+        var originalWidth = row.MaxWidth;
+        try
+        {
+            row.MaxWidth = 144;
+            await WaitUntilAsync(() => row.ActualWidth <= 145 && Grid.GetRow(input) == 1
+                && Math.Abs(input.ActualWidth - row.ActualWidth) < 1, "stacked property input fills its row");
+            Require(Math.Abs(Left(input)) < 1 && Math.Abs(Left(actions) + actions.ActualWidth - row.ActualWidth) < 1,
+                "Stacked property editor aligns with both edges");
+        }
+        finally
+        {
+            row.MaxWidth = originalWidth;
+        }
+
+        await WaitUntilAsync(() => Grid.GetRow(input) == 0
+            && Math.Abs(Left(actions) - Left(input) - input.ActualWidth - 8) < 1, "inline driver keeps its gutter");
+    }
+
     private static async Task<JsDriverPanel> VerifyJsDriversAsync(EditorDockHost dock, SceneEditorViewModel model,
         LayerSettings layer, Func<bool> isLayoutAnimating)
     {
@@ -329,6 +352,9 @@ public sealed partial class App
             var actions = Actions()!;
             actions.StartBringIntoView();
             await Task.Delay(300);
+            var opacityRow = right.FindDescendants().OfType<PropertyEditorRow>()
+                .Single(item => ReferenceEquals(item.FindName("Driver"), actions));
+            await VerifyDriverRowLayoutAsync(opacityRow, actions);
             Require(actions is { IsChecked: false, Content: ViewFluentIcon
                 { Icon: Icon.FStop, IconSize: IconSize.Size20, IconVariant: IconVariant.Regular } }
                 && !opacity.HasTemporaryValues, "one F Stop toggle, initially off");

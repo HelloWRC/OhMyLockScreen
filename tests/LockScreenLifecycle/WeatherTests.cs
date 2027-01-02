@@ -20,6 +20,7 @@ using OhMyLockScreen.Shared.Models.Weather;
 using OhMyLockScreen.Shared.Services.Registry;
 using OhMyLockScreen.Views.SettingsPages;
 using Windows.Devices.Geolocation;
+using Windows.Networking.Connectivity;
 using Windows.Storage;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
@@ -201,6 +202,120 @@ internal static class WeatherTests
             Check(!timer.IsEnabled && settings.Settings.LastWeatherInfo != null, "Stopping lost the persisted weather or left a timer active.");
         });
 
+        await run("A failed weather refresh retries once when internet access returns", async () =>
+        {
+            using var settings = CreateSettings();
+            var handler = new WeatherHttp { FailWeather = true };
+            var previous = NetworkInformation.Default;
+            var subscribers = NetworkInformation.Subscribers;
+            try
+            {
+                NetworkInformation.Default = new ConnectionProfile { Level = NetworkConnectivityLevel.LocalAccess };
+                using var service = CreateService(settings, handler);
+                await service.StartAsync(default);
+                NetworkInformation.Notify();
+                Check(handler.Requests.Count == 2 && service.LastWeatherInfo == null, "Retried without internet access.");
+                handler.FailWeather = false;
+                NetworkInformation.Default.Level = NetworkConnectivityLevel.InternetAccess;
+                var owner = Window.Current;
+                Window.Current = new Window();
+                NetworkInformation.Notify();
+                NetworkInformation.Notify();
+                Window.Current = owner;
+                Check(!service.IsWeatherRefreshed, "Network callback updated weather outside its owning view.");
+                owner.Dispatcher.Drain();
+                Check(handler.Requests.Count == 4 && service.IsWeatherRefreshed && service.LastWeatherInfo != null,
+                    "Reconnection did not restore weather or repeated the request.");
+                Check(NetworkInformation.Subscribers == subscribers, "A successful refresh retained the network listener.");
+
+                handler.FailWeather = true;
+                await service.QueryWeatherAsync();
+                NetworkInformation.Notify();
+                NetworkInformation.Notify();
+                Check(handler.Requests.Count == 8 && !service.IsWeatherRefreshed && service.LastWeatherInfo != null,
+                    "A failed retry looped or erased the last good reading.");
+                handler.ErrorStatus = HttpStatusCode.TooManyRequests;
+                await service.QueryWeatherAsync();
+                NetworkInformation.Notify();
+                Check(NetworkInformation.Subscribers == subscribers && handler.Requests.Count == 10,
+                    "An HTTP rate limit triggered a network retry.");
+                handler.ErrorStatus = null;
+                await service.QueryWeatherAsync();
+                await service.StopAsync(default);
+                NetworkInformation.Notify();
+                Check(NetworkInformation.Subscribers == subscribers && handler.Requests.Count == 12,
+                    "Network recovery outlived the service.");
+            }
+            finally
+            {
+                NetworkInformation.Default = previous;
+            }
+        });
+
+        await run("Stopping weather does not wait for a closed view and ignores delayed timer ticks", async () =>
+        {
+            using var settings = CreateSettings();
+            var handler = new WeatherHttp();
+            var owner = Window.Current;
+            owner.EnforceThreadAccess = true;
+            using var service = CreateService(settings, handler);
+            await service.StartAsync(default);
+            var timer = DispatcherTimer.LastCreated!;
+            var requests = handler.Requests.Count;
+            Window.Current = new Window();
+            try
+            {
+                await service.StopAsync(default).WaitAsync(TimeSpan.FromSeconds(1));
+            }
+            finally
+            {
+                Window.Current = owner;
+            }
+
+            timer.Advance();
+            owner.Dispatcher.Drain();
+            Check(!timer.IsEnabled && timer.TickSubscribers == 0 && DispatcherTimer.WrongThreadAccesses == 0,
+                "Weather cleanup left the timer running or touched it from another view.");
+            Check(handler.Requests.Count == requests, "A delayed tick restarted weather after shutdown.");
+        });
+
+        foreach (var fail in new[] { false, true })
+        {
+            await run($"A delayed weather {(fail ? "failure" : "response")} skips the closed dispatcher after stop", async () =>
+            {
+                using var settings = CreateSettings();
+                var handler = new WeatherHttp();
+                var dispatcher = Window.Current.Dispatcher;
+                using var service = CreateService(settings, handler);
+                await service.StartAsync(default);
+                var previous = service.LastWeatherInfo;
+                var pending = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
+                handler.PendingWeather = pending.Task;
+                var refresh = service.QueryWeatherWithResultAsync();
+                Check(!refresh.IsCompleted, "The refresh did not reach the delayed response.");
+                await service.StopAsync(default);
+                if (fail) dispatcher.HasThreadAccessException = new ObjectDisposedException("Closed weather view");
+                try
+                {
+                    if (fail)
+                    {
+                        pending.SetException(new HttpRequestException("Offline"));
+                    }
+                    else
+                    {
+                        pending.SetResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(WeatherHttp.Reading) });
+                    }
+                    await refresh.WaitAsync(TimeSpan.FromSeconds(1));
+                    Check(ReferenceEquals(previous, service.LastWeatherInfo) && service.IsWeatherRefreshed,
+                        "An obsolete weather result changed a successful reading.");
+                }
+                finally
+                {
+                    dispatcher.HasThreadAccessException = null;
+                }
+            });
+        }
+
         await run("Xiaomi city search is escaped and manual coordinates fall back to lower precision", async () =>
         {
             var handler = new WeatherHttp();
@@ -257,7 +372,7 @@ internal static class WeatherTests
         private const string City = """
             [{"locationKey":"weathercn:101010100","name":"广州","affiliation":"广东","latitude":"23.1234","longitude":"113.9876","status":0}]
             """;
-        private const string Reading = """
+        internal const string Reading = """
             {"current":{"weather":"1","temperature":{"value":"26","unit":"℃"}},"updateTime":1795078800000,
              "alerts":[{"title":"旧预警","type":"大风","level":"蓝色","pubTime":"2026-11-19T06:30:00+08:00"},
              {"title":"新预警","type":"大风","level":"蓝色","pubTime":"2026-11-19T07:30:00+08:00","images":
@@ -268,6 +383,8 @@ internal static class WeatherTests
              "minutely":{"precipitation":{"value":[1,1,0]}}}
             """;
         public bool FailWeather { get; set; }
+        public Task<HttpResponseMessage>? PendingWeather { get; set; }
+        public HttpStatusCode? ErrorStatus { get; set; }
         public List<Uri> Requests { get; } = [];
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
@@ -275,7 +392,9 @@ internal static class WeatherTests
             var uri = request.RequestUri!;
             Requests.Add(uri);
             var endpoint = uri.Segments[^1];
-            if (endpoint == "all" && FailWeather) return Task.FromException<HttpResponseMessage>(new HttpRequestException());
+            if (endpoint == "all" && PendingWeather != null) return PendingWeather;
+            if (endpoint == "all" && FailWeather)
+                return Task.FromException<HttpResponseMessage>(new HttpRequestException(null, null, ErrorStatus));
             var body = endpoint switch
             {
                 "hots" or "search" or "info" => City,

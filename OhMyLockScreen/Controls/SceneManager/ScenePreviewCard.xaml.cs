@@ -64,8 +64,23 @@ public sealed partial class ScenePreviewCard : UserControl
     public ScenePreviewCard()
     {
         InitializeComponent();
+        SecondaryViewShutdown.RegisterCleanup(this, ReleasePageHandlers);
         Loaded += OnLoaded;
         Unloaded += OnUnloaded;
+    }
+
+    private void ReleasePageHandlers()
+    {
+        // WinUI 的回收池可能仍持有已移出可见区域的卡片。
+        Activated = null;
+        EditRequested = null;
+        PreviewRequested = null;
+        DesktopRequested = null;
+        ExportRequested = null;
+        DuplicateRequested = null;
+        OpenFolderRequested = null;
+        RenameRequested = null;
+        DeleteRequested = null;
     }
 
     internal bool IsExpandedForTesting => _state.IsExpanded;

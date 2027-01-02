@@ -18,7 +18,9 @@
 
 从编辑器返回是同一窗口内的页面导航。点击窗口关闭按钮可能只触发 [Consolidated](https://learn.microsoft.com/windows/uwp/api/windows.ui.viewmanagement.applicationview.tryconsolidateasync)，原窗口、页面和调度队列仍可复用。不能在此时销毁控件。反之，永久关闭窗口时可能收不到 `Unloaded`，已挂载的特性还需要在 `Window.Closed` 时解除绑定。
 
-.NET 10 的 UWP 次视图退出后，终结器仍可能释放 XAML 对象，见 [dotnet/runtime#133849](https://github.com/dotnet/runtime/issues/133849)。本项目中 `Pivot` 析构需要访问视图的显示信息，WinUI 2 `ItemsRepeater` 析构也可能撤销集合订阅。使用 `SecondaryViewShutdown.Track` 在次视图真正退出时先解绑集合，并在调度队列仍可处理 COM 调用期间等待终结器，最后由原 UI 线程释放临时保留的原生引用。等待有时限，不能在 UI 线程同步等待终结器。
+.NET 10 的 UWP 次视图退出后，终结器仍可能释放 XAML 对象，见 [dotnet/runtime#133849](https://github.com/dotnet/runtime/issues/133849)。本项目中 `Pivot` 析构需要访问视图的显示信息，WinUI 2 `ItemsRepeater` 析构也可能撤销集合订阅。使用 `SecondaryViewShutdown.Track` 在调度队列关闭时先解绑集合，临时保留原生 `Pivot`。场景库和编辑器通过弱关联登记退出清理，解除回收池中场景卡片对页面的事件引用，用 `UnloadObject` 断开导航控件的生成字段和绑定。`Window.Closed` 解除窗口对根内容的引用。这些清理不在窗口合并或普通页面导航时执行。
+
+销毁绑定期间 XAML 可能持有引用跟踪锁并等待 GC，同时后台发起的 GC 也需要这把锁，进程会在超时回调执行前停住。关闭回调先返回，再在原视图调度队列中发起回收。仅等待终结器的操作放在线程池，让视图继续处理跨单元 COM 调用。托管投影完成清理后，由原 UI 线程释放临时保留的 `Pivot`，仅在跟踪的页面仍存活时，再给异步释放留出时间并进行有限次回收。等待有时限，剩余的原生引用在调度队列关闭完成时由原线程释放。
 
 跟踪 `Pivot` 和 `ItemsRepeater` 时使用 WinRT 弱引用，托管投影回收后原生控件可能仍在。`SettingsExpander` 模板中的列表可能在首次展开后才挂载，展开事件发生时还找不到列表。应用在展开器加载和尺寸变化时登记模板中的列表。
 
@@ -35,7 +37,10 @@
 - **独立 DPI 与布局**：在 `IXamlIsland::put_Content` 前调用 `IDesktopWindowContentBridge::put_ScaleFactor(monitorDpi / 96f)`（PMv2 下桥接窗口自动跟踪显示器 DPI 并返回 `0x80070032`，PMv1 下返回 `S_OK`），使副屏 `XamlRoot.RasterizationScale`、布局尺寸和指针输入坐标均按副屏原生 DPI 独立运行；`CoverImageControl` 等控件需优先读取 `XamlRoot.RasterizationScale` 而非共享主视图的 `DisplayInformation.GetForCurrentView()`。宿主窗口响应 `WM_SIZE`、`WM_DPICHANGED`、`WM_DISPLAYCHANGE` 以及 `WM_ACTIVATE`/`WM_SETFOCUS`（转发焦点至桥接窗口与 `IXamlIsland::SetFocus`）。
 - **场景隔离与无自定义背景兜底**：每个已绑定场景的副屏通过 `IMonitorSceneBindingService` 解析其稳定绑定的 `SceneId`，在 UI 线程调用 `ISceneService.Load` 反序列化独立的 `SceneSettings`，并在视图与 `ScenePresenter` 均完成 `Loaded` 后再应用场景并触发进场动画。Windows 不会在副屏绘制系统锁屏壁纸，因此当场景为 `BackgroundMode.None` 时，副屏 `SecondaryLockScreenView` 启用 `ScenePresenter.ShowSystemBackgroundPreview` 自行渲染系统锁屏壁纸并参与视差与进退场动效。
 - **嵌套弹出层与降级约束**：岛内若弹出无主窗口化 `Popup` 会落入段 1 并被段 17 岛遮挡，因此非主 `XamlRoot` 下的 `WebView2SecurityOverlay` 设置 `Popup.ShouldConstrainToRootBounds = true`。若目标系统版本上私有 COM 接口不可用或任意初始化步骤返回失败 `HRESULT`，宿主会立即清理已创建资源并记录警告日志，平滑降级为仅主屏显示，不影响主锁屏解锁流程。
-- **卸载顺序**：副屏与主 `MainPage` 遵循相同的视图不可复用约束；主屏退场完成、页面卸载或窗口关闭前按 `DetachForTeardown` → `IXamlIsland::put_Content(null)` → `IClosable::Close` → `IFrameworkApplicationPrivate::RemoveIsland` → `DestroyWindow` 幂等清理。
+- 系统锁屏必须等主窗口进入锁屏窗口段后才能创建副屏。等待期间、等待超时后或已经开始退场时，场景保存和显示器变更回调均不能重新创建或刷新副屏。桌面预览无需等待锁屏窗口段。
+- 主屏监听拓扑与场景绑定变化，即使最初只有一块屏幕，也能在接入已配置的副屏时启动托管。几何或 DPI 单独变化时只更新窗口布局。主屏切换时按当前绑定重新解析场景，窗口关闭、卸载和退场时解除监听。
+- 副屏切换至不同的场景失败时立即撤下旧画面，重新保存目标场景后重试。刷新同一场景失败时保留最近一次成功加载的画面。
+- 副屏与主 `MainPage` 遵循相同的视图不可复用约束。主屏退场完成、页面卸载或窗口关闭前按 `DetachForTeardown` → `IXamlIsland::put_Content(null)` → `IClosable::Close` → `IFrameworkApplicationPrivate::RemoveIsland` → `DestroyWindow` 幂等清理。
 
 ## 独立桌面预览
 
@@ -81,7 +86,8 @@ Desktop 使用 Win32 消息循环和系统 XAML Islands。窗口的显隐、激�
 
 ## 设置、日志与未处理异常
 
-- 应用设置通过 `SettingsService` 统一管理，依靠 MVVM 属性变更通知自动持久化。
+- 应用设置通过 `SettingsService` 统一管理，依靠 MVVM 属性变更通知自动持久化。JSON 先在同目录写入独立临时文件，刷新到磁盘后再替换。Windows 上即使读取方允许 `FileShare.Delete`，覆盖式移动也可能被拒绝。已有文件使用 `File.Replace` 并允许忽略元数据合并错误，在 UWP 的 `LocalState` 和 `TempState` 中使用默认合并策略可能返回 `0x80070057`。
+- 现有主设置文件因占用或权限问题无法读取时，保留当前内存模型，暂停自动写入，显式保存返回读取错误。重新加载成功后恢复写入，避免挂起或退出时覆盖未读取的文件。
 - 主应用各视图共享一份 `log.app-*.log`。FutariNo 服务宿主和独立编辑器恢复进程各自写入 `log.futarino-*.log`。两端通过 Core 的 `FileLoggerProvider` 写入同一包的 `LocalState/Logs`，沿用相同的坐标脱敏和日志等级策略。
 - 插件在主机构建期间注册，启动阶段与运行阶段共用本进程的日志文件。排查插件源时先看各源的展示、兼容、跳过和合并数量，再按条目序号查 Debug 明细。API 版本不兼容的有效条目仍会展示和缓存，但不能安装、更新或作为新依赖下载。非空索引中没有有效条目时才回退到旧缓存。日志只记录源及镜像主机，不写入签名链接、RPC 参数、授权选择或包摘要。
 - 每个进程启动时仅压缩本前缀下已关闭的日志，按原修改时间保留 30 天。旧版 `log-*.log` 及其归档由主应用维护。解锁延迟、HTTP 队列等专用诊断文件仍在原路径。

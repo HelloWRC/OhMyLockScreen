@@ -1,7 +1,8 @@
 using System;
-using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using OhMyLockScreen.Models;
@@ -94,58 +95,30 @@ public sealed partial class App
         return $"ohmylockscreen@{AppVersion}";
     }
 
-    internal static bool ReadPersistedSentryTelemetryEnabled(string settingsPath)
+    internal static bool ReadPersistedSentryTelemetryEnabled(string settingsPath) =>
+        ReadSentryTelemetrySetting(settingsPath) ?? ReadSentryTelemetrySetting(settingsPath + ".bak") ?? true;
+
+    private static bool? ReadSentryTelemetrySetting(string path)
     {
-        if (TryReadSentryTelemetryEnabledFromFile(settingsPath, out var enabled))
-        {
-            return enabled;
-        }
-
-        if (TryReadSentryTelemetryEnabledFromFile(settingsPath + ".bak", out enabled))
-        {
-            return enabled;
-        }
-
-        return true;
-    }
-
-    private static bool TryReadSentryTelemetryEnabledFromFile(string path, out bool enabled)
-    {
-        enabled = true;
         try
         {
-            if (!File.Exists(path))
-            {
-                return false;
-            }
-
-            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
             using var document = JsonDocument.Parse(stream);
             if (document.RootElement.ValueKind != JsonValueKind.Object)
             {
-                return false;
+                return null;
             }
 
-            if (document.RootElement.TryGetProperty(nameof(Settings.EnableSentryTelemetry), out var property))
-            {
-                if (property.ValueKind == JsonValueKind.False)
-                {
-                    enabled = false;
-                    return true;
-                }
-
-                if (property.ValueKind == JsonValueKind.True)
-                {
-                    enabled = true;
-                    return true;
-                }
-            }
-
-            enabled = true;
-            return true;
+            return !document.RootElement.TryGetProperty(nameof(Settings.EnableSentryTelemetry), out var property)
+                || property.ValueKind != JsonValueKind.False;
         }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException)
+        catch (Exception exception) when (exception is FileNotFoundException or DirectoryNotFoundException or JsonException)
         {
+            return null;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            // 无法读取当前选择时，旧备份可能早于用户关闭遥测的时间。
             return false;
         }
     }
@@ -187,7 +160,7 @@ public sealed partial class App
                 return false;
             }
 
-            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
             using var document = JsonDocument.Parse(stream);
             if (document.RootElement.ValueKind != JsonValueKind.Object)
             {
@@ -298,7 +271,7 @@ public sealed partial class App
         options.AddLogEntryFilter(ShouldFilterSentryLogEntry);
         options.SetBeforeSend(static (sentryEvent, hint) => ScrubSentryEvent(sentryEvent, hint));
         options.SetBeforeBreadcrumb(static (breadcrumb, _) => ScrubSentryBreadcrumb(breadcrumb));
-        options.SetBeforeSendLog(static log => FileLoggerProvider.ContainsCoordinates(log.Message) ? null : log);
+        options.SetBeforeSendLog(static log => ContainsPrivateLogData(log) ? null : log);
         var initialLifetime = _currentSentryLifetime;
         var initialUid = _sentryUid;
         if (initialLifetime is not null || !string.IsNullOrWhiteSpace(initialUid))
@@ -318,6 +291,27 @@ public sealed partial class App
         }
     }
 
+    [GeneratedRegex(@"[A-Z]:[\\/]+(?:Users|WpSystem)[\\/]+[^\\/:*?""<>|\r\n]+",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex ProfileDirectory();
+
+    private static bool ContainsPrivateText(string? value) =>
+        !string.IsNullOrEmpty(value) && (FileLoggerProvider.ContainsCoordinates(value) || ProfileDirectory().IsMatch(value));
+
+    private static string ScrubText(string value) => string.IsNullOrEmpty(value)
+        ? value
+        : ProfileDirectory().Replace(FileLoggerProvider.RedactCoordinates(value), "%USERPROFILE%");
+
+    private static bool ContainsPrivateLogData(SentryLog log)
+    {
+        // 结构化日志会在格式化消息之外再次传输原始参数。
+        return log.TryGetAttribute("category.name", out var category) && IsMcpSdkCategory(category as string)
+            || ContainsPrivateText(log.Message) || ContainsPrivateText(log.Template)
+            || !log.Parameters.IsDefaultOrEmpty && log.Parameters.Any(pair => ContainsPrivateText(pair.Value as string))
+            || log.TryGetAttribute("exception.message", out var message) && ContainsPrivateText(message as string)
+            || log.TryGetAttribute("exception.stacktrace", out var stack) && ContainsPrivateText(stack as string);
+    }
+
     internal static SentryEvent ScrubSentryEvent(SentryEvent sentryEvent, SentryHint? hint = null)
     {
         if (_currentSentryLifetime is { } lifetime && !sentryEvent.Tags.ContainsKey(SentryLifetimeTagKey))
@@ -329,27 +323,43 @@ public sealed partial class App
         {
             sentryEvent.User.Id = sentryUid;
         }
+
+        foreach (var (key, value) in sentryEvent.Tags.Where(item => ContainsPrivateText(item.Value)).ToArray())
+        {
+            sentryEvent.SetTag(key, ScrubText(value));
+        }
+
+        foreach (var (key, value) in sentryEvent.Extra.ToArray())
+        {
+            if (value is string text && ContainsPrivateText(text)) sentryEvent.SetExtra(key, ScrubText(text));
+        }
+
         if (sentryEvent.Message is { } message)
         {
-            if (message.Formatted is not null && FileLoggerProvider.ContainsCoordinates(message.Formatted))
-            {
-                message.Formatted = FileLoggerProvider.RedactCoordinates(message.Formatted);
-            }
-
-            if (message.Message is not null && FileLoggerProvider.ContainsCoordinates(message.Message))
-            {
-                message.Message = FileLoggerProvider.RedactCoordinates(message.Message);
-            }
+            if (message.Formatted != null) message.Formatted = ScrubText(message.Formatted);
+            if (message.Message != null) message.Message = ScrubText(message.Message);
+            message.Params = message.Params?.Select(value => value is string text ? ScrubText(text) : value).ToArray();
         }
 
         if (sentryEvent.SentryExceptions is { } exceptions)
         {
             foreach (var exception in exceptions)
             {
-                exception.Mechanism?.Data.Remove(SentryNativeStack.RestrictedReferenceKey);
-                if (exception.Value is not null && FileLoggerProvider.ContainsCoordinates(exception.Value))
+                if (exception.Mechanism?.Data is { } data)
                 {
-                    exception.Value = FileLoggerProvider.RedactCoordinates(exception.Value);
+                    data.Remove(SentryNativeStack.RestrictedReferenceKey);
+                    foreach (var (key, value) in data.ToArray())
+                    {
+                        if (value is string text) data[key] = ScrubText(text);
+                    }
+                }
+
+                if (exception.Value != null) exception.Value = ScrubText(exception.Value);
+                if (exception.Stacktrace?.Frames is not { } frames) continue;
+                foreach (var frame in frames)
+                {
+                    if (frame.FileName != null) frame.FileName = ScrubText(frame.FileName);
+                    if (frame.AbsolutePath != null) frame.AbsolutePath = ScrubText(frame.AbsolutePath);
                 }
             }
         }
@@ -373,56 +383,32 @@ public sealed partial class App
 
     internal static Breadcrumb ScrubSentryBreadcrumb(Breadcrumb breadcrumb)
     {
-        var hasCoordinateMessage = FileLoggerProvider.ContainsCoordinates(breadcrumb.Message);
-        var hasCoordinateData = false;
-        if (breadcrumb.Data is not null)
-        {
-            foreach (var pair in breadcrumb.Data)
-            {
-                if (FileLoggerProvider.ContainsCoordinates(pair.Value))
-                {
-                    hasCoordinateData = true;
-                    break;
-                }
-            }
-        }
-
-        if (!hasCoordinateMessage && !hasCoordinateData)
+        var redactData = breadcrumb.Data?.Values.Any(ContainsPrivateText) == true;
+        if (!ContainsPrivateText(breadcrumb.Message) && !redactData)
         {
             return breadcrumb;
         }
 
-        var message = hasCoordinateMessage && breadcrumb.Message is not null
-            ? FileLoggerProvider.RedactCoordinates(breadcrumb.Message)
-            : breadcrumb.Message;
-
-        IReadOnlyDictionary<string, string>? data = breadcrumb.Data;
-        if (hasCoordinateData && breadcrumb.Data is not null)
-        {
-            var redacted = new Dictionary<string, string>(breadcrumb.Data.Count, StringComparer.Ordinal);
-            foreach (var pair in breadcrumb.Data)
-            {
-                redacted[pair.Key] = FileLoggerProvider.ContainsCoordinates(pair.Value)
-                    ? FileLoggerProvider.RedactCoordinates(pair.Value)
-                    : pair.Value;
-            }
-
-            data = redacted;
-        }
-
+        var data = redactData
+            ? breadcrumb.Data!.ToDictionary(pair => pair.Key, pair => ScrubText(pair.Value), StringComparer.Ordinal)
+            : breadcrumb.Data;
         return new Breadcrumb(
-            message ?? string.Empty,
+            ScrubText(breadcrumb.Message ?? string.Empty),
             breadcrumb.Type ?? string.Empty,
             data,
             breadcrumb.Category,
             breadcrumb.Level);
     }
 
+    // SDK 日志含客户端原始工具名及工具抛出的异常。调用结果由 McpToolSentryTelemetry 单独上报。
+    private static bool IsMcpSdkCategory(string? category) =>
+        category?.StartsWith("ModelContextProtocol.", StringComparison.Ordinal) == true;
+
     internal static bool ShouldFilterSentryLogEntry(
         string? category,
         LogLevel level,
         EventId eventId,
-        Exception? exception) => IsMarkedUnhandledException(exception);
+        Exception? exception) => IsMcpSdkCategory(category) || IsMarkedUnhandledException(exception);
 
     internal static bool IsMarkedUnhandledException(Exception? exception) =>
         exception is not null &&

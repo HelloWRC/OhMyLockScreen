@@ -158,6 +158,7 @@
                 VerticalAlignment="Center" />
             <Pivot
                 x:Name="EditorNavigation"
+                x:Load="True"
                 ui:SecondaryViewShutdown.Track="True"
                 Grid.Column="1"
                 SelectionChanged="OnNavigationChanged"

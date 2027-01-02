@@ -13,6 +13,9 @@ try
 {
     Check(IAppHost.Host is null, "Unexpected application host.");
     CheckFiles(Path.Combine(directory.FullName, "settings.json"));
+    CheckNullDocument(Path.Combine(directory.FullName, "nullable.json"));
+    CheckConcurrentBackup(Path.Combine(directory.FullName, "shared-backup.json"));
+    CheckAtomicSave(Path.Combine(directory.FullName, "concurrent.json"));
     CheckSerialization();
     CheckAliasConflict();
     Check(!AppDomain.CurrentDomain.GetAssemblies().Any(a => a.GetName().Name == "OhMyLockScreen.Shared"),
@@ -41,6 +44,66 @@ static void CheckFiles(string path)
     File.WriteAllText(path + ".bak", "[");
     Check(ConfigureFileHelper.LoadConfig<Settings>(path).Value == 0 && File.ReadAllText(path) == "{"
         && ConfigureFileHelper.Errors is [_, { Level: 1, Critical: true }], "Invalid backup was restored.");
+}
+
+static void CheckNullDocument(string path)
+{
+    const string valid = """{"Value":42}""";
+    File.WriteAllText(path + ".bak", valid);
+    File.WriteAllText(path, "null");
+    Check(ConfigureFileHelper.LoadConfig<Settings>(path).Value == 42
+        && File.ReadAllText(path + ".bak") == valid && File.ReadAllText(path) == valid,
+        "A null document replaced valid settings and their backup.");
+
+    File.WriteAllText(path, "{");
+    File.WriteAllText(path + ".bak", "null");
+    Check(ConfigureFileHelper.LoadConfig<Settings>(path).Value == 0 && File.ReadAllText(path) == "{",
+        "A null backup was treated as a valid configuration.");
+}
+
+static void CheckConcurrentBackup(string path)
+{
+    const string good = """{"Value":42}""";
+    var backup = path + ".bak";
+    File.WriteAllText(path, good);
+    File.WriteAllText(backup, """{"Value":11}""");
+    using (var reader = File.Open(backup, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete))
+    {
+        Check(ConfigureFileHelper.LoadConfigUnWrapped<Settings>(path).Value == 42
+            && ConfigureFileHelper.LoadConfigUnWrapped<Settings>(reader).Value == 11
+            && File.ReadAllText(backup) == good, "Updating a backup exposed an incomplete snapshot to a reader.");
+    }
+
+    File.WriteAllText(path, "{");
+    using var original = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+    Check(ConfigureFileHelper.LoadConfigUnWrapped<Settings>(path).Value == 42
+        && original.Length == 1 && File.ReadAllText(path) == good,
+        "Recovering a configuration changed the file held by an existing reader.");
+}
+
+static void CheckAtomicSave(string path)
+{
+    ConfigureFileHelper.SaveConfig(path, new Settings { Value = 11 });
+    using (var snapshot = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete))
+    {
+        ConfigureFileHelper.SaveConfig(path, new Settings { Value = 22 });
+        Check(ConfigureFileHelper.LoadConfigUnWrapped<Settings>(snapshot).Value == 11, "An open reader lost its snapshot.");
+    }
+
+    using (File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+    {
+        try
+        {
+            ConfigureFileHelper.SaveConfig(path, new Settings { Value = 33 });
+            if (OperatingSystem.IsWindows()) throw new InvalidOperationException("An exclusive replacement should fail.");
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            Check(ConfigureFileHelper.LoadConfigUnWrapped<Settings>(path, false).Value == 22, "Replacement damaged the previous settings.");
+        }
+    }
+
+    Check(!Directory.EnumerateFiles(Path.GetDirectoryName(path)!, "*.tmp").Any(), "A failed save left a partial file.");
 }
 
 static void CheckSerialization()

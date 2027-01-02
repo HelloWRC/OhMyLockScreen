@@ -15,6 +15,7 @@ using Windows.UI.Xaml.Navigation;
 using Windows.UI.Xaml.Media;
 using Windows.UI.Core;
 using OhMyLockScreen.Shared.Helpers.Serialization;
+using OhMyLockScreen.Shared.Helpers;
 using OhMyLockScreen.Controls.UI;
 using OhMyLockScreen.Helpers.UI;
 using OhMyLockScreen.Shared.Controls.UI;
@@ -1081,16 +1082,9 @@ public sealed partial class App : Application
         throw new Exception($"Failed to load page '{e.SourcePageType.FullName}'.");
     }
 
-    /// <summary>
-        /// Invoked when application execution is being suspended. Application state is saved
-        /// without knowing whether the application will be terminated or resumed with the contents
-        /// of memory still intact.
-        /// </summary>
-        /// <param name = "sender">The source of the suspend request.</param>
-        /// <param name = "e">Details about the suspend request.</param>
-        private void OnSuspending(object sender, SuspendingEventArgs e)
+    private void OnSuspending(object sender, SuspendingEventArgs e)
     {
-        SuspendingDeferral deferral = e.SuspendingOperation.GetDeferral();
+        using var deferral = SuspensionHelper.TryDefer(e);
         try
         {
             // Suspending has a short system deadline; do not wait for hosted
@@ -1109,10 +1103,6 @@ public sealed partial class App : Application
         catch (Exception exception)
         {
             LogLifecycleError(exception, "挂起时保存应用状态失败");
-        }
-        finally
-        {
-            deferral.Complete();
         }
     }
 }

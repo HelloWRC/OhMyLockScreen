@@ -5,6 +5,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.UI.Xaml.Controls;
 using OhMyLockScreen.Core;
 using OhMyLockScreen.Core.Abstractions.Services.LockScreenProvider;
+using OhMyLockScreen.Core.Helpers;
 using OhMyLockScreen.Core.Helpers.Serialization;
 using OhMyLockScreen.Core.Models.LockScreenProvider;
 using OhMyLockScreen.Helpers.UI;
@@ -33,6 +34,9 @@ public sealed partial class App : Application, IXamlMetadataProvider
 {
     private readonly OhMyLockScreen.OhMyLockScreen_XamlTypeInfo.XamlMetaDataProvider _metadata = new();
     private static readonly string Report = Path.Combine(ApplicationData.Current.LocalFolder.Path, "rendering.txt");
+    private static readonly List<WeakReference> EditorModels = [];
+    private static readonly List<WeakReference> EditorPages = [];
+    private static readonly List<WeakReference> ManagerPages = [];
 
     public IXamlType GetXamlType(Type type) => _metadata.GetXamlType(type);
     public IXamlType GetXamlType(string fullName) => _metadata.GetXamlType(fullName);
@@ -61,6 +65,7 @@ public sealed partial class App : Application, IXamlMetadataProvider
         try
         {
             UwpConfiguration.Initialize();
+            VerifyFileReplacement();
             AutoJsonPolymorphicRegistrationHelper.DiscoverAndRegisterForAssembly(typeof(SceneSettings).Assembly);
             AutoJsonPolymorphicRegistrationHelper.DiscoverAndRegisterForAssembly(typeof(OhMyLockScreen.App).Assembly);
             Resources = new ResourceDictionary { Source = new Uri("ms-appx:///Preview.xaml") };
@@ -77,6 +82,7 @@ public sealed partial class App : Application, IXamlMetadataProvider
             {
                 IAppHost.Host = host;
                 IAppHost.GetRequiredService<ISceneService>().Initialize();
+                await VerifyCharacterSpacingAsync();
                 var originalViews = CoreApplication.Views.Count;
                 var shutdowns = new List<Task>();
                 await RunViewsAsync(false, failed, shutdowns, false);
@@ -85,6 +91,14 @@ public sealed partial class App : Application, IXamlMetadataProvider
                 await WaitUntilAsync(() => CoreApplication.Views.Count == originalViews, "Secondary views removed");
                 Log("Both secondary queues shut down and views removed");
                 await CollectAsync();
+                Log($"Retained editor models {EditorModels.Count(item => item.IsAlive)}/{EditorModels.Count}");
+                Log($"Retained editor pages {EditorPages.Count(item => item.IsAlive)}/{EditorPages.Count}");
+                Log($"Retained manager pages {ManagerPages.Count(item => item.IsAlive)}/{ManagerPages.Count}");
+                Require(EditorPages.Count >= 2 && EditorPages.All(item => !item.IsAlive)
+                    && ManagerPages.Count == 2 && ManagerPages.All(item => !item.IsAlive),
+                    "Closed secondary views release cached editor and scene manager pages");
+                Require(EditorModels.Count == 6 && EditorModels.All(item => !item.IsAlive),
+                    "Closed editor models are collectible while the host is alive");
                 var icon = LoadTemplate<ViewFluentIcon>("Icon");
                 Window.Current.Content = icon;
                 Require(icon.FontFamily.Source == new ViewFluentIconSource().FontFamily.Source,
@@ -101,6 +115,33 @@ public sealed partial class App : Application, IXamlMetadataProvider
         {
             IAppHost.Host = null;
             Exit();
+        }
+    }
+
+    private static void VerifyFileReplacement()
+    {
+        var path = Path.Combine(ApplicationData.Current.TemporaryFolder.Path, $"{Guid.NewGuid():N}.json");
+        try
+        {
+            ConfigureFileHelper.SaveConfig(path, "first");
+            using var reader = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+            ConfigureFileHelper.SaveConfig(path, "second");
+            Require(ConfigureFileHelper.LoadConfigUnWrapped<string>(reader) == "first"
+                && ConfigureFileHelper.LoadConfigUnWrapped<string>(path, false) == "second",
+                "Concurrent UWP readers see complete configuration snapshots");
+            ConfigureFileHelper.LoadConfigUnWrapped<string>(path);
+            using var backup = File.Open(path + ".bak", FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+            ConfigureFileHelper.SaveConfig(path, "third");
+            Require(ConfigureFileHelper.LoadConfigUnWrapped<string>(path) == "third"
+                && ConfigureFileHelper.LoadConfigUnWrapped<string>(backup) == "second"
+                && ConfigureFileHelper.LoadConfigUnWrapped<string>(path + ".bak", false) == "third",
+                "Backup writes preserve snapshots held by UWP readers");
+            Log("AppContainer replaced open settings and backup snapshots");
+        }
+        finally
+        {
+            File.Delete(path);
+            File.Delete(path + ".bak");
         }
     }
 

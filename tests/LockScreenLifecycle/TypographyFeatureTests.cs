@@ -65,6 +65,7 @@ internal static class TypographyFeatureTests
             using var provider = CreateProvider();
             var settings = new TextFeatureSettings
             {
+                CharacterSpacing = 150,
                 LineHeight = 58,
                 TextAlignment = TextAlignment.Right,
                 Underline = true,
@@ -73,19 +74,23 @@ internal static class TypographyFeatureTests
             using var feature = CreateText(provider, settings);
             var component = new TextTarget();
             var presenter = new ContentPresenter { Content = component };
-            feature.Attach(presenter);
             var text = (TextBlock)component.TextElement;
+            text.CharacterSpacing = 30;
+            feature.Attach(presenter);
+            Check(text.CharacterSpacing == 150 && presenter.CharacterSpacing == 150,
+                "The declared text element needs local spacing as well as the presenter.");
             Check(text.LineHeight == 58 && text.LineStackingStrategy == LineStackingStrategy.BlockLineHeight
                 && text.TextAlignment == TextAlignment.Right
                 && text.TextDecorations == (TextDecorations.Underline | TextDecorations.Strikethrough),
                 "The declared component text target did not receive paragraph styling.");
             settings.LineHeight = 0;
+            settings.CharacterSpacing = -25;
             settings.Underline = false;
-            Check(text.LineStackingStrategy == LineStackingStrategy.MaxHeight
+            Check(text.CharacterSpacing == -25 && text.LineStackingStrategy == LineStackingStrategy.MaxHeight
                 && text.TextDecorations == TextDecorations.Strikethrough,
                 "Automatic line height or combined decorations did not update.");
             feature.Attach(new Grid { Children = { text } });
-            Check(text.LineHeight == 0 && text.TextAlignment == TextAlignment.Left
+            Check(text.CharacterSpacing == 30 && text.LineHeight == 0 && text.TextAlignment == TextAlignment.Left
                 && text.TextDecorations == TextDecorations.None, "Reattachment retained the old target or traversed a grid.");
         });
 

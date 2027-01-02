@@ -9,7 +9,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../OhMyLockScreen.Core/Plugins/PluginAssemblyPolicy.cs" Link="PluginAssemblyPolicy.cs" />
-    <PackageReference Include="YamlDotNet" Version="16.3.0" PrivateAssets="all" />
+    <PackageReference Include="YamlDotNet" Version="18.1.2" PrivateAssets="all" />
   </ItemGroup>
   <Target Name="ReferenceBuildHost" BeforeTargets="ResolveAssemblyReferences">
     <PropertyGroup>

@@ -1,3 +1,6 @@
+using System.Text.Json.Serialization;
+using OhMyLockScreen.Shared.Helpers.Serialization;
+
 namespace OhMyLockScreen.Models.Display;
 
 /// <summary>跨重启、接口变更与显示编号重排稳定标识一台物理显示器。</summary>
@@ -41,6 +44,7 @@ public sealed class MonitorSceneBinding
     public MonitorIdentity Monitor { get; set; } = new();
 
     /// <summary>绑定的场景 ID；null 表示该副显示器不显示任何场景。</summary>
+    [JsonConverter(typeof(SceneIdJsonConverter))]
     public Guid? SceneId { get; set; }
 
     public MonitorSceneBinding Clone() => new()

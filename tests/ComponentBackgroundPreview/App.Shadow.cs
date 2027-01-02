@@ -42,6 +42,7 @@ using Windows.UI.Xaml.Controls;
 using Windows.UI.Xaml.Controls.Primitives;
 using Windows.UI.Xaml.Hosting;
 using Windows.UI.Xaml.Media;
+using Windows.UI.Xaml.Media.Media3D;
 
 namespace ComponentBackgroundPreview;
 
@@ -71,6 +72,8 @@ public sealed partial class App
                 services.AddFeature<LayoutFeature, LayoutSettingsControl>();
                 services.AddFeature<TransformFeature>();
                 services.AddFeature<ParallaxFeature>();
+                services.AddFeature<Parallax3DFeature>();
+                services.AddFeature<CameraFeature>();
                 services.AddFeature<HideByRulesFeature, HideByRulesSettingsControl>();
                 services.AddWeatherIconTemplate(WeatherIconIds.Lucide, "Lucide", "LucideWeatherIconTemplate");
                 services.AddSingleton<IWeatherService>(_ => new WeatherService(
@@ -314,6 +317,17 @@ public sealed partial class App
             Check(reshadowedAlphas.Any(a => Math.Abs(a - 0x50) < 6) && reshadowedAlphas.Any(a => Math.Abs(a - 0xAF) < 6) && reshadowedMagenta > 20,
                 $"Re-adding outer ShadowFeature reparents StripeMaskDecorator cleanly while preserving stripes and magenta shadow (minA={reshadowedAlphas.Min()}, maxA={reshadowedAlphas.Max()}, reshadowedMagenta={reshadowedMagenta})");
 
+            var stripes = acrylicPresenter.Decorators.Elements.OfType<StripeMaskDecorator>().Single();
+            stripes.IsMaskActive = false;
+            var revealed = await CaptureComposedPixelsAsync(captureRoot);
+            Check(SampleDip(revealed, captureRoot, 80, 66).A == 255,
+                "Turning stripes off restores fully visible content with its shadow");
+            stripes.IsMaskActive = true;
+            var maskedAgain = await CaptureComposedPixelsAsync(captureRoot);
+            Check(SampleDip(maskedAgain, captureRoot, 80, 66).A is > 0 and < 255
+                && SampleDip(maskedAgain, captureRoot, 80, 134).A > 40,
+                "Turning stripes back on preserves the original shadow contour");
+
             captureRoot.Children.Clear();
 
             // 4. 图层整体轮廓阴影 + TransformFeature 共存
@@ -475,6 +489,7 @@ public sealed partial class App
             var remainingYellow = CountPixels(clearedSceneImage, p => p.A > 20 && p.R > 120 && p.G > 120 && p.B < 40);
             Check(remainingYellow == 0, $"Removing scene ShadowFeature clears all shadow pixels (remainingYellow={remainingYellow})");
 
+            await VerifyShadowZoomAsync();
             File.WriteAllLines(report, _report);
         }
         catch (Exception exception)
@@ -502,6 +517,9 @@ public sealed partial class App
             FallbackColor = Colors.White
         };
         var hours = new TextComponentSettings { Text = "08" };
+        var paint = new ForegroundFeatureSettings { Foreground = foreground };
+        var spec = new ShadowFeatureSettings { Color = Colors.Red, Opacity = 1, BlurRadius = 6, OffsetY = 20 };
+        var feature = new FeatureInfo { Id = ShadowFeature.Id, Settings = spec };
         var layer = new LayerSettings
         {
             Kind = LayoutKind.StackPanel,
@@ -509,25 +527,22 @@ public sealed partial class App
             Spacing = 2,
             Features =
             [
-                new FeatureInfo
-                {
-                    Id = "omls.features.appearance.foreground",
-                    Settings = new ForegroundFeatureSettings { Foreground = foreground }
-                },
-                new FeatureInfo
-                {
-                    Id = ShadowFeature.Id,
-                    Settings = new ShadowFeatureSettings
-                    {
-                        Color = Colors.Red,
-                        Opacity = 1,
-                        BlurRadius = 6,
-                        OffsetY = 20
-                    }
-                }
+                new FeatureInfo { Id = "omls.features.appearance.foreground", Settings = paint },
+                feature
             ],
             Children = [Segment(hours), Segment(new() { Text = ":" }), Segment(new() { Text = "26" })]
         };
+
+        layer.Features.Add(new FeatureInfo
+        {
+            Id = Parallax3DFeatureSettings.FeatureId,
+            Settings = new Parallax3DFeatureSettings { OverrideStrength = true, Strength = 200 }
+        });
+        layer.Features.Add(new FeatureInfo
+        {
+            Id = CameraFeatureSettings.FeatureId,
+            Settings = new CameraFeatureSettings { Depth = 10000, OffsetX = -500 }
+        });
 
         captureRoot.Width = 690;
         presenter.Layer = layer;
@@ -536,11 +551,17 @@ public sealed partial class App
         var parts = Descendants(shadow).OfType<FrameworkElement>();
         var host = parts.First(e => e.Name == "PART_ShadowHost");
         var content = parts.First(e => e.Name == "PART_Content");
-        var output = ElementCompositionPreview.GetElementChildVisual(host);
-        var isolated = output is SpriteVisual { Brush: CompositionEffectBrush effect }
-            && effect.GetSourceParameter("Content") is CompositionSurfaceBrush { Surface: CompositionVisualSurface surface }
-            && surface.SourceVisual == ElementCompositionPreview.GetElementVisual(content);
-        Check(isolated, "Acrylic group shadow samples its original content directly through a visual surface");
+        var original = parts.First(e => e.Name == "PART_Original");
+        var output = ElementCompositionPreview.GetElementChildVisual(original);
+        var isolated = output is SpriteVisual { Shadow: DropShadow { Mask: CompositionEffectBrush mask, BlurRadius: 0 } } group
+            && mask.GetSourceParameter("Content") is CompositionSurfaceBrush { Surface: CompositionVisualSurface surface }
+            && mask.GetSourceParameter("Caster") is CompositionSurfaceBrush caster
+            && ReferenceEquals(caster.Surface, surface)
+            && surface.SourceVisual == ElementCompositionPreview.GetElementVisual(content)
+            && !group.Children.Any()
+            && ElementCompositionPreview.GetElementChildVisual(host) == null
+            && ElementCompositionPreview.GetElementVisual(original).Opacity == 1;
+        Check(isolated, "Acrylic text stays visible and only an outer shadow is composed above it");
 
         // 先验证合成路径，避免在旧实现上重放会阻塞 DWM 的 17 个背景采样区域。
         if (!isolated)
@@ -565,6 +586,59 @@ public sealed partial class App
         Check(updatedRed > 100 && updatedRed != red,
             $"Changing the time refreshes the shadow of the acrylic group (red={red}->{updatedRed})");
 
+        var rotation = presenter.Decorators.Elements.OfType<Border>()
+            .Select(item => item.Transform3D).OfType<CompositeTransform3D>().Single();
+        foreach (var angle in new[] { -6, 0, 6 })
+        {
+            rotation.RotationY = angle;
+            rotation.RotationX = -angle / 2d;
+            var tilted = await CaptureComposedPixelsAsync(captureRoot);
+            Check(ReferenceEquals(output, ElementCompositionPreview.GetElementChildVisual(original))
+                && CountPixels(tilted, IsRed) > 100
+                && CountPixels(tilted, pixel => pixel.G > 100 && pixel.B > 100) > 100,
+                $"Acrylic segments and contour stay attached at {angle} degrees");
+        }
+
+        spec.Color = Colors.Lime;
+        spec.OffsetX = -14;
+        spec.OffsetY = -20;
+        spec.BlurRadius = 0;
+        var moved = await CaptureComposedPixelsAsync(captureRoot);
+        var green = CountPixelsInDipRect(moved, captureRoot, 0, 0, captureRoot.ActualWidth, captureRoot.Padding.Top,
+            p => p.G > 80 && p.R < 20 && p.B < 20);
+        Check(ReferenceEquals(output, ElementCompositionPreview.GetElementChildVisual(original))
+            && green > 50 && CountPixels(moved, IsRed) == 0,
+            $"Acrylic mask updates color, negative offset and zero blur in place (green={green})");
+        spec.Color = Colors.Red;
+        spec.OffsetX = 0;
+        spec.OffsetY = 20;
+        spec.BlurRadius = 6;
+
+        paint.Foreground = new SolidColorBrush(Colors.White);
+        var solid = await CaptureComposedPixelsAsync(captureRoot);
+        Check(ElementCompositionPreview.GetElementChildVisual(original) == null
+            && ElementCompositionPreview.GetElementChildVisual(host) is SpriteVisual { Shadow: DropShadow { Mask: CompositionSurfaceBrush } }
+            && CountPixels(solid, IsRed) > 100, "Changing to a solid foreground releases the acrylic mask");
+        paint.Foreground = foreground;
+        var acrylic = await CaptureComposedPixelsAsync(captureRoot);
+        Check(ElementCompositionPreview.GetElementChildVisual(host) == null
+            && ElementCompositionPreview.GetElementChildVisual(original) is SpriteVisual { Shadow: DropShadow { Mask: CompositionEffectBrush } }
+            && ElementCompositionPreview.GetElementVisual(original).Opacity == 1
+            && CountPixels(acrylic, IsRed) > 100, "Restoring acrylic releases the content redirect");
+
+        feature.IsEnabled = false;
+        var cleared = await CaptureComposedPixelsAsync(captureRoot);
+        Check(CountPixels(cleared, IsRed) == 0 && CountPixels(cleared, pixel => pixel.G > 100 && pixel.B > 100) > 100,
+            "Disabling the 3D group shadow restores the original content");
+
+        feature.IsEnabled = true;
+        var restored = await CaptureComposedPixelsAsync(captureRoot);
+        var first = Descendants(presenter).OfType<TextBlock>().First(t => t.Text == hours.Text);
+        var bounds = first.TransformToVisual(captureRoot).TransformBounds(new(0, 0, first.ActualWidth, first.ActualHeight));
+        var firstRed = CountPixelsInDipRect(restored, captureRoot, bounds.Left, bounds.Top + 20,
+            bounds.Right, bounds.Bottom + 20, IsRed);
+        Check(firstRed > 10, $"Re-enabling the shadow retains the first acrylic segment (red={firstRed})");
+
         static ComponentSettings Segment(TextComponentSettings text) => new()
         {
             Id = TextComponent.Id,
@@ -573,6 +647,40 @@ public sealed partial class App
         };
 
         static bool IsRed(Color pixel) => pixel.A > 30 && pixel.R > 30 && pixel.G < 20 && pixel.B < 20;
+    }
+
+    private async Task VerifyShadowZoomAsync()
+    {
+        var viewport = (Canvas)((DataTemplate)Resources["ShadowZoomPreview"]).LoadContent();
+        var decorator = (ShadowDecorator)viewport.Children.Single();
+        var transform = (CompositeTransform)decorator.RenderTransform;
+        var first = ((Canvas)decorator.Content).Children.First();
+        decorator.ShadowSpec = new ShadowEffectSpec(Colors.Red, 1, 0, 8, 12);
+        Window.Current.Content = viewport;
+
+        // 将大画布右下角的两个色块移到视口内，检查内容、透明间隙与投影的相对位置。
+        foreach (var (scale, x, y) in new[] { (1d, 48, 90), (1.5, 360, 20), (3, 220, 130), (5, 20, 40), (1.5, 16, 180) })
+        {
+            transform.ScaleX = transform.ScaleY = scale;
+            transform.TranslateX = x - Canvas.GetLeft(first) * scale;
+            transform.TranslateY = y - Canvas.GetTop(first) * scale;
+            var image = await CaptureComposedPixelsAsync(viewport);
+            Color At(double dx, double dy) => SampleDip(image, viewport, x + dx, y + dy);
+
+            var white = At(2, 2);
+            var red = At(26 * scale, 42 * scale);
+            var translucent = At(88 * scale, 24 * scale);
+            // 放大后的蒙版边缘会插值，分别检查水平和垂直边界的半透明分界线。
+            var right = (52 + 8) * scale;
+            var bottom = (36 + 12) * scale;
+            Check(white.G > 245 && white.B > 245 && At(-2, 2).A < 10 && At(2, -2).A < 10
+                && red.R > 245 && red.G < 10 && At(65 * scale, 18 * scale).A < 10
+                && At(right - 2, 24 * scale).R >= 128 && At(right + 2, 24 * scale).A < 128
+                && At(26 * scale, bottom - 2).R >= 128 && At(26 * scale, bottom + 2).A < 128
+                && translucent.A is >= 188 and <= 196 && translucent.G is >= 124 and <= 132,
+                $"Panned shadow at {scale:P0} ({x}, {y}) keeps its contour and alpha " +
+                $"(white={white}, red={red}, translucent={translucent})");
+        }
     }
 
     private static ComponentSettings MakeWhiteBox(double width, double height) => new()

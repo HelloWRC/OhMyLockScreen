@@ -19,7 +19,7 @@
     <ProjectReference Include="../OhMyLockScreen.Shared/OhMyLockScreen.Shared.csproj" PrivateAssets="all" />
     <ProjectReference Include="../OhMyLockScreen.VideoSurface/OhMyLockScreen.VideoSurface.csproj" PrivateAssets="all" />
     <ProjectReference Include="Tasks/OhMyLockScreen.PluginSdk.Tasks.csproj" PrivateAssets="all" />
-    <PackageReference Include="YamlDotNet" Version="16.3.0" GeneratePathProperty="true" PrivateAssets="all" />
+    <PackageReference Include="YamlDotNet" Version="18.1.2" GeneratePathProperty="true" PrivateAssets="all" />
   </ItemGroup>
 
   <Target Name="SetSdkPackageProperties" BeforeTargets="_GetOutputItemsFromPack;GenerateNuspec" DependsOnTargets="ResolveGitBuildVersion">

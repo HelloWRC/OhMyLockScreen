@@ -172,58 +172,66 @@ namespace Windows.UI.Xaml
 
 namespace OhMyLockScreen.Services.LockScreenProvider
 {
-    internal sealed class SecondaryLockScreenIslandManager : IDisposable
+    using Microsoft.Extensions.Logging;
+    using OhMyLockScreen.Models.Display;
+    using OhMyLockScreen.Views;
+
+    internal static class SecondaryLockScreenNative
     {
-        internal static Func<Windows.UI.Xaml.Window?, IReadOnlyList<OhMyLockScreen.Models.Display.DisplayMonitorInfo>, OhMyLockScreen.Models.Display.DisplayMonitorInfo?>? HostMonitorResolverOverride { get; set; }
-        internal static List<SecondaryLockScreenIslandManager> CreatedInstances { get; } = [];
+        internal const uint ZBID_LOCK = 17;
+        internal static uint Band { get; set; } = ZBID_LOCK;
+        internal static nint HostMonitor { get; set; }
+        internal static nint GetCoreWindowHandle(Windows.UI.Core.CoreWindow? window) => window == null ? 0 : 1;
+        internal static nint GetMonitorHandleForWindow(nint window) => HostMonitor;
+        internal static (bool, uint) QueryBand(nint window) => (true, Band);
+    }
 
-        internal bool WaitForLockBand { get; }
-        internal bool UseDesktopPreviewWindowStyle { get; }
-        internal Action RequestPrimaryDismissal { get; }
-        internal bool Started { get; private set; }
-        internal bool DismissalBegunFromPrimary { get; private set; }
+    internal sealed class PrivateXamlIslandHost(Action onDisplayChange, ILogger? logger)
+    {
+        internal static List<PrivateXamlIslandHost> Created { get; } = [];
+        internal nint HostWindow => 1;
+        internal bool DesktopStyle { get; private set; }
         internal bool Disposed { get; private set; }
+        internal SecondaryLockScreenView View { get; private set; } = null!;
+        internal DisplayMonitorInfo Monitor { get; private set; } = null!;
 
-        internal SecondaryLockScreenIslandManager(
-            Windows.UI.Xaml.Window primaryWindow,
-            OhMyLockScreen.Shared.Abstractions.Services.Scene.ISceneService? scenes,
-            OhMyLockScreen.Services.Display.IDisplayTopologyService? displayTopology,
-            OhMyLockScreen.Services.Display.IMonitorSceneBindingService? monitorBindings,
-            Action requestPrimaryDismissal,
-            bool waitForLockBand = true,
-            bool useDesktopPreviewWindowStyle = false)
+        internal bool Create(nint hwnd, DisplayMonitorInfo monitor, SecondaryLockScreenView view, bool desktop)
         {
-            _ = primaryWindow;
-            _ = scenes;
-            _ = displayTopology;
-            _ = monitorBindings;
-            RequestPrimaryDismissal = requestPrimaryDismissal;
-            WaitForLockBand = waitForLockBand;
-            UseDesktopPreviewWindowStyle = useDesktopPreviewWindowStyle;
-            CreatedInstances.Add(this);
+            _ = logger;
+            Created.Add(this);
+            Monitor = monitor;
+            View = view;
+            DesktopStyle = desktop;
+            return true;
         }
 
-        internal static OhMyLockScreen.Models.Display.DisplayMonitorInfo? TryResolveHostMonitor(
-            Windows.UI.Xaml.Window? window,
-            IReadOnlyList<OhMyLockScreen.Models.Display.DisplayMonitorInfo> monitors)
-        {
-            if (HostMonitorResolverOverride != null)
-            {
-                return HostMonitorResolverOverride(window, monitors);
-            }
+        internal void DisplayChanged() => onDisplayChange();
+        internal void EnsureFocus() { }
+        internal void UpdateBoundsAndDpi(DisplayMonitorInfo monitor) => Monitor = monitor;
+        internal void Teardown() => Disposed = true;
+    }
+}
 
-            return monitors.FirstOrDefault(static m => m.IsPrimary) ?? monitors.FirstOrDefault();
+namespace OhMyLockScreen.Views
+{
+    using Microsoft.Extensions.Logging;
+    using OhMyLockScreen.Shared.Models.Scene;
+
+    internal sealed class SecondaryLockScreenView
+    {
+        internal SecondaryLockScreenView(Action onSecondaryInitiatedDismissal, Action onPointerFocusRequested, ILogger? logger) { }
+        internal SecondaryLockScreenView FrameRateIndicator => this;
+        internal nint HostWindow { get; set; }
+        internal SceneSettings? Scene { get; private set; }
+        internal bool Dismissed { get; private set; }
+
+        internal void LoadScene(SceneSettings scene, Windows.UI.Core.CoreDispatcher dispatcher, bool prepareEntrance)
+        {
+            if (!dispatcher.HasThreadAccess) throw new InvalidOperationException("Loading outside the owner view.");
+            Scene = scene;
         }
 
-        internal Task StartAsync()
-        {
-            Started = true;
-            return Task.CompletedTask;
-        }
-
-        internal void ReloadActiveScene() { }
-        internal void ReloadSceneIfBound(Guid sceneId) => _ = sceneId;
-        internal void BeginDismissalFromPrimary() => DismissalBegunFromPrimary = true;
-        public void Dispose() => Disposed = true;
+        internal void BeginDismissalFromPrimary() => Dismissed = true;
+        internal void DetachForTeardown() => Scene = null;
     }
 }

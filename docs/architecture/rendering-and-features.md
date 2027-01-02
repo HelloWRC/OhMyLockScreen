@@ -3,6 +3,7 @@
 ## 特性系统
 
 - 特性按目标类型应用原生属性，不递归修改子元素；卸载时恢复目标原有的绑定或本地值。
+- 挂载方拥有特性实例，并在挂载失败或卸载时释放。构造函数依赖由所属宿主提供。直接从根容器解析可释放的瞬态特性会使宿主长期持有已卸载的设置和画刷，尤其是在频繁重建预览时。
 - `FeatureInfo.IsEnabled` 默认为 `true`；禁用项由 `FeatureAttacher` 跳过挂载，在编辑器中保持半透明且可交互。
 - 仅临时启用的特性复用已有设置。缺少匹配设置时，默认值只供当前挂载使用，清除覆盖不会补写配置。覆盖期间正式启用该特性时，挂载实例应切换到持久化设置。
 - 组件默认特性仅在新建配置时生成，加载或重建视图时不补齐。
@@ -57,8 +58,9 @@
 ### 阴影（`omls.features.appearance.shadow`）
 
 - 面向 `IDecoratorHost`（场景、图层与组件），在目标 `Decorators` 注册 `ShadowDecorator`（优先级 `DecoratorPriorities.Shadow`）并绑定 `ShadowSpec`。
-- `CompositionVisualSurface` 直接采集原内容及描边外扩区域，`AlphaMaskEffect` + `GaussianBlurEffect` 根据实时 Alpha 轮廓着色和模糊。只对最终绘制阴影的 `SpriteVisual` 应用投影偏移。
-- 不要在阴影位置用 `RedirectVisual` 重绘内容树。子树中多个亚克力前景可能在重绘时反复采样背景，导致 DWM 长时间无法完成一帧。
+- 用 [`CompositionVisualSurface`](https://learn.microsoft.com/uwp/api/windows.ui.composition.compositionvisualsurface) 在内容局部坐标中取轮廓，作为 `SpriteVisual` 的 [`DropShadow.Mask`](https://learn.microsoft.com/uwp/api/windows.ui.composition.dropshadow.mask)。子级描边外扩同时计入取样范围和输出尺寸。画布放大、平移或发生三维视差时，内容和阴影一起变换。让带阴影的 `LayerVisual` 整体承担大画布的显示，会在内容移入裁剪视口时丢失像素。
+- 亚克力前景会读取背后的画面。在偏移处重绘亚克力子树可能阻塞 DWM，直接在可见亚克力下方取样又可能引起闪烁或缺失笔画。装饰器的前景为 `AcrylicBrush` 时，保持 XAML 内容可见，只在内容上方合成外阴影。偏移、模糊和原位遮挡共用同一张局部表面，半透明区域按透光率进一步衰减投影，减少对已绘制前景的染色。视差变化时无需重绘整层副本。
+- 其他前景由 `RedirectVisual` 在原位显示，原包装层只隐藏合成输出，保留布局和输入。偏移和模糊直接设在 `DropShadow` 上。显式轮廓源和生效中的编辑器隐藏条纹优先保留原始显示路径，阴影取未遮罩轮廓。
 
 ### 描边（`omls.features.appearance.stroke`）
 

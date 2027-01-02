@@ -138,14 +138,12 @@ public sealed partial class CountdownComponent : CountdownComponentBase, ITextSt
                 target.FontSize = fontSize;
                 target.FontWeight = bold ? FontWeights.Bold : FontWeights.Normal;
                 target.FontStyle = FontStyle.Normal;
-                target.CharacterSpacing = 0;
             }
             else
             {
                 target.ClearValue(TextBlock.FontSizeProperty);
                 target.ClearValue(TextBlock.FontWeightProperty);
                 target.ClearValue(TextBlock.FontStyleProperty);
-                target.ClearValue(TextBlock.CharacterSpacingProperty);
             }
         }
     }
@@ -254,6 +252,7 @@ public sealed partial class CountdownComponent : CountdownComponentBase, ITextSt
         multiline && mode == CountdownProgressMode.Bar ? 6 : 4;
 
     // 这些属性由「文本」特性直接设置在 InheritedText 上，无法像字号和字重一样原生继承。
+    private int PartCharacterSpacing(bool customize, int spacing) => customize ? 0 : spacing;
     private double PartLineHeight(bool customize, double height) => customize ? 0 : height;
     private LineStackingStrategy PartLineStrategy(bool customize, LineStackingStrategy strategy) =>
         customize ? LineStackingStrategy.MaxHeight : strategy;

@@ -23,14 +23,22 @@ public sealed class TextFeature : FeatureBase<FrameworkElement, TextFeatureSetti
 
         try
         {
-            if (TextStyleTargetHelper.GetFontProperties(target) is { } properties)
+            var text = TextStyleTargetHelper.ResolveTextElement(target);
+            // UWP 只按文本元素的本地字距排版。先设置子元素、最后释放，避免继承值相同时丢失分段绑定通知。
+            var targetBindings = new CompositeDisposable();
+            bindings.Add(targetBindings);
+            if (text != null && !ReferenceEquals(text, target)
+                && TextStyleTargetHelper.GetFontProperties(text) is { } textProperties)
             {
-                bindings.Add(DependencyPropertyBindingHelper.Bind(Settings, source => source.FontSize, target, properties.Size));
-                bindings.Add(DependencyPropertyBindingHelper.Bind(Settings, source => source.CharacterSpacing, target, properties.Spacing));
-                bindings.Add(DependencyPropertyBindingHelper.Bind(Settings, source => source.FontStyle, target, properties.Style));
+                BindMetrics(bindings, text, textProperties);
             }
 
-            var text = TextStyleTargetHelper.ResolveTextElement(target);
+            if (TextStyleTargetHelper.GetFontProperties(target) is { } properties)
+            {
+                BindMetrics(targetBindings, target, properties);
+                targetBindings.Add(DependencyPropertyBindingHelper.Bind(Settings, source => source.FontStyle, target, properties.Style));
+            }
+
             var (height, strategy, alignment, decorations) = text switch
             {
                 TextBlock => (TextBlock.LineHeightProperty, TextBlock.LineStackingStrategyProperty,
@@ -64,6 +72,12 @@ public sealed class TextFeature : FeatureBase<FrameworkElement, TextFeatureSetti
             Detach();
             throw;
         }
+    }
+
+    private void BindMetrics(CompositeDisposable bindings, FrameworkElement target, TextStyleTargetHelper.FontProperties properties)
+    {
+        bindings.Add(DependencyPropertyBindingHelper.Bind(Settings, source => source.FontSize, target, properties.Size));
+        bindings.Add(DependencyPropertyBindingHelper.Bind(Settings, source => source.CharacterSpacing, target, properties.Spacing));
     }
 
     public override void Detach()

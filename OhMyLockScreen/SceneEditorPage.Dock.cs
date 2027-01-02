@@ -90,7 +90,9 @@ public sealed partial class SceneEditorPage
         return page;
     }
 
-    private void OnSessionWindowClosed(object sender, CoreWindowEventArgs args)
+    private void OnSessionWindowClosed(object sender, CoreWindowEventArgs args) => CloseEditor();
+
+    private void CloseEditor()
     {
         try
         {
@@ -99,6 +101,8 @@ public sealed partial class SceneEditorPage
         finally
         {
             EndPanelSession();
+            EditorPresenter.Scene = null;
+            _viewModel = null;
         }
     }
 
@@ -117,7 +121,7 @@ public sealed partial class SceneEditorPage
             return;
         }
 
-        EndPanelSession();
+        CloseEditor();
     }
 
     private void EndPanelSession()

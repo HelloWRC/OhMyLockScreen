@@ -77,10 +77,18 @@ public sealed partial class SceneManagerPage : Page
         _wallpaperEngineImport = IAppHost.GetRequiredService<WallpaperEngineImportService>();
         ViewModel = IAppHost.GetRequiredService<SceneManagerViewModel>();
         InitializeComponent();
+        SecondaryViewShutdown.RegisterCleanup(this, ReleaseManagerView);
         _listMotion = new SceneListMotionController(ScenesRepeater);
         NavigationCacheMode = NavigationCacheMode.Enabled;
         Loaded += OnLoaded;
         Unloaded += OnUnloaded;
+    }
+
+    private void ReleaseManagerView()
+    {
+        DetachView();
+        Bindings.StopTracking();
+        UnloadObject(LibraryNavigation);
     }
 
     private async void OnLoaded(object sender, RoutedEventArgs args)

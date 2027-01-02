@@ -19,6 +19,7 @@ using OhMyLockScreen.Core.Abstractions.Services.Audio;
 using OhMyLockScreen.Shared.Abstractions.Services.Scene;
 using OhMyLockScreen.Shared.Models.Audio;
 using OhMyLockScreen.Shared.Models.Scene;
+using Windows.ApplicationModel;
 using Windows.ApplicationModel.Core;
 using Windows.Storage;
 
@@ -291,6 +292,32 @@ internal static class AudioSpectrumTests
             Check(attempts == 2, "Restoring an active subscription started another connection attempt.");
             await second.StopAsync(default).WaitAsync(TimeSpan.FromSeconds(3));
             await capture.StopAsync(default);
+        });
+
+        await run("Missing or expired deferrals do not interrupt app and spectrum suspension", async () =>
+        {
+            var app = new OhMyLockScreen.App();
+            using var provider = new ServiceCollection().AddRpcService<IAudioSpectrumRpc>().BuildServiceProvider();
+            using var source = new WindowsAudioSpectrumSource(
+                provider.GetRequiredService<IAudioSpectrumRpc>(), provider.GetRequiredService<RpcConnection>());
+            foreach (var operation in new SuspendingOperation[]
+            {
+                null!,
+                new() { ReturnNullDeferral = true },
+                new() { Expired = true },
+                new() { Deferral = new SuspendingDeferral { Expired = true } },
+                new()
+            })
+            {
+                var args = new SuspendingEventArgs { SuspendingOperation = operation };
+                app.Suspend(args);
+                CoreApplication.Suspend(args);
+                Check(source.IsSuspended, "An unavailable deferral skipped spectrum suspension.");
+                CoreApplication.Resume();
+                Check(!source.IsSuspended, "A previous suspension prevented resumption.");
+            }
+
+            await app.ExitAsync();
         });
 
         await run("Unavailable RPC subscription waits for a new request or a connection change", async () =>
