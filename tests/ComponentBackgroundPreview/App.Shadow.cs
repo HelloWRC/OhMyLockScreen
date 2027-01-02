@@ -517,6 +517,9 @@ public sealed partial class App
             FallbackColor = Colors.White
         };
         var hours = new TextComponentSettings { Text = "08" };
+        var paint = new ForegroundFeatureSettings { Foreground = foreground };
+        var spec = new ShadowFeatureSettings { Color = Colors.Red, Opacity = 1, BlurRadius = 6, OffsetY = 20 };
+        var feature = new FeatureInfo { Id = ShadowFeature.Id, Settings = spec };
         var layer = new LayerSettings
         {
             Kind = LayoutKind.StackPanel,
@@ -524,22 +527,8 @@ public sealed partial class App
             Spacing = 2,
             Features =
             [
-                new FeatureInfo
-                {
-                    Id = "omls.features.appearance.foreground",
-                    Settings = new ForegroundFeatureSettings { Foreground = foreground }
-                },
-                new FeatureInfo
-                {
-                    Id = ShadowFeature.Id,
-                    Settings = new ShadowFeatureSettings
-                    {
-                        Color = Colors.Red,
-                        Opacity = 1,
-                        BlurRadius = 6,
-                        OffsetY = 20
-                    }
-                }
+                new FeatureInfo { Id = "omls.features.appearance.foreground", Settings = paint },
+                feature
             ],
             Children = [Segment(hours), Segment(new() { Text = ":" }), Segment(new() { Text = "26" })]
         };
@@ -562,16 +551,17 @@ public sealed partial class App
         var parts = Descendants(shadow).OfType<FrameworkElement>();
         var host = parts.First(e => e.Name == "PART_ShadowHost");
         var content = parts.First(e => e.Name == "PART_Content");
-        var output = ElementCompositionPreview.GetElementChildVisual(host);
         var original = parts.First(e => e.Name == "PART_Original");
-        var isolated = output is SpriteVisual { Shadow: DropShadow { Mask: CompositionSurfaceBrush mask } } group
-            && mask.Surface is CompositionVisualSurface surface
+        var output = ElementCompositionPreview.GetElementChildVisual(original);
+        var isolated = output is SpriteVisual { Shadow: DropShadow { Mask: CompositionEffectBrush mask, BlurRadius: 0 } } group
+            && mask.GetSourceParameter("Content") is CompositionSurfaceBrush { Surface: CompositionVisualSurface surface }
+            && mask.GetSourceParameter("Caster") is CompositionSurfaceBrush caster
+            && ReferenceEquals(caster.Surface, surface)
             && surface.SourceVisual == ElementCompositionPreview.GetElementVisual(content)
-            && group.Children.Single() is RedirectVisual redirect
-            && redirect.Source == surface.SourceVisual
-            && redirect.Offset == System.Numerics.Vector3.Zero
-            && ElementCompositionPreview.GetElementVisual(original).Opacity == 0;
-        Check(isolated, "Acrylic group is displayed at the source position with a separate local shadow mask");
+            && !group.Children.Any()
+            && ElementCompositionPreview.GetElementChildVisual(host) == null
+            && ElementCompositionPreview.GetElementVisual(original).Opacity == 1;
+        Check(isolated, "Acrylic text stays visible and only an outer shadow is composed above it");
 
         // 先验证合成路径，避免在旧实现上重放会阻塞 DWM 的 17 个背景采样区域。
         if (!isolated)
@@ -603,13 +593,39 @@ public sealed partial class App
             rotation.RotationY = angle;
             rotation.RotationX = -angle / 2d;
             var tilted = await CaptureComposedPixelsAsync(captureRoot);
-            Check(ReferenceEquals(output, ElementCompositionPreview.GetElementChildVisual(host))
+            Check(ReferenceEquals(output, ElementCompositionPreview.GetElementChildVisual(original))
                 && CountPixels(tilted, IsRed) > 100
                 && CountPixels(tilted, pixel => pixel.G > 100 && pixel.B > 100) > 100,
                 $"Acrylic segments and contour stay attached at {angle} degrees");
         }
 
-        var feature = layer.Features.Single(item => item.Id == ShadowFeature.Id);
+        spec.Color = Colors.Lime;
+        spec.OffsetX = -14;
+        spec.OffsetY = -20;
+        spec.BlurRadius = 0;
+        var moved = await CaptureComposedPixelsAsync(captureRoot);
+        var green = CountPixelsInDipRect(moved, captureRoot, 0, 0, captureRoot.ActualWidth, captureRoot.Padding.Top,
+            p => p.G > 80 && p.R < 20 && p.B < 20);
+        Check(ReferenceEquals(output, ElementCompositionPreview.GetElementChildVisual(original))
+            && green > 50 && CountPixels(moved, IsRed) == 0,
+            $"Acrylic mask updates color, negative offset and zero blur in place (green={green})");
+        spec.Color = Colors.Red;
+        spec.OffsetX = 0;
+        spec.OffsetY = 20;
+        spec.BlurRadius = 6;
+
+        paint.Foreground = new SolidColorBrush(Colors.White);
+        var solid = await CaptureComposedPixelsAsync(captureRoot);
+        Check(ElementCompositionPreview.GetElementChildVisual(original) == null
+            && ElementCompositionPreview.GetElementChildVisual(host) is SpriteVisual { Shadow: DropShadow { Mask: CompositionSurfaceBrush } }
+            && CountPixels(solid, IsRed) > 100, "Changing to a solid foreground releases the acrylic mask");
+        paint.Foreground = foreground;
+        var acrylic = await CaptureComposedPixelsAsync(captureRoot);
+        Check(ElementCompositionPreview.GetElementChildVisual(host) == null
+            && ElementCompositionPreview.GetElementChildVisual(original) is SpriteVisual { Shadow: DropShadow { Mask: CompositionEffectBrush } }
+            && ElementCompositionPreview.GetElementVisual(original).Opacity == 1
+            && CountPixels(acrylic, IsRed) > 100, "Restoring acrylic releases the content redirect");
+
         feature.IsEnabled = false;
         var cleared = await CaptureComposedPixelsAsync(captureRoot);
         Check(CountPixels(cleared, IsRed) == 0 && CountPixels(cleared, pixel => pixel.G > 100 && pixel.B > 100) > 100,
