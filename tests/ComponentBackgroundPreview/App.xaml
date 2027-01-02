@@ -26,6 +26,22 @@
             <DataTemplate x:Key="PreviewValueTemplate">
                 <TextBlock Text="{Binding Label}" Tag="custom" />
             </DataTemplate>
+            <DataTemplate x:Key="ShadowZoomPreview">
+                <Canvas Width="640" Height="320">
+                    <Canvas.Clip>
+                        <RectangleGeometry Rect="0,0,640,320" />
+                    </Canvas.Clip>
+                    <ui:ShadowDecorator Width="2560" Height="1440">
+                        <ui:ShadowDecorator.RenderTransform>
+                            <CompositeTransform />
+                        </ui:ShadowDecorator.RenderTransform>
+                        <Canvas>
+                            <Border Canvas.Left="2240" Canvas.Top="1152" Width="52" Height="36" Background="White" />
+                            <Border Canvas.Left="2310" Canvas.Top="1152" Width="36" Height="36" Background="#80FFFFFF" />
+                        </Canvas>
+                    </ui:ShadowDecorator>
+                </Canvas>
+            </DataTemplate>
             <DataTemplate x:Key="LifecycleEditorTemplate">
                 <preview:LifecycleTextEditor />
             </DataTemplate>

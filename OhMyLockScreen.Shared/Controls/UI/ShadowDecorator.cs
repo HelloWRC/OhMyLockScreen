@@ -33,7 +33,7 @@ public sealed class ShadowDecorator : ContentControl, IVisualOutsetProvider
     private FrameworkElement? _activeSource;
     private CompositeDisposable? _resources;
     private Visual? _originalVisual;
-    private Visual? _output;
+    private SpriteVisual? _output;
     private RedirectVisual? _redirect;
     private CompositionPropertySet? _props;
     private DropShadow? _shadow;
@@ -219,46 +219,36 @@ public sealed class ShadowDecorator : ContentControl, IVisualOutsetProvider
         size.SetReferenceParameter("source", sourceVisual);
         size.SetReferenceParameter("props", props);
 
-        Visual output;
+        // 在内容的局部坐标中取轮廓。LayerVisual 在视口外被裁剪后，缩放和平移会令整层内容错位或消失。
+        var surface = compositor.CreateVisualSurface();
+        resources.Add(surface);
+        surface.SourceVisual = sourceVisual;
+        surface.StartAnimation(nameof(CompositionVisualSurface.SourceSize), size);
+        var mask = compositor.CreateSurfaceBrush(surface);
+        resources.Add(mask);
+        mask.Stretch = CompositionStretch.None;
+        mask.HorizontalAlignmentRatio = 0f;
+        mask.VerticalAlignmentRatio = 0f;
+        shadow.Mask = mask;
+
+        var output = compositor.CreateSpriteVisual();
+        resources.Add(output);
+        output.Shadow = shadow;
+        output.StartAnimation(nameof(Visual.Size), size);
         if (ReferenceEquals(source, _contentPresenter) && _original != null)
         {
-            // 只在原位绘制一次内容，再从同一合成层投影。亚克力不会把自己的阴影采入下一帧。
-            var layer = compositor.CreateLayerVisual();
-            resources.Add(layer);
+            // 原位显示内容，隔离亚克力的背景采样。外部轮廓和编辑器条纹仍由原 XAML 显示。
             var redirect = compositor.CreateRedirectVisual(sourceVisual);
             resources.Add(redirect);
             var contentSize = compositor.CreateExpressionAnimation("source.Size");
             resources.Add(contentSize);
             contentSize.SetReferenceParameter("source", sourceVisual);
             redirect.StartAnimation(nameof(Visual.Size), contentSize);
-            layer.Children.InsertAtTop(redirect);
-            shadow.SourcePolicy = CompositionDropShadowSourcePolicy.InheritFromVisualContent;
-            layer.Shadow = shadow;
-            output = layer;
+            output.Children.InsertAtTop(redirect);
             _redirect = redirect;
             _originalVisual = ElementCompositionPreview.GetElementVisual(_original);
         }
-        else
-        {
-            // 外部轮廓和编辑器条纹遮罩使用独立的未遮罩源，保留原内容显示。
-            var surface = compositor.CreateVisualSurface();
-            resources.Add(surface);
-            surface.SourceVisual = sourceVisual;
-            surface.StartAnimation(nameof(CompositionVisualSurface.SourceSize), size);
-            var mask = compositor.CreateSurfaceBrush(surface);
-            resources.Add(mask);
-            mask.Stretch = CompositionStretch.None;
-            mask.HorizontalAlignmentRatio = 0f;
-            mask.VerticalAlignmentRatio = 0f;
-            shadow.Mask = mask;
-            var sprite = compositor.CreateSpriteVisual();
-            resources.Add(sprite);
-            sprite.Shadow = shadow;
-            output = sprite;
-            _maskSurface = surface;
-        }
 
-        output.StartAnimation(nameof(Visual.Size), size);
         _activeHost = host;
         ElementCompositionPreview.SetElementChildVisual(host, output);
         if (_originalVisual != null)
@@ -269,13 +259,14 @@ public sealed class ShadowDecorator : ContentControl, IVisualOutsetProvider
         _activeSource = source;
         _props = props;
         _shadow = shadow;
+        _maskSurface = surface;
         _output = output;
     }
 
     [SupportedOSPlatform("windows10.0.18362")]
     private void ApplySpec(ShadowEffectSpec spec)
     {
-        if (_shadow == null || _output == null || _props == null)
+        if (_shadow == null || _output == null || _props == null || _maskSurface == null)
         {
             return;
         }
@@ -289,14 +280,11 @@ public sealed class ShadowDecorator : ContentControl, IVisualOutsetProvider
         var childOutset = OpacityEffectHelper.GetMaxOutset(childThickness);
         var outsetPad = (float)Math.Ceiling(childOutset);
         _props.InsertScalar("pad", outsetPad);
+        _maskSurface.SourceOffset = new Vector2(-outsetPad, -outsetPad);
         _output.Offset = new Vector3(-outsetPad, -outsetPad, 0f);
         if (_redirect != null)
         {
             _redirect.Offset = new Vector3(outsetPad, outsetPad, 0f);
-        }
-        else if (_maskSurface != null)
-        {
-            _maskSurface.SourceOffset = new Vector2(-outsetPad, -outsetPad);
         }
 
         var pad = outsetPad + (blurRadius > 0f ? MathF.Ceiling(blurRadius) + 2f : 0f);
