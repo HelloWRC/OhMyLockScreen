@@ -1,3 +1,4 @@
+using System.Runtime.Versioning;
 using System.Security.AccessControl;
 using System.Security.Principal;
 using System.Text.Json;
@@ -24,6 +25,7 @@ internal sealed class PluginAuthorizationStore
         using var identity = WindowsIdentity.GetCurrent();
         var user = identity.User ?? throw new UnauthorizedAccessException();
         var security = new DirectorySecurity();
+        security.SetOwner(user);
         security.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
         security.AddAccessRule(new FileSystemAccessRule(user, FileSystemRights.FullControl,
             InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit,
@@ -32,13 +34,12 @@ internal sealed class PluginAuthorizationStore
         var root = new DirectoryInfo(directory);
         root.Create(security);
         PluginFiles.RejectLink(root.FullName);
-        var actual = root.GetAccessControl();
-        if (!actual.AreAccessRulesProtected ||
-            actual.GetAccessRules(true, true, typeof(SecurityIdentifier)) is not [FileSystemAccessRule rule] ||
-            !user.Equals(rule.IdentityReference) || rule.AccessControlType != AccessControlType.Allow ||
-            rule.InheritanceFlags != (InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit))
+        if (NeedsAccessRepair(root, user))
         {
-            throw new UnauthorizedAccessException("全信任插件目录的访问权限不安全。");
+            // 外部工具可能为沙箱添加读取权限。收回权限后重新核验，不能直接信任曾允许他人写入的记录。
+            root.SetAccessControl(security);
+            if (NeedsAccessRepair(root, user))
+                throw new UnauthorizedAccessException("无法恢复全信任插件目录的访问权限。");
         }
 
         root.Attributes |= FileAttributes.Hidden;
@@ -49,6 +50,39 @@ internal sealed class PluginAuthorizationStore
 
     internal string SnapshotRoot { get; }
     internal string ConfigRoot { get; }
+
+    [SupportedOSPlatform("windows")]
+    private static bool NeedsAccessRepair(DirectoryInfo root, SecurityIdentifier user)
+    {
+        const FileSystemRights readOnly = FileSystemRights.ReadAndExecute | FileSystemRights.Synchronize;
+        var actual = root.GetAccessControl();
+        var descriptor = new RawSecurityDescriptor(actual.GetSecurityDescriptorBinaryForm(), 0);
+        if (!actual.AreAccessRulesProtected || descriptor.DiscretionaryAcl is not { } acl ||
+            descriptor.Owner != user)
+        {
+            throw new UnauthorizedAccessException("全信任插件目录的所有者或继承设置不安全。");
+        }
+
+        var hasUserRule = false;
+        foreach (GenericAce entry in acl)
+        {
+            if (entry is not CommonAce { AceType: AceType.AccessAllowed, IsInherited: false } rule)
+                throw new UnauthorizedAccessException("全信任插件目录包含意外的访问规则。");
+
+            if (user.Equals(rule.SecurityIdentifier) && rule.AccessMask == (int)FileSystemRights.FullControl &&
+                rule.AceFlags == (AceFlags.ContainerInherit | AceFlags.ObjectInherit))
+            {
+                hasUserRule = true;
+            }
+            else if ((rule.AccessMask & ~(int)readOnly) != 0)
+            {
+                throw new UnauthorizedAccessException("全信任插件目录的访问权限不安全。");
+            }
+        }
+
+        if (!hasUserRule) throw new UnauthorizedAccessException("全信任插件目录缺少当前用户的访问权限。");
+        return acl.Count > 1;
+    }
 
     private string RecordPath(string id)
     {

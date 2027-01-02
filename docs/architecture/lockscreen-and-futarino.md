@@ -23,6 +23,8 @@
 
 授权记录、运行副本和全信任插件配置保存在 `%USERPROFILE%\.OhMyLockScreen.FutariNo-<包族名>`。此目录位于 MSIX 的 AppData 虚拟化范围之外，限制性 DACL 只授权当前用户，不向主应用 AppContainer 授权。卸载主应用后该目录可能保留。这个边界不隔离同用户的其他全信任程序或已在 FutariNo 内运行的插件。参见 [Windows AppContainer 访问检查](https://learn.microsoft.com/windows/win32/secauthz/implementing-an-appcontainer)。
 
+外部工具可能给授权目录添加读取和执行权限。若目录仍归当前用户所有、禁止从父目录继承权限且原有完全控制规则完整，FutariNo 会在启动时移除额外的只读允许规则，重新核验后沿用已有记录。若发现其他主体有写入权限、存在拒绝规则或核验失败，本次只运行内置服务，避免信任可能已被修改的授权记录。
+
 FutariNo 从主应用本次启动的启用清单中选取候选插件，独立制作副本并校验摘要，入口和私有依赖均从经过校验的副本加载。跨卷部署时 Windows 可能将 `LocalState` 重定向到 `WpSystem`，所以要先解析系统提供的根路径，再核对源文件的最终路径。依赖另一个全信任插件时，后者也必须获得授权。
 
 ## 插件双向 RPC

@@ -1,3 +1,5 @@
+using System.Security.AccessControl;
+using System.Security.Principal;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -118,6 +120,8 @@ internal static partial class RpcConnectionTests
 
         if (OperatingSystem.IsWindows())
         {
+            await run("FutariNo only repairs extra read-only access to the authorization store",
+                TestAuthorizationStoreAccessAsync);
             await run("FutariNo decisions bind to the full package and main application lifetime", TestApprovalAsync);
         }
     }
@@ -183,6 +187,53 @@ internal static partial class RpcConnectionTests
 
         public void Log<TState>(LogLevel level, EventId eventId, TState state, Exception? exception,
             Func<TState, Exception?, string> formatter) => Entries.Add((level, formatter(state, exception) + exception));
+    }
+
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    private static async Task TestAuthorizationStoreAccessAsync()
+    {
+        const string id = "dev.Monitor";
+        var root = new DirectoryInfo(Path.Combine(ApplicationData.Current.LocalFolder.Path, "Private"));
+        var store = new PluginAuthorizationStore(root.FullName);
+        var record = new PluginAuthorization(new string('A', 64), AuthorizationChoice.Allow, 1);
+        store.Save(id, record);
+        var grant = new FileInfo(Path.Combine(root.FullName, "Grants", id + ".json"));
+        var other = new SecurityIdentifier(WellKnownSidType.NullSid, null);
+
+        void AddRule(DirectorySecurity security, FileSystemRights rights, AccessControlType type)
+        {
+            security.AddAccessRule(new FileSystemAccessRule(other, rights,
+                InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, type));
+            root.SetAccessControl(security);
+        }
+
+        using var identity = WindowsIdentity.GetCurrent();
+        bool IsPrivate(FileSystemSecurity security) =>
+            security.GetAccessRules(true, true, typeof(SecurityIdentifier)) is [FileSystemAccessRule rule] &&
+            rule.IdentityReference == identity.User && rule.AccessControlType == AccessControlType.Allow &&
+            rule.FileSystemRights == FileSystemRights.FullControl;
+
+        AddRule(root.GetAccessControl(), FileSystemRights.ReadAndExecute, AccessControlType.Allow);
+        Check(!IsPrivate(grant.GetAccessControl()));
+        var reopened = new PluginAuthorizationStore(root.FullName);
+        Check(root.GetAccessControl().AreAccessRulesProtected);
+        Check(IsPrivate(root.GetAccessControl()));
+        Check(IsPrivate(grant.GetAccessControl()));
+        Check(reopened.Read(id) == record);
+
+        async Task CheckRejectedAsync()
+        {
+            var before = root.GetAccessControl().GetSecurityDescriptorSddlForm(AccessControlSections.Access);
+            await ThrowsAsync<UnauthorizedAccessException>(() =>
+                Task.FromResult(new PluginAuthorizationStore(root.FullName)));
+            Check(root.GetAccessControl().GetSecurityDescriptorSddlForm(AccessControlSections.Access) == before);
+        }
+
+        var clean = root.GetAccessControl();
+        AddRule(root.GetAccessControl(), FileSystemRights.WriteData, AccessControlType.Allow);
+        await CheckRejectedAsync();
+        AddRule(clean, FileSystemRights.Read, AccessControlType.Deny);
+        await CheckRejectedAsync();
     }
 
     private static async Task TestApprovalAsync()
