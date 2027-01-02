@@ -487,6 +487,7 @@ public sealed partial class App
             var remainingYellow = CountPixels(clearedSceneImage, p => p.A > 20 && p.R > 120 && p.G > 120 && p.B < 40);
             Check(remainingYellow == 0, $"Removing scene ShadowFeature clears all shadow pixels (remainingYellow={remainingYellow})");
 
+            await VerifyShadowZoomAsync();
             File.WriteAllLines(report, _report);
         }
         catch (Exception exception)
@@ -550,12 +551,14 @@ public sealed partial class App
         var content = parts.First(e => e.Name == "PART_Content");
         var output = ElementCompositionPreview.GetElementChildVisual(host);
         var original = parts.First(e => e.Name == "PART_Original");
-        var isolated = output is LayerVisual { Shadow: DropShadow drop } group
-            && drop.SourcePolicy == CompositionDropShadowSourcePolicy.InheritFromVisualContent
+        var isolated = output is SpriteVisual { Shadow: DropShadow { Mask: CompositionSurfaceBrush mask } } group
+            && mask.Surface is CompositionVisualSurface surface
+            && surface.SourceVisual == ElementCompositionPreview.GetElementVisual(content)
             && group.Children.Single() is RedirectVisual redirect
-            && redirect.Source == ElementCompositionPreview.GetElementVisual(content)
+            && redirect.Source == surface.SourceVisual
+            && redirect.Offset == System.Numerics.Vector3.Zero
             && ElementCompositionPreview.GetElementVisual(original).Opacity == 0;
-        Check(isolated, "Acrylic group is drawn once at the source position with a shadow from its composed alpha");
+        Check(isolated, "Acrylic group is displayed at the source position with a separate local shadow mask");
 
         // 先验证合成路径，避免在旧实现上重放会阻塞 DWM 的 17 个背景采样区域。
         if (!isolated)
@@ -590,14 +593,23 @@ public sealed partial class App
             Check(ReferenceEquals(output, ElementCompositionPreview.GetElementChildVisual(host))
                 && CountPixels(tilted, IsRed) > 100
                 && CountPixels(tilted, pixel => pixel.G > 100 && pixel.B > 100) > 100,
-                $"Acrylic segments and contour share a live layer at {angle} degrees");
+                $"Acrylic segments and contour stay attached at {angle} degrees");
         }
 
         presenter.Transform3D = null;
-        layer.Features.Single(item => item.Id == ShadowFeature.Id).IsEnabled = false;
+        var feature = layer.Features.Single(item => item.Id == ShadowFeature.Id);
+        feature.IsEnabled = false;
         var cleared = await CaptureComposedPixelsAsync(captureRoot);
         Check(CountPixels(cleared, IsRed) == 0 && CountPixels(cleared, pixel => pixel.G > 100 && pixel.B > 100) > 100,
             "Disabling the 3D group shadow restores the original content");
+
+        feature.IsEnabled = true;
+        var restored = await CaptureComposedPixelsAsync(captureRoot);
+        var first = Descendants(presenter).OfType<TextBlock>().First(t => t.Text == hours.Text);
+        var bounds = first.TransformToVisual(captureRoot).TransformBounds(new(0, 0, first.ActualWidth, first.ActualHeight));
+        var firstRed = CountPixelsInDipRect(restored, captureRoot, bounds.Left, bounds.Top + 20,
+            bounds.Right, bounds.Bottom + 20, IsRed);
+        Check(firstRed > 10, $"Re-enabling the shadow retains the first acrylic segment (red={firstRed})");
 
         static ComponentSettings Segment(TextComponentSettings text) => new()
         {
@@ -607,6 +619,40 @@ public sealed partial class App
         };
 
         static bool IsRed(Color pixel) => pixel.A > 30 && pixel.R > 30 && pixel.G < 20 && pixel.B < 20;
+    }
+
+    private async Task VerifyShadowZoomAsync()
+    {
+        var viewport = (Canvas)((DataTemplate)Resources["ShadowZoomPreview"]).LoadContent();
+        var decorator = (ShadowDecorator)viewport.Children.Single();
+        var transform = (CompositeTransform)decorator.RenderTransform;
+        var first = ((Canvas)decorator.Content).Children.First();
+        decorator.ShadowSpec = new ShadowEffectSpec(Colors.Red, 1, 0, 8, 12);
+        Window.Current.Content = viewport;
+
+        // 将大画布右下角的两个色块移到视口内，检查内容、透明间隙与投影的相对位置。
+        foreach (var (scale, x, y) in new[] { (1d, 48, 90), (1.5, 360, 20), (3, 220, 130), (5, 20, 40), (1.5, 16, 180) })
+        {
+            transform.ScaleX = transform.ScaleY = scale;
+            transform.TranslateX = x - Canvas.GetLeft(first) * scale;
+            transform.TranslateY = y - Canvas.GetTop(first) * scale;
+            var image = await CaptureComposedPixelsAsync(viewport);
+            Color At(double dx, double dy) => SampleDip(image, viewport, x + dx, y + dy);
+
+            var white = At(2, 2);
+            var red = At(26 * scale, 42 * scale);
+            var translucent = At(88 * scale, 24 * scale);
+            // 放大后的蒙版边缘会插值，分别检查水平和垂直边界的半透明分界线。
+            var right = (52 + 8) * scale;
+            var bottom = (36 + 12) * scale;
+            Check(white.G > 245 && white.B > 245 && At(-2, 2).A < 10 && At(2, -2).A < 10
+                && red.R > 245 && red.G < 10 && At(65 * scale, 18 * scale).A < 10
+                && At(right - 2, 24 * scale).R >= 128 && At(right + 2, 24 * scale).A < 128
+                && At(26 * scale, bottom - 2).R >= 128 && At(26 * scale, bottom + 2).A < 128
+                && translucent.A is >= 188 and <= 196 && translucent.G is >= 124 and <= 132,
+                $"Panned shadow at {scale:P0} ({x}, {y}) keeps its contour and alpha " +
+                $"(white={white}, red={red}, translucent={translucent})");
+        }
     }
 
     private static ComponentSettings MakeWhiteBox(double width, double height) => new()
