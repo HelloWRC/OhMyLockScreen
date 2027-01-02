@@ -40,8 +40,9 @@
 ### 阴影（`omls.features.appearance.shadow`）
 
 - 面向 `IDecoratorHost`（场景、图层与组件），在目标 `Decorators` 注册 `ShadowDecorator`（优先级 `DecoratorPriorities.Shadow`）并绑定 `ShadowSpec`。
-- 用 `CompositionVisualSurface` 在内容局部坐标中取轮廓，作为 `SpriteVisual` 的 `DropShadow.Mask`。子级描边外扩同时计入取样范围和输出尺寸。画布放大、平移或发生三维视差时，内容和阴影一起变换。让带阴影的 `LayerVisual` 整体承担大画布的显示，会在内容移入裁剪视口时丢失像素。
-- 常规内容由同一 `SpriteVisual` 的 `RedirectVisual` 子级在原位显示，原包装层只隐藏合成输出，保留布局和输入。投影偏移只设在 `DropShadow` 上。在偏移处重绘亚克力子树可能阻塞 DWM，直接在可见亚克力下方取样又可能引起闪烁或缺失笔画。指定外部轮廓或编辑器正在显示隐藏条纹时，保留原始显示路径并取未遮罩轮廓。
+- 用 [`CompositionVisualSurface`](https://learn.microsoft.com/uwp/api/windows.ui.composition.compositionvisualsurface) 在内容局部坐标中取轮廓，作为 `SpriteVisual` 的 [`DropShadow.Mask`](https://learn.microsoft.com/uwp/api/windows.ui.composition.dropshadow.mask)。子级描边外扩同时计入取样范围和输出尺寸。画布放大、平移或发生三维视差时，内容和阴影一起变换。让带阴影的 `LayerVisual` 整体承担大画布的显示，会在内容移入裁剪视口时丢失像素。
+- 亚克力前景会读取背后的画面。在偏移处重绘亚克力子树可能阻塞 DWM，直接在可见亚克力下方取样又可能引起闪烁或缺失笔画。装饰器的前景为 `AcrylicBrush` 时，保持 XAML 内容可见，只在内容上方合成外阴影。偏移、模糊和原位遮挡共用同一张局部表面，半透明区域按透光率进一步衰减投影，减少对已绘制前景的染色。视差变化时无需重绘整层副本。
+- 其他前景由 `RedirectVisual` 在原位显示，原包装层只隐藏合成输出，保留布局和输入。偏移和模糊直接设在 `DropShadow` 上。显式轮廓源和生效中的编辑器隐藏条纹优先保留原始显示路径，阴影取未遮罩轮廓。
 
 ### 描边（`omls.features.appearance.stroke`）
 
